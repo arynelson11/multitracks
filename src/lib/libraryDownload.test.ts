@@ -167,7 +167,8 @@ describe('cada faixa vai pro aparelho assim que chega (item 3)', () => {
     expect(mem.db.has(stemKey(0))).toBe(true)
     person.abort()
     expect(isAbortError(await r.result.catch((e: unknown) => e))).toBe(true)
-    expect([...mem.db.keys()]).toEqual([])
+    // O apagar corre sozinho depois do Cancelar (v1.4.27-fix, item 10).
+    await vi.waitFor(() => expect([...mem.db.keys()]).toEqual([]))
   })
 
   it('o Cancelar durante o guardar no fim não deixa a música no aparelho', async () => {
@@ -180,7 +181,7 @@ describe('cada faixa vai pro aparelho assim que chega (item 3)', () => {
     await vi.waitFor(() => expect(r.saving).toHaveBeenCalled())
     person.abort()
     expect(isAbortError(await r.result.catch((e: unknown) => e))).toBe(true)
-    expect([...mem.db.keys()]).toEqual([])
+    await vi.waitFor(() => expect([...mem.db.keys()]).toEqual([]))
   })
 
   it('a capa que não vem não segura a música: ela fica no aparelho sem capa', async () => {
@@ -338,6 +339,59 @@ describe('o Cancelar e o disco (v1.4.27-fix, item 16)', () => {
     expect(isAbortError(await r.result.catch((e: unknown) => e))).toBe(true)
     await vi.waitFor(() => expect([...mem.db.keys()]).toEqual([]))
     expect(await isSongCached('s1')).toBe(false)
+  })
+})
+
+// v1.4.27-fix, item 10 (revisão do baixar, M6): com o IndexedDB travado numa gravação, a fila não
+// terminava: a linha ficava baixando e a tela presa acesa, e nem o Cancelar saía.
+describe('a gravação que não responde (v1.4.27-fix, item 10)', () => {
+  const never = new Promise<void>(() => {})
+
+  it('o Cancelar não espera o disco: com a gravação parada, o baixar para na hora e o parcial sai depois do prazo', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const held = heldNet()
+      const person = new AbortController()
+      mem.setHold = { key: stemKey(0), until: never }
+      const r = run({ signal: person.signal })
+      await vi.advanceTimersByTimeAsync(0)
+      held.get('a')!.resolve(audio('a'))
+      await vi.advanceTimersByTimeAsync(0)
+      person.abort()
+      let out: unknown = 'preso'
+      void r.result.catch((e: unknown) => { out = e })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(isAbortError(out)).toBe(true)
+      // O apagar espera a gravação parada (apaga depois de gravar), no máximo 30 s, e aí tira o parcial.
+      expect(mem.db.has(PARTIAL)).toBe(true)
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(mem.db.has(PARTIAL)).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a gravação que não responde em 30 s conta como disco cheio: a música abre da memória', async () => {
+    const { STEM_WRITE_TIMEOUT_MS } = await import('./libraryDownload')
+    expect(STEM_WRITE_TIMEOUT_MS).toBe(30_000)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      instant()
+      mem.setHold = { key: stemKey(1), until: never }
+      const r = run()
+      await vi.advanceTimersByTimeAsync(29_000)
+      let done = false
+      void r.result.then(() => { done = true })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(done).toBe(false)
+      await vi.advanceTimersByTimeAsync(1_000)
+      const out = await r.result
+      expect(out.kind).toBe('memory')
+      expect(await Promise.all((out as { files: File[] }).files.map((f) => f.text()))).toEqual(['audio-a', 'audio-b', 'audio-c', 'audio-d'])
+      expect(mem.db.has(PARTIAL)).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
