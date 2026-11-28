@@ -15,7 +15,8 @@ const STEM = { id: 'a', song_id: 's1', name: 'Bateria', file_url: 'https://r2/a.
 
 const db = vi.hoisted(() => ({
   fetchSongs: vi.fn(), searchSongs: vi.fn(), fetchStems: vi.fn(), downloadStem: vi.fn(), deleteSongFromCloud: vi.fn(),
-  cacheSongsList: vi.fn(), getCachedSongsList: vi.fn(), cacheSong: vi.fn(), isSongCached: vi.fn(), removeCachedSong: vi.fn(), getCachedSongIds: vi.fn(),
+  cacheSongsList: vi.fn(), getCachedSongsList: vi.fn(), isSongCached: vi.fn(), removeCachedSong: vi.fn(), getCachedSongIds: vi.fn(),
+  beginPartialSong: vi.fn(), putPartialStem: vi.fn(), readPartialStem: vi.fn(), finishPartialSong: vi.fn(), dropPartialSong: vi.fn(), sweepOldPartialSongs: vi.fn(),
 }))
 vi.mock('../lib/supabase', () => ({
   fetchSongs: db.fetchSongs, searchSongs: db.searchSongs, fetchStems: db.fetchStems, deleteSongFromCloud: db.deleteSongFromCloud, updateSong: vi.fn(),
@@ -23,8 +24,10 @@ vi.mock('../lib/supabase', () => ({
 // O pedido de cada faixa é simulado; a fila (runQueue) é a de verdade.
 vi.mock('../lib/stemDownload', async (importOriginal) => ({ ...(await importOriginal<typeof import('../lib/stemDownload')>()), downloadStem: db.downloadStem }))
 vi.mock('../lib/offlineCache', () => ({
-  cacheSongsList: db.cacheSongsList, getCachedSongsList: db.getCachedSongsList, cacheSong: db.cacheSong,
+  cacheSongsList: db.cacheSongsList, getCachedSongsList: db.getCachedSongsList,
   isSongCached: db.isSongCached, removeCachedSong: db.removeCachedSong, getCachedSongIds: db.getCachedSongIds, updateCachedSongMeta: vi.fn(),
+  beginPartialSong: db.beginPartialSong, putPartialStem: db.putPartialStem, readPartialStem: db.readPartialStem,
+  finishPartialSong: db.finishPartialSong, dropPartialSong: db.dropPartialSong, sweepOldPartialSongs: db.sweepOldPartialSongs,
 }))
 vi.mock('../lib/r2', () => ({ uploadToR2: vi.fn() }))
 vi.mock('../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u' }, isAdmin: false }) }))
@@ -38,6 +41,12 @@ beforeEach(() => {
   db.getCachedSongsList.mockResolvedValue([SONG])
   db.getCachedSongIds.mockResolvedValue(new Set())
   db.isSongCached.mockResolvedValue(false)
+  db.beginPartialSong.mockResolvedValue(new Map())
+  db.putPartialStem.mockResolvedValue(true)
+  db.readPartialStem.mockImplementation(async (_id: string, _i: number, name: string) => new File(['x'], name))
+  db.finishPartialSong.mockResolvedValue(true)
+  db.dropPartialSong.mockResolvedValue(undefined)
+  db.sweepOldPartialSongs.mockResolvedValue(undefined)
 })
 afterEach(() => {
   cleanup()
@@ -99,7 +108,8 @@ describe('Biblioteca: as frases do fim do baixar aparecem na tela (inicio-residu
   it('a música abre mas não fica guardada no aparelho: ADICIONADA e a frase da consequência, em âmbar, sem afirmar a causa', async () => {
     db.fetchStems.mockResolvedValue([STEM])
     db.downloadStem.mockImplementation(async () => new Blob(['a']))
-    db.cacheSong.mockResolvedValue(false)
+    // O aparelho não guarda (disco cheio na primeira faixa): a música abre da memória.
+    db.putPartialStem.mockResolvedValue(false)
     const onDownload = await openLibrary()
     fireEvent.click(within(row()).getByRole('button', { name: /IMPORTAR/ }))
     const notice = await seenNotice('A música abriu, mas não ficou guardada neste aparelho: sem internet, ela não abre pela Biblioteca.')
@@ -124,6 +134,16 @@ describe('Biblioteca: as frases do fim do baixar aparecem na tela (inicio-residu
     expect(offline.disabled).toBe(true)
     expect(offline.closest('[title]')?.getAttribute('title')).toBe('Conecte-se à internet para baixar esta música')
     expect(db.isSongCached).toHaveBeenCalledTimes(1)
+  })
+
+  // v1.4.27, item 3: o baixar pela metade com mais de 7 dias sai do aparelho quando a Biblioteca abre.
+  it('abrir a Biblioteca limpa os baixar pela metade antigos, uma vez a cada abertura', async () => {
+    const view = render(<LibraryModal isOpen onClose={() => {}} onDownload={vi.fn()} />)
+    await waitFor(() => expect(row()).toBeTruthy())
+    expect(db.sweepOldPartialSongs).toHaveBeenCalledTimes(1)
+    view.rerender(<LibraryModal isOpen={false} onClose={() => {}} onDownload={vi.fn()} />)
+    view.rerender(<LibraryModal isOpen onClose={() => {}} onDownload={vi.fn()} />)
+    await waitFor(() => expect(db.sweepOldPartialSongs).toHaveBeenCalledTimes(2))
   })
 
   it('cancelar não mostra frase nenhuma (foi a pessoa que pediu)', async () => {

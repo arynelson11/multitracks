@@ -15,6 +15,12 @@ const SONG_CACHE_PREFIX = 'playback-studio:song:';
 // fato (vinha vazia ao abrir). Por stem, cada write é pequeno e verificável.
 const indexKey = (songId: string) => `${SONG_CACHE_PREFIX}${songId}`;
 const stemKey = (songId: string, i: number) => `${SONG_CACHE_PREFIX}${songId}:stem:${i}`;
+// O baixar pela metade (v1.4.27, item 3): fora do prefixo das músicas, pra lista do que está no
+// aparelho (getCachedSongIds) nunca contar uma música que ainda não terminou.
+const PARTIAL_PREFIX = 'playback-studio:song-partial:';
+const partialKey = (songId: string) => `${PARTIAL_PREFIX}${songId}`;
+/** Parcial com mais de 7 dias sai quando a Biblioteca abre (sweepOldPartialSongs). */
+export const PARTIAL_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 // Formato novo: índice leve + N chaves de stem.
 interface CachedSongIndex {
@@ -22,6 +28,17 @@ interface CachedSongIndex {
     song: CloudSong;
     stemNames: string[];
     coverBlob: Blob | null;
+}
+
+/**
+ * O baixar pela metade de uma música (v1.4.27, item 3): as faixas na ordem do fetchStems (a id da
+ * faixa na nuvem e o nome do arquivo) e a data em que este baixar começou. Cada faixa que chega já
+ * fica na chave dela (`stemKey`, a mesma do índice); o índice só é gravado no fim, com todas.
+ */
+export interface PartialSong {
+    songId: string;
+    stems: { id: string; name: string }[];
+    savedAt: number;
 }
 
 // Formato antigo (compat de leitura): tudo num registro só.
@@ -90,14 +107,15 @@ async function requestPersistentStorage(): Promise<void> {
     } catch { /* opcional: segue sem persistência garantida */ }
 }
 
-// Apaga TODAS as chaves de uma música (índice + stems), nos dois formatos.
+// Apaga TODAS as chaves de uma música (índice + stems), nos dois formatos, e o baixar pela metade dela.
 export async function removeCachedSong(songId: string): Promise<void> {
     try {
         const allKeys = await keys();
         const idx = indexKey(songId);
         const stemPrefix = `${idx}:stem:`;
+        const partial = partialKey(songId);
         const toDelete = allKeys.filter(
-            (k): k is string => typeof k === 'string' && (k === idx || k.startsWith(stemPrefix))
+            (k): k is string => typeof k === 'string' && (k === idx || k === partial || k.startsWith(stemPrefix))
         );
         await Promise.all(toDelete.map((k) => del(k)));
         console.log(`Cached song ${songId} removed (${toDelete.length} chaves).`);
@@ -117,52 +135,127 @@ async function verifyCached(songId: string, expectedStems: number): Promise<bool
     return true;
 }
 
-// Save a song, its stems files, and its cover image to cache.
-// Retorna TRUE só se gravou e verificou tudo. Em falha, reverte o que escreveu
-// e retorna FALSE — o chamador NÃO deve marcar a música como offline.
-export async function cacheSong(
+// As chaves das faixas de uma música, com a posição de cada uma.
+async function stemKeysOf(songId: string): Promise<{ key: string; index: number }[]> {
+    const prefix = `${indexKey(songId)}:stem:`;
+    return (await keys())
+        .filter((k): k is string => typeof k === 'string' && k.startsWith(prefix))
+        .map((key) => ({ key, index: Number(key.slice(prefix.length)) }));
+}
+
+/**
+ * Começa (ou retoma) o baixar da música no aparelho (v1.4.27, item 3). Devolve as posições que já
+ * estão gravadas e servem, com o tamanho de cada uma: a mesma id na mesma posição do registro parcial
+ * de antes (de uma falha, de uma recarga ou do app fechado) e o arquivo com conteúdo. As outras
+ * faixas da música que estavam no aparelho saem antes de o registro novo ser gravado (nunca fica um
+ * registro apontando pra um arquivo de outra faixa); com o índice da música no aparelho, nada sai.
+ * Lança se o aparelho não tem onde gravar: quem chama baixa tudo na memória.
+ */
+export async function beginPartialSong(
     songId: string,
-    song: CloudSong,
-    files: File[]
-): Promise<boolean> {
+    stems: readonly { id: string; name: string }[],
+    now: number = Date.now()
+): Promise<Map<number, number>> {
+    await requestPersistentStorage();
+    const before = await get<PartialSong>(partialKey(songId));
+    const reuse = new Map<number, number>();
+    for (let i = 0; i < stems.length; i++) {
+        if (before?.stems?.[i]?.id !== stems[i].id) continue;
+        const blob = await get<Blob>(stemKey(songId, i));
+        if (blob instanceof Blob && blob.size > 0) reuse.set(i, blob.size);
+    }
+    if (!(await get(indexKey(songId)))) {
+        const stale = (await stemKeysOf(songId)).filter((s) => !reuse.has(s.index));
+        await Promise.all(stale.map((s) => del(s.key)));
+    }
+    const record: PartialSong = { songId, stems: stems.map((s) => ({ id: s.id, name: s.name })), savedAt: now };
+    await set(partialKey(songId), record);
+    return reuse;
+}
+
+/** Grava a faixa que acabou de chegar na chave dela. Falso: o aparelho não guardou (disco cheio). */
+export async function putPartialStem(songId: string, index: number, blob: Blob): Promise<boolean> {
     try {
-        if (files.length === 0) return false;
-        await requestPersistentStorage();
-
-        // Grava cada stem numa chave própria (writes pequenos e independentes).
-        const stemNames: string[] = [];
-        for (let i = 0; i < files.length; i++) {
-            const f = files[i];
-            const buffer = await f.arrayBuffer();
-            const blob = new Blob([buffer], { type: f.type || 'audio/wav' });
-            await set(stemKey(songId, i), blob);
-            stemNames.push(f.name);
-        }
-
-        // Capa (opcional).
-        let coverBlob: Blob | null = null;
-        if (song.cover_url) {
-            coverBlob = await downloadCoverAsBlob(song.cover_url);
-        }
-
-        const index: CachedSongIndex = { songId, song, stemNames, coverBlob };
-        await set(indexKey(songId), index);
-
-        // Verificação de integridade: se algo não persistiu, reverte e falha.
-        const ok = await verifyCached(songId, files.length);
-        if (!ok) {
-            await removeCachedSong(songId);
-            console.error(`Cache de "${song.name}" incompleto após gravar; revertido.`);
-            return false;
-        }
-
-        console.log(`Song ${song.name} (${songId}) cached offline (${files.length} stems).`);
+        await set(stemKey(songId, index), blob);
         return true;
     } catch (e) {
-        // Quota estourada / clone grande demais / disco cheio: limpa o parcial.
-        console.error(`Failed to cache song ${songId}:`, e);
-        await removeCachedSong(songId).catch(() => { /* noop */ });
+        console.error(`Não deu pra guardar a faixa ${index} de ${songId} no aparelho:`, e);
         return false;
+    }
+}
+
+/**
+ * Lê de volta pra memória uma faixa já gravada (a música que vai abrir da memória porque o aparelho
+ * encheu no meio). Os bytes vêm pra memória antes de o parcial sair do aparelho. Nulo: não está lá.
+ */
+export async function readPartialStem(songId: string, index: number, name: string): Promise<File | null> {
+    try {
+        const blob = await get<Blob>(stemKey(songId, index));
+        if (!(blob instanceof Blob) || blob.size === 0) return null;
+        return new File([await blob.arrayBuffer()], name, { type: blob.type || 'audio/wav' });
+    } catch (e) {
+        console.error(`Não deu pra ler a faixa ${index} de ${songId} no aparelho:`, e);
+        return null;
+    }
+}
+
+/**
+ * Fecha o baixar: confere que todas as faixas estão gravadas, grava o índice (com a capa, se veio),
+ * confere de novo e tira o registro parcial. Só aí a música conta como no aparelho (tudo ou nada, como
+ * antes). Falso: faltou faixa ou o índice não ficou; o índice que não ficou inteiro sai.
+ */
+export async function finishPartialSong(songId: string, song: CloudSong, stemNames: readonly string[], coverBlob: Blob | null): Promise<boolean> {
+    try {
+        for (let i = 0; i < stemNames.length; i++) {
+            const blob = await get<Blob>(stemKey(songId, i));
+            if (!(blob instanceof Blob) || blob.size === 0) return false;
+        }
+        const index: CachedSongIndex = { songId, song, stemNames: [...stemNames], coverBlob };
+        await set(indexKey(songId), index);
+        if (!(await verifyCached(songId, stemNames.length))) {
+            await del(indexKey(songId)).catch(() => { /* noop */ });
+            console.error(`Cache de "${song.name}" incompleto depois de gravar o índice.`);
+            return false;
+        }
+        await del(partialKey(songId)).catch(() => { /* fica pra limpeza dos 7 dias */ });
+        console.log(`Song ${song.name} (${songId}) cached offline (${stemNames.length} stems).`);
+        return true;
+    } catch (e) {
+        console.error(`Failed to cache song ${songId}:`, e);
+        await del(indexKey(songId)).catch(() => { /* noop */ });
+        return false;
+    }
+}
+
+/**
+ * Tira o baixar pela metade da música: as faixas parciais e o registro (o Cancelar da pessoa, a
+ * música que abriu da memória e a limpeza dos 7 dias). Com o índice da música no aparelho as faixas
+ * são dela: só o registro sai.
+ */
+export async function dropPartialSong(songId: string): Promise<void> {
+    try {
+        if (!(await get(indexKey(songId)))) {
+            await Promise.all((await stemKeysOf(songId)).map((s) => del(s.key)));
+        }
+        await del(partialKey(songId));
+    } catch (e) {
+        console.error(`Não deu pra tirar o baixar pela metade de ${songId}:`, e);
+    }
+}
+
+/** Parciais com mais de 7 dias (ou estragados) saem do aparelho. A Biblioteca chama ao abrir. */
+export async function sweepOldPartialSongs(now: number = Date.now(), maxAgeMs: number = PARTIAL_MAX_AGE_MS): Promise<void> {
+    try {
+        const partials = (await keys()).filter((k): k is string => typeof k === 'string' && k.startsWith(PARTIAL_PREFIX));
+        for (const key of partials) {
+            const songId = key.slice(PARTIAL_PREFIX.length);
+            const record = await get<PartialSong>(key);
+            const savedAt = record?.savedAt;
+            if (typeof savedAt === 'number' && Number.isFinite(savedAt) && now - savedAt <= maxAgeMs) continue;
+            await dropPartialSong(songId);
+        }
+    } catch (e) {
+        console.error('Não deu pra limpar os baixar pela metade antigos:', e);
     }
 }
 

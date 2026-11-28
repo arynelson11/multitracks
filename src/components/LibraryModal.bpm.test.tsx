@@ -14,7 +14,7 @@ const lib = vi.hoisted(() => ({ refreshSongs: vi.fn(), updateSong: vi.fn(), upda
 vi.mock('../hooks/useCloudLibrary', () => ({
   useCloudLibrary: () => ({
     songs: [SONG], searchQuery: '', setSearchQuery: () => {}, isLoadingList: false, downloadingSongId: null, downloadProgress: 0,
-    deletingSongId: null, downloadSong: vi.fn(), refreshSongs: lib.refreshSongs, removeSong: vi.fn(), cancelDownload: vi.fn(),
+    deletingSongId: null, downloadSong: vi.fn(), refreshSongs: lib.refreshSongs, removeSong: vi.fn(), cancelDownload: vi.fn(), sweepOldPartials: vi.fn(),
     cachedSongIds: new Set<string>(), isOnline: true,
   }),
 }))

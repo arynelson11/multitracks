@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { fetchSongs, searchSongs, fetchStems, deleteSongFromCloud, type CloudSong, type CloudStem } from '../lib/supabase';
-import { cacheSongsList, getCachedSongsList, cacheSong, isSongCached, removeCachedSong, getCachedSongIds } from '../lib/offlineCache';
+import { cacheSongsList, getCachedSongsList, isSongCached, removeCachedSong, getCachedSongIds, sweepOldPartialSongs } from '../lib/offlineCache';
 import { useNetworkStatus } from './useNetworkStatus';
-import { STEM_PARALLEL, downloadStem, runQueue } from '../lib/stemDownload';
+import { downloadSongToDevice } from '../lib/libraryDownload';
 import { type Marker } from '../types';
 import type { TimeSignatureType } from '../lib/AudioAnalyzer';
 import { preciseBpm, sanitizeTimeSignature } from '../lib/cloudBpm';
@@ -196,62 +196,27 @@ export function useCloudLibrary() {
                 return { refused: LIBRARY_PROGRESS.empty };
             }
 
-            let completed = 0;
-            const loadedBytesPerStem: Record<string, number> = {};
-
-            const updateGlobalProgress = () => {
-                if (controller.signal.aborted) return;
-                const totalLoaded = Object.values(loadedBytesPerStem).reduce((a, b) => a + b, 0);
-                setDownloadProgress(LIBRARY_PROGRESS.downloading(totalLoaded, completed, stems.length));
-            };
-
-            // Fila contínua (v1.4.27, item 1): até 4 descendo, a próxima começa assim que uma termina,
-            // e a primeira falha para as outras (o sinal da fila aborta). Cada faixa no seu lugar, na
-            // ordem do fetchStems, mesmo terminando fora de ordem.
-            const filesResults: (File | null)[] = stems.map(() => null);
-            // Cada faixa com o prazo de 30 s sem byte e até 2 novas tentativas (item 2, downloadStem);
-            // o número de MB dela nunca volta pra trás numa nova tentativa.
-            await runQueue(stems.map((_, i) => i), STEM_PARALLEL, async (i, signal) => {
-                const stem = stems[i];
-                updateGlobalProgress();
-                const ext = stem.file_url.split('.').pop() || 'wav';
-                const blob = await downloadStem(stem.file_url, {
-                    signal,
-                    onProgress: (loaded: number) => {
-                        loadedBytesPerStem[stem.id] = loaded;
-                        updateGlobalProgress();
-                    },
-                });
-                filesResults[i] = new File([blob], `${stem.name}.${ext}`, { type: blob.type || 'audio/wav' });
-                completed++;
-                updateGlobalProgress();
-            }, controller.signal);
-
-            const files: File[] = filesResults.filter((f): f is File => f !== null);
-
-            // Get cover URL from current song list
+            // A música da lista: o índice do aparelho precisa dela (e a capa vem dela).
             const song = songs.find(s => s.id === songId);
             const coverUrl = song?.cover_url || null;
 
-            // Cache for offline play. Só marca como OFFLINE se a gravação deu certo
-            // de verdade (cacheSong agora verifica e retorna boolean). Antes o erro
-            // era engolido e a música virava "offline" falsa e abria vazia depois.
-            let cachedOk = false;
-            let notice: string | undefined;
-            if (song && files.length > 0) {
-                setDownloadProgress(LIBRARY_PROGRESS.saving);
-                cachedOk = await cacheSong(songId, song, files);
-                if (cachedOk) {
-                    setCachedSongIds(prev => new Set(prev).add(songId));
-                } else {
-                    // Não ficou no cache (a quota, o disco cheio ou a gravação que falha).
-                    // A música ainda toca agora (online); só não fica offline, o que é melhor
-                    // que um selo "offline" mentiroso que abre repertório vazio.
-                    setDownloadProgress(LIBRARY_PROGRESS.notKept);
-                    // A linha baixando sai já no lote seguinte: a frase vai junto com a música, pra janela.
-                    notice = LIBRARY_PROGRESS.notKept;
-                }
-            }
+            // Fila contínua de até 4 (item 1), cada faixa com o prazo e as novas tentativas (item 2) e
+            // gravada no aparelho assim que chega (item 3, downloadSongToDevice). O índice, que faz a
+            // música contar como OFFLINE, só entra com todas gravadas e conferidas: antes o erro era
+            // engolido e a música virava "offline" falsa e abria vazia depois.
+            const saved = await downloadSongToDevice({
+                songId,
+                song,
+                stems,
+                signal: controller.signal,
+                onProgress: ({ bytes, done, total }) => setDownloadProgress(LIBRARY_PROGRESS.downloading(bytes, done, total)),
+                onSaving: () => setDownloadProgress(LIBRARY_PROGRESS.saving),
+            });
+            const cachedOk = saved.kind === 'device';
+            if (cachedOk) setCachedSongIds(prev => new Set(prev).add(songId));
+            // Não ficou no aparelho (a quota, o disco cheio ou a gravação que falha): a música ainda
+            // abre agora, da memória; a frase vai junto com ela, pra janela (a linha baixando sai já).
+            const notice = !cachedOk && song ? LIBRARY_PROGRESS.notKept : undefined;
 
             setDownloadProgress('');
             setDownloadingSongId(null);
@@ -266,16 +231,14 @@ export function useCloudLibrary() {
             const lyricsSynced = song?.lyrics_synced ?? null;
             const chords = song?.chords ?? null;
 
-            // Cacheou com sucesso? Então NÃO devolve os blobs na memória: o engine
-            // lê do cache 1 stem por vez (cachedSourceId). Segurar todos os blobs +
-            // os buffers decodificados estourava a aba no iPhone. Os `files` locais
-            // viram lixo coletável assim que esta função retorna.
-            if (cachedOk) {
+            // No aparelho? Então NÃO devolve as faixas na memória: o engine lê do aparelho 1 por vez
+            // (cachedSourceId). Segurar todas + os buffers decodificados estourava a aba no iPhone.
+            if (saved.kind === 'device') {
                 return { files: [], cachedSourceId: songId, coverUrl, markers, originalKey, artist, bpm, timeSignature, lyrics, lyricsSynced, chords };
             }
 
-            // Sem cache (não ficou guardada no aparelho): cai no carregamento em memória.
-            return { files, coverUrl, markers, originalKey, artist, bpm, timeSignature, lyrics, lyricsSynced, chords, notice };
+            // Não ficou guardada no aparelho: cai no carregamento em memória.
+            return { files: saved.files, coverUrl, markers, originalKey, artist, bpm, timeSignature, lyrics, lyricsSynced, chords, notice };
         } catch (e) {
             const err = e as Error;
             console.error('Error downloading song:', err);
@@ -290,6 +253,9 @@ export function useCloudLibrary() {
             delete abortControllersRef.current[songId];
         }
     }, [songs, isOnline, cachedSongIds]);
+
+    // O baixar pela metade com mais de 7 dias sai do aparelho (item 3): a Biblioteca chama ao abrir.
+    const sweepOldPartials = useCallback(() => { void sweepOldPartialSongs(); }, []);
 
     // `scope`: 'cloud' exclui da nuvem (com internet, só o admin consegue) e do aparelho; 'device'
     // tira só deste aparelho, e com internet a música continua na lista (inicio-1 M5).
@@ -340,6 +306,7 @@ export function useCloudLibrary() {
         refreshSongs: loadSongs,
         removeSong,
         cancelDownload,
+        sweepOldPartials,
         cachedSongIds,
         isOnline
     };

@@ -33,6 +33,7 @@ export function LibraryModal({ isOpen, onClose, onDownload, onBeforeDownload, on
         refreshSongs,
         removeSong,
         cancelDownload,
+        sweepOldPartials,
         cachedSongIds,
         isOnline
     } = useCloudLibrary();
@@ -61,8 +62,11 @@ export function LibraryModal({ isOpen, onClose, onDownload, onBeforeDownload, on
     // Guarda o escopo de quando abriu (Ruling INICIO-residuais): a internet voltando não troca a janela.
     const [deleteAsk, setDeleteAsk] = useState<{ id: string; scope: RemoveScope } | null>(null);
 
+    // Ao abrir: relê a lista e tira do aparelho o baixar pela metade com mais de 7 dias (v1.4.27, item 3).
     useEffect(() => {
-        if (isOpen) refreshSongs();
+        if (!isOpen) return;
+        refreshSongs();
+        sweepOldPartials();
     }, [isOpen]);
 
     const handleEditSave = async (song: CloudSong) => {

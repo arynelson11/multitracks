@@ -1,0 +1,187 @@
+// O baixar de uma música da Biblioteca direto pro aparelho (v1.4.27, item 3), com o aparelho de
+// verdade (offlineCache) sobre um IndexedDB em memória; só o pedido de cada faixa é simulado.
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { CloudSong, CloudStem } from './supabase'
+
+const mem = vi.hoisted(() => ({ db: new Map<string, unknown>(), failSet: null as RegExp | null, writes: [] as string[] }))
+vi.mock('idb-keyval', () => ({
+  get: async (k: string) => mem.db.get(k),
+  set: async (k: string, v: unknown) => {
+    mem.writes.push(k)
+    if (mem.failSet?.test(k)) throw new DOMException('cota estourada (teste)', 'QuotaExceededError')
+    mem.db.set(k, v)
+  },
+  del: async (k: string) => { mem.db.delete(k) },
+  keys: async () => [...mem.db.keys()],
+}))
+vi.mock('./supabase', () => ({}))
+const net = vi.hoisted(() => ({ downloadStem: vi.fn(), fetchStemOnce: vi.fn() }))
+vi.mock('./stemDownload', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./stemDownload')>()), downloadStem: net.downloadStem, fetchStemOnce: net.fetchStemOnce,
+}))
+
+const { StemDownloadError, isAbortError } = await import('./stemDownload')
+const { downloadSongToDevice } = await import('./libraryDownload')
+const { getCachedStem, isSongCached } = await import('./offlineCache')
+
+const SONG = { id: 's1', name: 'Fé', artist: 'Ministério', key: 'G', bpm: 72, cover_url: 'https://r2/capa.png', markers: null, created_at: '' } as unknown as CloudSong
+const stem = (id: string): CloudStem => ({ id, song_id: 's1', name: `Faixa ${id}`, file_url: `https://r2/${id}.mp3`, order: 0 })
+const STEMS = ['a', 'b', 'c', 'd'].map(stem)
+const stemKey = (i: number) => `playback-studio:song:s1:stem:${i}`
+const PARTIAL = 'playback-studio:song-partial:s1'
+const INDEX = 'playback-studio:song:s1'
+const audio = (id: string) => new Blob([`audio-${id}`], { type: 'audio/mpeg' })
+const tick = () => new Promise((r) => setTimeout(r, 0))
+
+/** Cada faixa fica descendo até o teste soltar; o sinal abortado para com o erro do cancelar. */
+function heldNet() {
+  const held = new Map<string, { resolve(b: Blob): void; reject(e: unknown): void }>()
+  net.downloadStem.mockImplementation((url: string, o: { signal: AbortSignal }) => new Promise<Blob>((resolve, reject) => {
+    held.set(url.split('/').pop()!.replace('.mp3', ''), { resolve, reject })
+    o.signal.addEventListener('abort', () => reject(new DOMException('parou', 'AbortError')))
+  }))
+  return held
+}
+const instant = () => net.downloadStem.mockImplementation(async (url: string) => audio(url.split('/').pop()!.replace('.mp3', '')))
+const urlsAsked = () => net.downloadStem.mock.calls.map((c) => String(c[0]).split('/').pop()!.replace('.mp3', ''))
+
+function run(over: { song?: CloudSong | undefined; signal?: AbortSignal } = {}) {
+  const progress: { bytes: number; done: number; total: number }[] = []
+  const saving = vi.fn()
+  const result = downloadSongToDevice({
+    songId: 's1', song: 'song' in over ? over.song : SONG, stems: STEMS, signal: over.signal ?? new AbortController().signal,
+    onProgress: (p) => progress.push(p), onSaving: saving,
+  })
+  return { result, progress, saving }
+}
+
+beforeEach(() => {
+  mem.db.clear()
+  mem.failSet = null
+  mem.writes.length = 0
+  net.downloadStem.mockReset()
+  net.fetchStemOnce.mockReset()
+  net.fetchStemOnce.mockResolvedValue(new Blob(['capa'], { type: 'image/png' }))
+})
+
+describe('cada faixa vai pro aparelho assim que chega (item 3)', () => {
+  it('a faixa que chega já está gravada, com o registro parcial; o índice só no fim, com todas e a capa', async () => {
+    const held = heldNet()
+    const r = run()
+    await tick()
+    expect(mem.db.get(PARTIAL)).toMatchObject({ songId: 's1', stems: STEMS.map((s) => ({ id: s.id, name: `${s.name}.mp3` })) })
+    held.get('b')!.resolve(audio('b'))
+    await tick()
+    expect(mem.db.has(stemKey(1))).toBe(true)
+    expect(mem.db.has(INDEX)).toBe(false)
+    expect(await isSongCached('s1')).toBe(false)
+    for (const id of ['a', 'c', 'd']) held.get(id)!.resolve(audio(id))
+    expect(await r.result).toEqual({ kind: 'device' })
+    expect(r.saving).toHaveBeenCalledTimes(1)
+    expect(mem.db.has(INDEX)).toBe(true)
+    expect(mem.db.has(PARTIAL)).toBe(false)
+    expect((await getCachedStem('s1', 2))?.name).toBe('Faixa c.mp3')
+    // A música abre do aparelho: nenhuma faixa volta pra memória.
+    expect(r.progress.at(-1)).toEqual({ bytes: expect.any(Number), done: 4, total: 4 })
+  })
+
+  it('a falha definitiva deixa o parcial; o próximo IMPORTAR reaproveita as gravadas (mesma id e posição) e só baixa as que faltam', async () => {
+    const held = heldNet()
+    const first = run()
+    await tick()
+    held.get('a')!.resolve(audio('a'))
+    held.get('b')!.resolve(audio('b'))
+    await tick()
+    held.get('c')!.reject(new StemDownloadError('HTTP 404', false, 404))
+    await expect(first.result).rejects.toBeInstanceOf(StemDownloadError)
+    expect(mem.db.has(PARTIAL)).toBe(true)
+    expect([stemKey(0), stemKey(1)].every((k) => mem.db.has(k))).toBe(true)
+
+    net.downloadStem.mockReset()
+    instant()
+    const again = run()
+    expect(await again.result).toEqual({ kind: 'device' })
+    expect(urlsAsked()).toEqual(['c', 'd'])
+    // Começa contando as duas que já estavam no aparelho.
+    expect(again.progress[0]).toMatchObject({ done: 2, total: 4 })
+    expect(again.progress[0].bytes).toBe(audio('a').size + audio('b').size)
+  })
+
+  it('depois de recarregar (ou do app fechado) no meio, o IMPORTAR também reaproveita o que já tinha descido', async () => {
+    const held = heldNet()
+    void run().result.catch(() => {})
+    await tick()
+    held.get('d')!.resolve(audio('d'))
+    await tick()
+    // A aba morreu aqui: o baixar de antes nunca termina. A Biblioteca abre de novo e a pessoa toca em IMPORTAR.
+    net.downloadStem.mockReset()
+    instant()
+    expect(await run().result).toEqual({ kind: 'device' })
+    expect(urlsAsked()).toEqual(['a', 'b', 'c'])
+  })
+
+  it('o Cancelar da pessoa apaga as faixas parciais e o registro daquela música', async () => {
+    const held = heldNet()
+    const person = new AbortController()
+    const r = run({ signal: person.signal })
+    await tick()
+    held.get('a')!.resolve(audio('a'))
+    await tick()
+    expect(mem.db.has(stemKey(0))).toBe(true)
+    person.abort()
+    expect(isAbortError(await r.result.catch((e: unknown) => e))).toBe(true)
+    expect([...mem.db.keys()]).toEqual([])
+  })
+
+  it('o Cancelar durante o guardar no fim não deixa a música no aparelho', async () => {
+    instant()
+    const person = new AbortController()
+    net.fetchStemOnce.mockImplementation((_url: string, o: { signal: AbortSignal }) => new Promise((_resolve, reject) => {
+      o.signal.addEventListener('abort', () => reject(new DOMException('parou', 'AbortError')))
+    }))
+    const r = run({ signal: person.signal })
+    await vi.waitFor(() => expect(r.saving).toHaveBeenCalled())
+    person.abort()
+    expect(isAbortError(await r.result.catch((e: unknown) => e))).toBe(true)
+    expect([...mem.db.keys()]).toEqual([])
+  })
+
+  it('a capa que não vem não segura a música: ela fica no aparelho sem capa', async () => {
+    instant()
+    net.fetchStemOnce.mockRejectedValue(new StemDownloadError('Nenhum byte em 30 s', true))
+    expect(await run().result).toEqual({ kind: 'device' })
+    expect((mem.db.get(INDEX) as { coverBlob: unknown }).coverBlob).toBeNull()
+  })
+
+  it('o aparelho enche no meio: as que faltam ficam na memória e a música abre da memória, com as gravadas lidas de volta e o parcial apagado', async () => {
+    const held = heldNet()
+    const r = run()
+    await tick()
+    held.get('a')!.resolve(audio('a'))
+    held.get('b')!.resolve(audio('b'))
+    await tick()
+    // A terceira a chegar (c) não cabe mais no aparelho.
+    mem.failSet = /:stem:2$/
+    held.get('c')!.resolve(audio('c'))
+    await tick()
+    mem.failSet = null
+    held.get('d')!.resolve(audio('d'))
+    const out = await r.result
+    expect(out.kind).toBe('memory')
+    const files = (out as { files: File[] }).files
+    expect(files.map((f) => f.name)).toEqual(['Faixa a.mp3', 'Faixa b.mp3', 'Faixa c.mp3', 'Faixa d.mp3'])
+    expect(await Promise.all(files.map((f) => f.text()))).toEqual(['audio-a', 'audio-b', 'audio-c', 'audio-d'])
+    // Depois da falha, a d nem tentou gravar.
+    expect(mem.writes.filter((k) => k === stemKey(3))).toEqual([])
+    expect([...mem.db.keys()]).toEqual([])
+    expect(r.saving).not.toHaveBeenCalled()
+  })
+
+  it('sem a música na lista (o índice precisa dela), nada vai pro aparelho e ela abre da memória', async () => {
+    instant()
+    const out = await run({ song: undefined }).result
+    expect(out.kind).toBe('memory')
+    expect((out as { files: File[] }).files).toHaveLength(4)
+    expect(mem.writes).toEqual([])
+  })
+})

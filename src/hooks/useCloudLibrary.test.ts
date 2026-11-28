@@ -10,7 +10,8 @@ const stem = (id: string): CloudStem => ({ id, song_id: 's1', name: `Faixa ${id}
 
 const db = vi.hoisted(() => ({
   fetchSongs: vi.fn(), searchSongs: vi.fn(), fetchStems: vi.fn(), downloadStem: vi.fn(), deleteSongFromCloud: vi.fn(),
-  cacheSongsList: vi.fn(), getCachedSongsList: vi.fn(), cacheSong: vi.fn(), isSongCached: vi.fn(), removeCachedSong: vi.fn(), getCachedSongIds: vi.fn(),
+  cacheSongsList: vi.fn(), getCachedSongsList: vi.fn(), isSongCached: vi.fn(), removeCachedSong: vi.fn(), getCachedSongIds: vi.fn(),
+  beginPartialSong: vi.fn(), putPartialStem: vi.fn(), readPartialStem: vi.fn(), finishPartialSong: vi.fn(), dropPartialSong: vi.fn(), sweepOldPartialSongs: vi.fn(),
 }))
 vi.mock('../lib/supabase', () => ({
   fetchSongs: db.fetchSongs, searchSongs: db.searchSongs, fetchStems: db.fetchStems, deleteSongFromCloud: db.deleteSongFromCloud,
@@ -18,8 +19,10 @@ vi.mock('../lib/supabase', () => ({
 // O pedido de cada faixa é simulado; a fila (runQueue) é a de verdade.
 vi.mock('../lib/stemDownload', async (importOriginal) => ({ ...(await importOriginal<typeof import('../lib/stemDownload')>()), downloadStem: db.downloadStem }))
 vi.mock('../lib/offlineCache', () => ({
-  cacheSongsList: db.cacheSongsList, getCachedSongsList: db.getCachedSongsList, cacheSong: db.cacheSong,
+  cacheSongsList: db.cacheSongsList, getCachedSongsList: db.getCachedSongsList,
   isSongCached: db.isSongCached, removeCachedSong: db.removeCachedSong, getCachedSongIds: db.getCachedSongIds,
+  beginPartialSong: db.beginPartialSong, putPartialStem: db.putPartialStem, readPartialStem: db.readPartialStem,
+  finishPartialSong: db.finishPartialSong, dropPartialSong: db.dropPartialSong, sweepOldPartialSongs: db.sweepOldPartialSongs,
 }))
 
 const { useCloudLibrary } = await import('./useCloudLibrary')
@@ -38,6 +41,13 @@ beforeEach(() => {
   db.getCachedSongsList.mockResolvedValue([])
   db.getCachedSongIds.mockResolvedValue(new Set())
   db.isSongCached.mockResolvedValue(false)
+  // O aparelho que guarda tudo (o offlineCache de verdade tem o teste dele).
+  db.beginPartialSong.mockResolvedValue(new Map())
+  db.putPartialStem.mockResolvedValue(true)
+  db.readPartialStem.mockImplementation(async (_id: string, _i: number, name: string) => new File(['x'], name))
+  db.finishPartialSong.mockResolvedValue(true)
+  db.dropPartialSong.mockResolvedValue(undefined)
+  db.sweepOldPartialSongs.mockResolvedValue(undefined)
 })
 afterEach(() => {
   cleanup()
@@ -62,7 +72,7 @@ describe('Biblioteca: o andamento do baixar em frases pro usuário (inicio-1 I2)
       return second.promise
     })
     const saving = deferred<boolean>()
-    db.cacheSong.mockReturnValue(saving.promise)
+    db.finishPartialSong.mockReturnValue(saving.promise)
     const hook = await mounted()
     let done!: Promise<unknown>
     act(() => { done = hook.result.current.downloadSong('s1') })
@@ -110,7 +120,6 @@ describe('Biblioteca: fila contínua de até 4 faixas (v1.4.27, item 1)', () => 
 
   it('até 4 descendo ao mesmo tempo; a 5ª começa assim que uma termina, sem esperar as outras', async () => {
     db.fetchStems.mockResolvedValue(['a', 'b', 'c', 'd', 'e', 'f'].map(stem))
-    db.cacheSong.mockResolvedValue(true)
     const held = heldDownloads()
     const hook = await mounted()
     let done!: Promise<unknown>
@@ -126,8 +135,9 @@ describe('Biblioteca: fila contínua de até 4 faixas (v1.4.27, item 1)', () => 
     let result: unknown
     await act(async () => { held.get('f.wav')!.resolve(new Blob(['f'])); result = await done })
     expect(result).toMatchObject({ cachedSourceId: 's1' })
-    // Na ordem do fetchStems, como antes, mesmo terminando fora de ordem.
-    expect((db.cacheSong.mock.calls[0][2] as File[]).map((f) => f.name)).toEqual(['a', 'b', 'c', 'd', 'e', 'f'].map((n) => `Faixa ${n}.wav`))
+    // Cada faixa na posição dela no aparelho (a b chegou primeiro) e o índice na ordem do fetchStems.
+    expect(db.putPartialStem.mock.calls.map((c) => c[1])).toEqual([1, 0, 2, 3, 4, 5])
+    expect(db.finishPartialSong.mock.calls[0][2]).toEqual(['a', 'b', 'c', 'd', 'e', 'f'].map((n) => `Faixa ${n}.wav`))
   })
 
   it('na primeira falha definitiva, as que estão descendo param, nenhuma outra começa e a música falha', async () => {
@@ -144,7 +154,7 @@ describe('Biblioteca: fila contínua de até 4 faixas (v1.4.27, item 1)', () => 
     expect(held.has('e.wav')).toBe(false)
     expect(held.has('f.wav')).toBe(false)
     expect(result).toEqual({ refused: 'Não deu pra baixar a música. Confira a internet e tente de novo.' })
-    expect(db.cacheSong).not.toHaveBeenCalled()
+    expect(db.finishPartialSong).not.toHaveBeenCalled()
     expect(hook.result.current.downloadingSongId).toBeNull()
   })
 })
