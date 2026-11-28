@@ -283,13 +283,15 @@ describe('Biblioteca: as músicas, editar, excluir e baixar (LibraryView)', () =
 })
 
 // v1.4.27, item 11 (revisão da v1.4.26, fora do escopo): o Excluir que desliga com o foco nele não
-// deixa o foco cair no body. O mesmo useBusyFocus dos pads e da letra.
+// deixa o foco cair no body. O mesmo useBusyFocus dos pads e da letra. Na Biblioteca (o LibraryModal)
+// a confirmação sempre fecha no fim, também na falha; a volta pro Excluir é da vista sozinha, com a
+// confirmação ainda aberta (v1.4.27-fix, item 11, revisão do baixar M7).
 describe('Biblioteca: o foco do Excluir que desliga (v1.4.27, item 11)', () => {
   const ask = { name: 'Grande é o Senhor', scope: 'cloud' as const }
   const confirmDialog = () => screen.getByRole('dialog', { name: 'Excluir da nuvem?' })
   const excluir = () => within(confirmDialog()).getByRole('button', { name: 'Excluir' }) as HTMLButtonElement
 
-  it('o foco do Excluir vai pra janela enquanto exclui e, na falha (a janela aberta), volta pro Excluir', () => {
+  it('a vista sozinha: o foco do Excluir vai pra janela enquanto exclui e volta pro Excluir se a confirmação continuar aberta', () => {
     const { p, rerenderWith } = mount({ rows: [row({ remove: 'cloud' })], confirmDelete: { ...ask, busy: false } })
     excluir().focus()
     fireEvent.click(excluir())

@@ -175,7 +175,9 @@ export function LibraryView(p: LibraryViewProps) {
   const { open, onClose, onRefresh, query, onQuery, tab, onTab, loading, countText, emptyText, message, downloadNotice, rows, edit, confirmDelete } = p
   const tabsId = useId()
   // O foco do Excluir (ou Tirar) que desliga excluindo (v1.4.27, item 11, o mesmo useBusyFocus dos pads
-  // e da letra): fica na janela da confirmação enquanto exclui e volta pro botão se ela continuar aberta.
+  // e da letra): fica na janela da confirmação enquanto exclui. No LibraryModal a confirmação sempre
+  // fecha no fim, também na falha, e o foco volta pra quem abriu (o StageDialog); a volta pro botão só
+  // vale se quem usa a vista deixar a confirmação aberta.
   const deleteRef = useRef<HTMLParagraphElement>(null)
   const deleteFocus = useBusyFocus(deleteRef, confirmDelete?.busy ?? false)
   const confirmDeleteNow = () => {
