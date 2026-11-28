@@ -84,6 +84,7 @@ não publicado) em 1024x740, 1280x800, 1920x1080, 390x844 (celular) e 844x390 (c
 | `login`, `criarconta`, `recuperar` | a tela de entrar nos três modos (`AuthPage`) |
 | `novasenha` | Criar nova senha (`NewPasswordPage`) |
 | `config-perfil`, `config-geral`, `config-buses`, `config-novidades`, `config-assinatura`, `config-sobre` | as Configurações abertas em cada aba, logadas como admin em "Tudo junto", com nome, e-mail, aparelho de saída e canais compridos e o aviso de atualização |
+| `config-holyrics` | a aba Geral no app de computador (o canal do Electron simulado), com a seção Holyrics ligada, o endereço comprido e a resposta mais comprida do teste de conexão (todas as ações faltando e o pedido aberto no Holyrics); o `config-geral` mostra a mesma seção no site, só com a frase |
 
 A conta e as configurações saem de `fakes/` (o `vite.config.ts` troca o `src/hooks/useAuth.ts` e o
 `src/contexts/SettingsContext.tsx` do app por elas só neste build; o palco não usa nenhum dos dois).

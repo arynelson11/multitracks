@@ -21,7 +21,7 @@ import { SeparationPanel } from '../../src/components/separation/SeparationPanel
 import { CloudSaveForm } from '../../src/components/separation/CloudSaveForm'
 import { CLOUD_COPY } from '../../src/components/separation/toolsCopy'
 import { StageDialog } from '../../src/components/stage/StageDialog'
-import { expectB, parseEstadoB, prepareB } from './telasB'
+import { expectB, parseEstadoB, prepareB, setupB } from './telasB'
 import { TelasBPage } from './TelasBPage'
 
 const noop = () => {}
@@ -277,6 +277,7 @@ const estadoB = parseEstadoB(raw)
 
 if (estadoB) {
   window.addEventListener('error', (e) => reportFatal(name, estadoB, `erro na página: ${e.message}`))
+  setupB(estadoB)
   createRoot(document.getElementById('root')!).render(<StrictMode><TelasBPage estado={estadoB} /></StrictMode>)
   void verifyPage(name, estadoB, { prepare: prepareB(estadoB), expect: () => expectB(estadoB) })
 } else if (!estado) {

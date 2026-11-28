@@ -65,7 +65,7 @@ const TELAS_C_SO_CELULAR = ['download-celular']
  * Telas da faixa B da Parte 3 (login e Configurações, telasB.ts), fora do palco: sem --estado
  * entram na rodada normal, nos tamanhos de TELAS_B_SIZES (abrem no celular, então 390x844 entra).
  */
-const ESTADOS_B = ['login', 'criarconta', 'recuperar', 'novasenha', 'config-perfil', 'config-geral', 'config-buses', 'config-novidades', 'config-assinatura', 'config-sobre']
+const ESTADOS_B = ['login', 'criarconta', 'recuperar', 'novasenha', 'config-perfil', 'config-geral', 'config-holyrics', 'config-buses', 'config-novidades', 'config-assinatura', 'config-sobre']
 // 844x390: celular deitado, onde as Configurações cortavam o fim de cada aba (revisão macro BC, BC1-M6).
 const TELAS_B_SIZES = ['1024x740', '1280x800', '1920x1080', '390x844', '844x390']
 /**
