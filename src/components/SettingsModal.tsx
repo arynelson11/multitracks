@@ -15,6 +15,7 @@ import { CHANGELOG } from '../lib/changelog';
 import { Sparkles } from 'lucide-react';
 import { StageVersionSetting } from './settings/StageVersionSetting';
 import { AudioOutputsSection } from './settings/AudioOutputsSection';
+import { HolyricsSection } from './settings/HolyricsSection';
 import { CUE_TO_PA_CONFIRM_TEXT, needsCueToPaConfirm, type OutputWarning } from '../lib/outputPlan';
 import type { OutputSettings } from '../lib/stageContracts';
 import { Button, IconButton, Panel, Select, Switch, TabPanel, Tabs } from './ui';
@@ -241,6 +242,11 @@ export function SettingsModal({ isOpen, onClose, channels, onSetChannelBus, onOp
                                     />
                                 </>
                             )}
+
+                            <hr className="border-ps-line" />
+
+                            {/* Holyrics (2026-11-28): a letra segue o palco. Só no app de computador; no site, a frase. */}
+                            <HolyricsSection desktop={!!window.playbackDesktop?.isElectron} bridgeCall={window.playbackDesktop?.holyricsCall} />
 
                             <hr className="border-ps-line" />
 

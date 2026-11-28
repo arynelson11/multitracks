@@ -2,7 +2,7 @@
 // Configurações (Parte 3, faixa B): tudo que a janela faz hoje continua lá depois do restyle, e a
 // casca, as abas e o conteúdo usam as peças do kit e os tokens ps-*.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { OutputSettings } from '../lib/stageContracts'
 import type { Channel } from '../types'
 
@@ -69,6 +69,7 @@ vi.mock('./ProfileTab', () => ({
 }))
 
 import { SettingsModal } from './SettingsModal'
+import { setHolyricsStatus } from '../lib/holyrics/settings'
 import { CHANGELOG } from '../lib/changelog'
 import { LimitScreen } from './livre/LimitScreen'
 import { StageDialog } from './stage/StageDialog'
@@ -229,6 +230,28 @@ describe('SettingsModal: nada some (aba Geral e Buses)', () => {
     fireEvent.click(tab('Geral'))
     expect(text()).toContain('Este navegador não deixa escolher a saída de áudio')
     expect(screen.queryByRole('button', { name: 'Atualizar a lista de dispositivos' })).toBeNull()
+  })
+
+  it('Holyrics na aba Geral: no site só a frase; no app de computador, a chave, os campos e o teste pelo canal do app', async () => {
+    render(<SettingsModal {...props()} />)
+    fireEvent.click(tab('Geral'))
+    expect(document.querySelector('[data-settings-holyrics]')?.textContent).toContain('A integração com o Holyrics funciona no app de computador.')
+    cleanup()
+    const holyricsCall = vi.fn(async () => ({ ok: false as const, error: 'codigo' as const }))
+    window.playbackDesktop = { isElectron: true, holyricsCall } as unknown as NonNullable<Window['playbackDesktop']>
+    try {
+      render(<SettingsModal {...props()} />)
+      fireEvent.click(tab('Geral'))
+      const section = document.querySelector('[data-settings-holyrics]') as HTMLElement
+      expect(within(section).getByRole('switch', { name: 'Ligar ao Holyrics' })).toBeTruthy()
+      expect((within(section).getByLabelText('Código de acesso') as HTMLInputElement).type).toBe('password')
+      fireEvent.click(within(section).getByRole('button', { name: 'Testar conexão' }))
+      await waitFor(() => expect(within(section).getByRole('status').textContent).toBe('O código de acesso não foi aceito.'))
+      expect(holyricsCall).toHaveBeenCalledWith(expect.objectContaining({ action: 'GetTokenInfo' }))
+    } finally {
+      delete window.playbackDesktop
+      setHolyricsStatus(null)
+    }
   })
 
   it('trocar as saídas grava outputs', () => {
