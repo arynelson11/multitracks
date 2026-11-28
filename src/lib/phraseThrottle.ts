@@ -8,7 +8,9 @@ export const PHRASE_INTERVAL_MS = 250
 /**
  * `push(frase)`: a primeira aparece na hora; as que chegam antes de passar o intervalo esperam, e só
  * a mais nova delas aparece quando ele passa (a última sempre aparece). A frase que já está na tela
- * não conta como troca. `cancel()`: a que estava esperando não aparece mais.
+ * não conta como troca. `cancel()`: a que estava esperando não aparece mais. O intervalo é contado no
+ * `performance.now()`, o relógio que não volta: com o `Date.now()`, a frase congelava quando a hora do
+ * aparelho era ajustada pra trás (v1.4.27-fix, item 7).
  */
 export function createPhraseThrottle(show: (text: string) => void, intervalMs: number = PHRASE_INTERVAL_MS) {
   let shown: string | null = null
@@ -18,7 +20,7 @@ export function createPhraseThrottle(show: (text: string) => void, intervalMs: n
   const display = (text: string) => {
     if (text === shown) return
     shown = text
-    lastAt = Date.now()
+    lastAt = performance.now()
     show(text)
   }
   const flush = () => {
@@ -30,7 +32,7 @@ export function createPhraseThrottle(show: (text: string) => void, intervalMs: n
   return {
     push(text: string): void {
       if (timer === null && text === shown) return
-      const now = Date.now()
+      const now = performance.now()
       if (timer === null && now - lastAt >= intervalMs) {
         display(text)
         return

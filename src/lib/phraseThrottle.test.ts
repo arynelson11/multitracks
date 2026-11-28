@@ -5,10 +5,13 @@ import { PHRASE_INTERVAL_MS, createPhraseThrottle } from './phraseThrottle'
 
 afterEach(() => { vi.useRealTimers() })
 
+// Os relógios falsos de sempre e o performance.now(), que o limitador usa (v1.4.27-fix, item 7).
+const FAKE = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] as const
+
 function watch() {
-  vi.useFakeTimers()
+  vi.useFakeTimers({ toFake: [...FAKE] })
   const shown: { at: number; text: string }[] = []
-  const t = createPhraseThrottle((text) => shown.push({ at: Date.now(), text }))
+  const t = createPhraseThrottle((text) => shown.push({ at: performance.now(), text }))
   return { t, shown }
 }
 
@@ -16,7 +19,7 @@ describe('a frase do andamento (item 5)', () => {
   it('no máximo 4 trocas por segundo, mesmo com um pedaço a cada 10 ms', async () => {
     expect(PHRASE_INTERVAL_MS).toBe(250)
     const { t, shown } = watch()
-    const start = Date.now()
+    const start = performance.now()
     for (let i = 0; i < 100; i++) {
       t.push(`Baixando ${i}`)
       await vi.advanceTimersByTimeAsync(10)
@@ -50,6 +53,21 @@ describe('a frase do andamento (item 5)', () => {
     t.push('A')
     await vi.advanceTimersByTimeAsync(1_000)
     expect(shown.map((s) => s.text)).toEqual(['A'])
+  })
+
+  // v1.4.27-fix, item 7 (revisão do baixar, M3): com o Date.now() a frase congelava quando o relógio
+  // do aparelho voltava (o ajuste da hora): a próxima troca ficava pra depois da hora "voltar ao lugar".
+  it('o relógio do aparelho voltando 60 s não congela a frase', async () => {
+    const { t, shown } = watch()
+    t.push('Baixando 1')
+    vi.setSystemTime(Date.now() - 60_000)
+    t.push('Baixando 2')
+    await vi.advanceTimersByTimeAsync(PHRASE_INTERVAL_MS)
+    expect(shown.map((x) => x.text)).toEqual(['Baixando 1', 'Baixando 2'])
+    vi.setSystemTime(Date.now() - 60_000)
+    await vi.advanceTimersByTimeAsync(PHRASE_INTERVAL_MS)
+    t.push('Guardando')
+    expect(shown.at(-1)?.text).toBe('Guardando')
   })
 
   it('depois de cancelar, a que estava esperando não aparece', async () => {
