@@ -106,6 +106,8 @@ import { lyricsSongOf, saveSongLyrics, type LyricsSong } from './lib/lyricsSave'
 import { Teleprompter } from './components/Teleprompter'
 import { useNetworkStatus } from './hooks/useNetworkStatus'
 import { useLiveSync } from './hooks/useLiveSync'
+import { useHolyricsFollow, useHolyricsSettings } from './hooks/useHolyricsFollow'
+import { holyricsCallVia } from './lib/holyrics/settings'
 import { buildChannelLabels, FAMILY_COLOR, type ChannelLabel } from './lib/channelNames'
 import { channelFaderFill, channelGain, findClickChannel, isSilencedBySolo, pickWaveformChannel, waveformMixChannels } from './lib/channelRoles'
 import { ChannelEditPanel } from './components/ChannelEditPanel'
@@ -146,6 +148,8 @@ const OLD_FADER_MAX = 1.2
 
 /** Resolução da onda grande do palco novo (picos por música; a onda junta por pixel). */
 const STAGE_WAVE_BUCKETS = 2048
+// Sem o canal do app de computador (o site), o Holyrics nunca liga: o gancho não chama isto.
+const noHolyrics = async () => ({ ok: false as const, error: 'sem-resposta' as const })
 
 /**
  * A casca do palco novo só renderiza quando a vista, as ações, os pads ou os painéis mudam: o App
@@ -1101,6 +1105,28 @@ export default function App() {
     countTotal: liveCountTotal,
     bandSectionsEnabled: canBandControlSections(userPlan),
   }, remoteSessionCode)
+
+  // Holyrics (2026-11-28): a letra e o slide seguem o palco, só no app de computador. Escuta o mesmo
+  // estado do HOST_STATE acima (a música atual, tocando, o relógio do motor e as seções: as do palco
+  // novo ou as marcas da música no antigo) e nunca mexe no motor. Com pulo, repetição ou LOOP armado,
+  // o slide troca quando a música cai na seção, sem a antecedência de 1 s.
+  const holyrics = useHolyricsSettings()
+  const holyricsCall = useMemo(
+    () => (window.playbackDesktop?.holyricsCall ? holyricsCallVia(window.playbackDesktop.holyricsCall, holyrics) : noHolyrics),
+    [holyrics],
+  )
+  const holyricsMarkers = useMemo(() => (stageView
+    ? stageView.sections.map((sec) => ({ time: sec.start, name: sec.label }))
+    : (activeSong?.markers ?? []).map((m) => ({ time: m.time, name: m.label }))), [stageView, activeSong?.markers])
+  useHolyricsFollow({
+    enabled: isDesktopApp && holyrics.enabled && holyrics.token.trim() !== '',
+    songId: activeSong?.id ?? null,
+    songName: activeSong?.name ?? null,
+    isPlaying,
+    position: heardPosition,
+    markers: holyricsMarkers,
+    armed: sectionIntent != null || transitionView != null || activeLoop != null || pendingJump != null,
+  }, holyricsCall)
 
   // Líder: mantém a lista de dispositivos conectados. As aprovações são por IP e
   // persistem mesmo se a conexão cair (o aparelho reconecta e mantém a liberação).

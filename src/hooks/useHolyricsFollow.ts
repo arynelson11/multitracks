@@ -1,0 +1,264 @@
+// O Holyrics segue o palco (desenho 2026-11-28, abordagem A): a música que começa a tocar abre a
+// letra dela no Holyrics, e cada seção vai pro slide dela 1 s antes de começar. O gancho só escuta
+// o motor (o mesmo estado do HOST_STATE do Modo Ao Vivo): não mexe no áudio, no relógio, na troca
+// de seção, no pulo agendado nem no AUTO. Falha do Holyrics só vai pro console (sem o código de
+// acesso) e pro estado das Configurações: nada lança pro React, nada espera mais que o prazo, e um
+// pedido por vez (o mais novo esperando passa na frente dos de antes).
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
+import { HOLYRICS_TIMEOUT_MS, type HolyricsAction, type HolyricsResult } from '../lib/holyrics/request'
+import {
+  descriptionNameFor, normalizeTitle, pickLyricsId, sectionKindOf, slidesForSections, type HolyricsDescription, type HolyricsSlide,
+} from '../lib/holyrics/match'
+import {
+  holyricsStatusOf, readHolyricsSettings, setHolyricsStatus, subscribeHolyricsSettings, type HolyricsSettings,
+} from '../lib/holyrics/settings'
+
+export interface HolyricsFollowInput {
+  /** Ligado nas Configurações, no app de computador e com o código de acesso preenchido. */
+  enabled: boolean
+  songId: string | null
+  songName: string | null
+  isPlaying: boolean
+  /** Segundos da música no relógio do motor. */
+  position: () => number
+  /** As seções da música atual. */
+  markers: readonly { time: number; name: string }[]
+  /** Pulo, repetição ou LOOP armado: a troca vai pela posição de verdade, sem a antecedência. */
+  armed?: boolean
+}
+
+export const HOLYRICS_LEAD_S = 1
+export const HOLYRICS_POLL_MS = 100
+// Logo depois do ShowLyrics a apresentação pode ainda ser a de antes: lê de novo, até 3 vezes.
+const PRESENTATION_READS = 3
+const PRESENTATION_RETRY_MS = 250
+
+type Call = (a: HolyricsAction, body?: unknown) => Promise<HolyricsResult>
+type Marker = { time: number; name: string }
+
+/** A letra aberta da música atual: sem `lyricsId` (sem título igual ou sem abrir), nada mexe no Holyrics. */
+interface OpenSong {
+  songId: string
+  title: string
+  lyricsId: string | null
+  /** Os slides da letra aberta; nulo no Holyrics sem o include_slides (antes da 2.21). */
+  slides: HolyricsSlide[] | null
+  planKey: string | null
+  plan: (number | null)[]
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const sleep = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms) })
+
+/** A apresentação do Holyrics é a letra que abrimos? (pela id da letra; sem ela, pelo nome). */
+function isOurs(data: unknown, lyricsId: string, title: string): data is Record<string, unknown> {
+  if (!isRecord(data)) return false
+  if (typeof data.type === 'string' && data.type !== 'song') return false
+  if (data.song_id != null) return String(data.song_id) === lyricsId
+  if (typeof data.name === 'string' && data.name.trim()) return normalizeTitle(data.name) === normalizeTitle(title)
+  return data.type === 'song'
+}
+
+function slidesOf(data: Record<string, unknown>): HolyricsSlide[] | null {
+  if (!Array.isArray(data.slides) || data.slides.length === 0) return null
+  return data.slides.map((s, i) => {
+    const r = isRecord(s) ? s : {}
+    const index = typeof r.number === 'number' && Number.isInteger(r.number) && r.number >= 1 ? r.number - 1 : i
+    const description = typeof r.slide_description === 'string' && r.slide_description.trim() ? r.slide_description : null
+    return { index, description, text: typeof r.text === 'string' ? r.text : '' }
+  })
+}
+
+const lyricsList = (data: unknown) =>
+  (Array.isArray(data) ? data : []).filter((x): x is { id: string; title: string } =>
+    isRecord(x) && typeof x.title === 'string' && (typeof x.id === 'string' || typeof x.id === 'number'))
+
+const descriptionList = (data: unknown): HolyricsDescription[] =>
+  (Array.isArray(data) ? data : []).filter(isRecord).filter((d) => typeof d.name === 'string').map((d) => ({
+    name: d.name as string,
+    aliases: Array.isArray(d.aliases) ? d.aliases.filter((a): a is string => typeof a === 'string') : [],
+  }))
+
+const ordered = (markers: readonly Marker[]) =>
+  markers.filter((m) => m && Number.isFinite(m.time)).slice().sort((a, b) => a.time - b.time)
+
+/** Toda a lógica, fora do React: o gancho só passa o estado novo e liga o play e o tique. */
+function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
+  let latest = initial
+  const get = () => latest
+  const st = {
+    gen: 0,
+    openedFor: null as string | null,
+    song: null as OpenSong | null,
+    lastTarget: undefined as number | undefined,
+    descriptions: null as HolyricsDescription[] | null,
+    busy: false,
+    pending: null as (() => Promise<void>) | null,
+  }
+  const live = (gen: number) => gen === st.gen && get().input.enabled
+
+  // Um pedido com prazo próprio (mesmo que o canal não responda): o que chega depois é descartado.
+  async function send(action: HolyricsAction, body?: unknown): Promise<HolyricsResult> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const deadline = new Promise<HolyricsResult>((resolve) => {
+      timer = setTimeout(() => resolve({ ok: false, error: 'sem-resposta', detail: 'prazo' }), HOLYRICS_TIMEOUT_MS)
+    })
+    let r: HolyricsResult
+    try {
+      r = await Promise.race([Promise.resolve().then(() => get().call(action, body)), deadline])
+    } catch (e) {
+      // A mensagem do erro pode trazer o pedido (e o código): só o nome dele vai pro console.
+      r = { ok: false, error: 'sem-resposta', detail: e instanceof Error ? e.name : 'erro' }
+    } finally {
+      clearTimeout(timer)
+    }
+    const status = holyricsStatusOf(r)
+    if (status) setHolyricsStatus(status)
+    if (!r.ok) console.warn(`[holyrics] ${action}: ${r.error}${r.detail ? ` (${r.detail})` : ''}`)
+    return r
+  }
+
+  async function run() {
+    if (st.busy) return
+    st.busy = true
+    try {
+      while (st.pending) {
+        const job = st.pending
+        st.pending = null
+        try {
+          await job()
+        } catch (e) {
+          console.warn(`[holyrics] ${e instanceof Error ? e.name : 'erro'}`)
+        }
+      }
+    } finally {
+      st.busy = false
+    }
+  }
+  const enqueue = (job: () => Promise<void>) => { st.pending = job; void run() }
+
+  async function open(gen: number, songId: string, title: string) {
+    // Parou no meio (desligado): a próxima vez que ligar com a música tocando, abre de novo.
+    const stop = () => { if (gen === st.gen) st.openedFor = null }
+    const done = (lyricsId: string | null, slides: HolyricsSlide[] | null) => {
+      if (gen === st.gen) st.song = { songId, title, lyricsId, slides, planKey: null, plan: [] }
+    }
+    if (!live(gen)) return stop()
+    if (!normalizeTitle(title)) return done(null, null)
+    const found = await send('SearchLyrics', { text: title })
+    if (!live(gen)) return stop()
+    const id = found.ok ? pickLyricsId(lyricsList(found.data), title) : null
+    if (!id) return done(null, null)
+    const shown = await send('ShowLyrics', { id })
+    if (!live(gen)) return stop()
+    if (!shown.ok) return done(null, null)
+    let slides: HolyricsSlide[] | null = null
+    for (let i = 0; i < PRESENTATION_READS; i++) {
+      if (i > 0) {
+        await sleep(PRESENTATION_RETRY_MS)
+        if (!live(gen)) return stop()
+      }
+      const pres = await send('GetCurrentPresentation', { include_slides: true })
+      if (!live(gen)) return stop()
+      if (!pres.ok) break
+      if (isOurs(pres.data, id, title)) {
+        slides = slidesOf(pres.data)
+        break
+      }
+    }
+    if (!st.descriptions) {
+      const d = await send('GetSlideDescriptions')
+      if (!live(gen)) return stop()
+      if (d.ok) st.descriptions = descriptionList(d.data)
+    }
+    done(id, slides)
+  }
+
+  // O slide só vai se a apresentação ainda for a letra aberta (o operador pode ter aberto outra coisa).
+  async function goTo(gen: number, song: OpenSong, action: HolyricsAction, body: unknown) {
+    if (!live(gen) || !song.lyricsId) return
+    const now = await send('GetCurrentPresentation', {})
+    if (!live(gen) || !now.ok || !isOurs(now.data, song.lyricsId, song.title)) return
+    await send(action, body)
+  }
+
+  function planOf(song: OpenSong, markers: readonly Marker[]): (number | null)[] {
+    const names = markers.map((m) => m.name)
+    const key = `${JSON.stringify(names)}|${st.descriptions?.length ?? -1}`
+    if (song.planKey !== key && song.slides) {
+      song.plan = slidesForSections(song.slides, names, song.title, st.descriptions ?? undefined)
+      song.planKey = key
+    }
+    return song.plan
+  }
+
+  return {
+    /** O estado da renderização mais nova (o tique e os pedidos leem daqui). */
+    update(next: { input: HolyricsFollowInput; call: Call }) { latest = next },
+    /** A música tocando: abre a letra na primeira vez dela (pausar e voltar não reabre). */
+    play(songId: string, title: string) {
+      if (songId === st.openedFor) return
+      st.gen++
+      st.openedFor = songId
+      st.song = null
+      st.lastTarget = undefined
+      const gen = st.gen
+      enqueue(() => open(gen, songId, title))
+    },
+    /** A cada tique: a seção alvo mudou (também por pulo, LOOP ou SALTO)? Manda o slide dela, uma vez. */
+    tick() {
+      const { input } = get()
+      if (!input.enabled || !input.isPlaying) return
+      const song = st.song
+      if (!song || song.songId !== input.songId || !song.lyricsId) return
+      let pos: number
+      try { pos = input.position() } catch { return }
+      if (!Number.isFinite(pos)) return
+      const markers = ordered(input.markers)
+      const lead = input.armed ? 0 : HOLYRICS_LEAD_S
+      let target = -1
+      for (let i = 0; i < markers.length && markers[i].time - lead <= pos; i++) target = i
+      if (target === st.lastTarget) return
+      st.lastTarget = target
+      if (target < 0) return
+      const gen = st.gen
+      if (song.slides) {
+        const index = planOf(song, markers)[target]
+        if (index != null) enqueue(() => goTo(gen, song, 'ActionGoToIndex', { index }))
+        return
+      }
+      const kind = sectionKindOf(markers[target].name)
+      const name = kind ? descriptionNameFor(kind, st.descriptions ?? undefined) : null
+      if (name) enqueue(() => goTo(gen, song, 'ActionGoToSlideDescription', { name }))
+    },
+    stop() {
+      st.gen++
+      st.pending = null
+      st.openedFor = null
+      st.song = null
+    },
+  }
+}
+
+/** As Configurações do Holyrics, ao vivo (o App liga o gancho por elas). */
+export function useHolyricsSettings(): HolyricsSettings {
+  return useSyncExternalStore(subscribeHolyricsSettings, readHolyricsSettings, readHolyricsSettings)
+}
+
+export function useHolyricsFollow(input: HolyricsFollowInput, call: Call): void {
+  const [follower] = useState(() => createFollower({ input, call }))
+  useLayoutEffect(() => { follower.update({ input, call }) })
+  const { enabled, isPlaying, songId, songName } = input
+
+  useEffect(() => {
+    if (enabled && isPlaying && songId) follower.play(songId, songName ?? '')
+  }, [follower, enabled, isPlaying, songId, songName])
+
+  useEffect(() => {
+    if (!enabled || !isPlaying) return
+    const t = setInterval(() => follower.tick(), HOLYRICS_POLL_MS)
+    return () => clearInterval(t)
+  }, [follower, enabled, isPlaying])
+
+  useEffect(() => () => follower.stop(), [follower])
+}

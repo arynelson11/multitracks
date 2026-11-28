@@ -535,6 +535,24 @@ describe('Holyrics no app de computador', () => {
     expect(handler).not.toMatch(/console\./)
   })
 
+  it('o App liga o useHolyricsFollow com o estado do HOST_STATE: a música atual, tocando, o relógio do motor e as seções', () => {
+    expect(app).toMatch(/import \{ useHolyricsFollow, useHolyricsSettings \} from '\.\/hooks\/useHolyricsFollow'/)
+    const at = app.indexOf('useHolyricsFollow({')
+    expect(at).toBeGreaterThan(app.indexOf('useLiveSync({'))
+    const call = app.slice(at, app.indexOf('}, holyricsCall)', at))
+    expect(call).toMatch(/enabled: isDesktopApp && holyrics\.enabled && holyrics\.token\.trim\(\) !== ''/)
+    expect(call).toMatch(/songId: activeSong\?\.id \?\? null/)
+    expect(call).toMatch(/songName: activeSong\?\.name \?\? null/)
+    expect(call).toMatch(/\bisPlaying,/)
+    expect(call).toMatch(/position: heardPosition/)
+    expect(call).toMatch(/markers: holyricsMarkers/)
+    expect(call).toMatch(/armed: sectionIntent != null \|\| transitionView != null \|\| activeLoop != null \|\| pendingJump != null/)
+    // As seções como o HOST_STATE: as do palco novo (as spans) ou as marcas da música no palco antigo.
+    expect(app).toMatch(/const holyricsMarkers = useMemo\(\(\) => \(stageView\s*\?\s*stageView\.sections\.map\(\(sec\) => \(\{ time: sec\.start, name: sec\.label \}\)\)\s*:\s*\(activeSong\?\.markers \?\? \[\]\)\.map\(\(m\) => \(\{ time: m\.time, name: m\.label \}\)\)\)/)
+    // O pedido vai pelo canal do app de computador, com o endereço e o código das Configurações.
+    expect(app).toMatch(/holyricsCallVia\(window\.playbackDesktop\.holyricsCall, holyrics\)/)
+  })
+
   it('o preload expõe o holyricsCall pelo invoke do canal', () => {
     expect(preload).toMatch(/holyricsCall: \(i: \{[^}]*\}\) => ipcRenderer\.invoke\('holyrics-call', i\)/)
   })

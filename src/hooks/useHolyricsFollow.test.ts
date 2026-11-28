@@ -1,0 +1,281 @@
+// @vitest-environment jsdom
+// O gancho que segue o palco (Task 4), com um Holyrics falso e timers falsos. Os slides copiam a
+// estrutura medida no Holyrics 2.30 (letra do catálogo, sem descrição), com textos sintéticos.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, renderHook } from '@testing-library/react'
+import type { HolyricsAction, HolyricsResult } from '../lib/holyrics/request'
+import { getHolyricsStatus, holyricsCallVia, setHolyricsStatus } from '../lib/holyrics/settings'
+import { HOLYRICS_LEAD_S, HOLYRICS_POLL_MS, useHolyricsFollow, type HolyricsFollowInput } from './useHolyricsFollow'
+
+const RESULTS = [
+  { id: '9', title: 'Música Teste (Ao Vivo)' },
+  { id: '1795', title: 'Música Teste' },
+]
+// Título, 2 outros, refrão, 3 outros, refrão, 6 outros, refrão, vazio: 16 slides (number de 1 a 16).
+const TEXTS = [
+  'MÚSICA TESTE\nAutor Fictício', 'linha a1', 'linha a2', 'refrão x\nrefrão y',
+  'linha b1', 'linha b2', 'linha b3', 'refrão x\nrefrão y',
+  'linha c1', 'linha c2', 'linha c3', 'linha c4', 'linha c5', 'linha c6', 'refrão x\nrefrão y', '',
+]
+const SLIDES = TEXTS.map((text, i) => ({ number: i + 1, text, theme_id: 't', slide_description: null }))
+const MARKERS = [
+  { time: 0, name: 'Intro' }, { time: 10, name: 'Verso' }, { time: 30, name: 'Refrão' }, { time: 50, name: 'Verso 2' },
+  { time: 70, name: 'Refrão' }, { time: 90, name: 'Ponte' }, { time: 110, name: 'Refrão' }, { time: 130, name: 'Final' },
+]
+
+interface FakeOpts {
+  results?: { id: string; title: string }[]
+  /** null: Holyrics sem o include_slides (antes da 2.21). */
+  slides?: { number: number; text: string; slide_description?: string | null }[] | null
+  descriptions?: { name: string; aliases?: string[] }[] | 'erro'
+  hang?: (a: HolyricsAction, body: unknown) => boolean
+  throwOn?: HolyricsAction
+  /** Leituras da apresentação que ainda dão a apresentação de antes (o ShowLyrics demorando a valer). */
+  staleReads?: number
+}
+
+function fakeHolyrics(o: FakeOpts = {}) {
+  const calls: { a: HolyricsAction; body: unknown }[] = []
+  let showing: string | null = null
+  let other: { type: string; song_id?: string } | null = null
+  let stale = o.staleReads ?? 0
+  const call = vi.fn(async (a: HolyricsAction, body?: unknown): Promise<HolyricsResult> => {
+    calls.push({ a, body })
+    if (o.throwOn === a) throw new Error('canal caiu')
+    if (o.hang?.(a, body)) return new Promise<HolyricsResult>(() => {})
+    switch (a) {
+      case 'SearchLyrics': return { ok: true, data: o.results ?? RESULTS }
+      case 'ShowLyrics': showing = String((body as { id: string }).id); other = null; return { ok: true, data: undefined }
+      case 'GetCurrentPresentation': {
+        if (stale > 0) { stale--; return { ok: true, data: { id: 'v1', type: 'verse', name: 'João 3:16' } } }
+        if (other) return { ok: true, data: { id: 'o1', name: 'outra', ...other } }
+        if (!showing) return { ok: true, data: null }
+        const withSlides = (body as { include_slides?: boolean } | undefined)?.include_slides === true && o.slides !== null
+        return { ok: true, data: { id: 'p1', type: 'song', name: 'Música Teste', song_id: showing, slide_number: 1, total_slides: 16, ...(withSlides ? { slides: o.slides ?? SLIDES } : {}) } }
+      }
+      case 'GetSlideDescriptions':
+        return o.descriptions === 'erro' ? { ok: false, error: 'resposta', detail: 'unauthorized action', unauthorized: ['GetSlideDescriptions'] } : { ok: true, data: o.descriptions ?? [] }
+      default: return { ok: true, data: undefined }
+    }
+  })
+  const of = (a: HolyricsAction) => calls.filter((c) => c.a === a)
+  const gotos = () => of('ActionGoToIndex').map((c) => (c.body as { index: number }).index)
+  return { call, calls, of, gotos, showOther: (p: { type: string; song_id?: string }) => { other = p } }
+}
+
+function setup(fake: ReturnType<typeof fakeHolyrics>, initial: Partial<HolyricsFollowInput> = {}) {
+  let pos = 0
+  let props: HolyricsFollowInput = {
+    enabled: true, songId: 'a', songName: 'Música Teste', isPlaying: false, position: () => pos, markers: MARKERS, armed: false, ...initial,
+  }
+  const hook = renderHook((p: HolyricsFollowInput) => useHolyricsFollow(p, fake.call), { initialProps: props })
+  return {
+    set: (patch: Partial<HolyricsFollowInput>) => { props = { ...props, ...patch }; hook.rerender(props) },
+    at: (s: number) => { pos = s },
+    unmount: () => hook.unmount(),
+  }
+}
+
+const flush = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
+/** Leva a posição até `s` e deixa o gancho olhar (um tique e o envio). */
+async function goTo(h: ReturnType<typeof setup>, s: number) { h.at(s); await flush(HOLYRICS_POLL_MS) }
+
+beforeEach(() => { vi.useFakeTimers(); setHolyricsStatus(null) })
+afterEach(() => { vi.useRealTimers() })
+
+describe('useHolyricsFollow: a letra', () => {
+  it('abre a letra só quando a música começa a tocar: busca pelo nome, abre a de título igual e lê os slides', async () => {
+    const fake = fakeHolyrics()
+    const h = setup(fake)
+    await flush(500)
+    expect(fake.calls).toHaveLength(0)
+    h.set({ isPlaying: true })
+    await flush(0)
+    expect(fake.calls.slice(0, 4)).toEqual([
+      { a: 'SearchLyrics', body: { text: 'Música Teste' } },
+      { a: 'ShowLyrics', body: { id: '1795' } },
+      { a: 'GetCurrentPresentation', body: { include_slides: true } },
+      { a: 'GetSlideDescriptions', body: undefined },
+    ])
+  })
+
+  it('pausar e voltar não reabre; outra música reabre; o GetSlideDescriptions é um só na sessão', async () => {
+    const fake = fakeHolyrics()
+    const h = setup(fake, { isPlaying: true })
+    await flush(0)
+    h.set({ isPlaying: false }); await flush(300)
+    h.set({ isPlaying: true }); await flush(300)
+    expect(fake.of('SearchLyrics')).toHaveLength(1)
+    h.set({ songId: 'b', songName: 'Outra Música' }); await flush(300)
+    expect(fake.of('SearchLyrics').map((c) => c.body)).toEqual([{ text: 'Música Teste' }, { text: 'Outra Música' }])
+    h.set({ songId: 'a', songName: 'Música Teste' }); await flush(300)
+    expect(fake.of('SearchLyrics')).toHaveLength(3)
+    expect(fake.of('GetSlideDescriptions')).toHaveLength(1)
+  })
+
+  it('nome sem título igual não abre nada e nenhuma seção mexe no Holyrics', async () => {
+    const fake = fakeHolyrics({ results: [{ id: '9', title: 'Música Teste (Ao Vivo)' }] })
+    const h = setup(fake, { isPlaying: true })
+    await flush(0)
+    for (const s of [0, 12, 31, 55, 75]) await goTo(h, s)
+    expect(fake.of('ShowLyrics')).toHaveLength(0)
+    expect(fake.of('ActionGoToIndex')).toHaveLength(0)
+    expect(fake.of('ActionGoToSlideDescription')).toHaveLength(0)
+  })
+})
+
+describe('useHolyricsFollow: as seções', () => {
+  it('cada seção vai pro slide dela, 1 s antes, uma vez: 0, 1, 3, 4, 7, 8, 14 e nada no Final', async () => {
+    expect(HOLYRICS_LEAD_S).toBe(1)
+    const fake = fakeHolyrics()
+    const h = setup(fake, { isPlaying: true })
+    await flush(0)
+    await goTo(h, 0)
+    expect(fake.gotos()).toEqual([0])
+    await goTo(h, 8.9)
+    expect(fake.gotos()).toEqual([0])
+    await goTo(h, 9)
+    expect(fake.gotos()).toEqual([0, 1])
+    for (const s of [9.5, 20, 29, 40, 49, 69, 89, 109, 129, 140]) await goTo(h, s)
+    expect(fake.gotos()).toEqual([0, 1, 3, 4, 7, 8, 14])
+  })
+
+  it('antes de cada slide confere que a apresentação ainda é a letra aberta', async () => {
+    const fake = fakeHolyrics()
+    const h = setup(fake, { isPlaying: true })
+    await flush(0)
+    await goTo(h, 9)
+    const at = fake.calls.findIndex((c) => c.a === 'ActionGoToIndex' && (c.body as { index: number }).index === 1)
+    expect(fake.calls[at - 1]).toEqual({ a: 'GetCurrentPresentation', body: {} })
+  })
+
+  it('o operador do Holyrics abriu outra coisa: nenhum slide mexe nela', async () => {
+    const fake = fakeHolyrics()
+    const h = setup(fake, { isPlaying: true })
+    await flush(0)
+    await goTo(h, 0)
+    fake.showOther({ type: 'verse' })
+    await goTo(h, 9)
+    fake.showOther({ type: 'song', song_id: '555' })
+    await goTo(h, 29)
+    expect(fake.gotos()).toEqual([0])
+  })
+
+  it('o 2º Refrão vai pro 2º bloco de Refrão (letra com descrição)', async () => {
+    const slides = [
+      { number: 1, text: 'MUSICA TESTE', slide_description: null },
+      { number: 2, text: 'linha a', slide_description: 'Verse 1' },
+      { number: 3, text: 'refrao x', slide_description: 'Chorus' },
+      { number: 4, text: 'linha b', slide_description: 'Verse 2' },
+      { number: 5, text: 'refrao x', slide_description: 'Chorus' },
+    ]
+    const markers = [{ time: 0, name: 'Verso' }, { time: 20, name: 'Refrão' }, { time: 40, name: 'Verso' }, { time: 60, name: 'Refrão' }]
+    const fake = fakeHolyrics({ slides })
+    const h = setup(fake, { isPlaying: true, markers })
+    await flush(0)
+    for (const s of [0, 19, 39, 59]) await goTo(h, s)
+    expect(fake.gotos()).toEqual([1, 2, 3, 4])
+  })
+
+  it('o pulo pra trás manda a seção de destino uma vez, sem repetir a cada tique', async () => {
+    const fake = fakeHolyrics()
+    const h = setup(fake, { isPlaying: true })
+    await flush(0)
+    await goTo(h, 75)
+    expect(fake.gotos()).toEqual([7])
+    await goTo(h, 12)
+    await flush(1000)
+    expect(fake.gotos()).toEqual([7, 1])
+  })
+
+  it('com pulo, repetição ou LOOP armado, a troca vai pela posição de verdade, sem a antecedência', async () => {
+    const fake = fakeHolyrics()
+    const h = setup(fake, { isPlaying: true, armed: true })
+    await flush(0)
+    await goTo(h, 69.5)
+    expect(fake.gotos()).toEqual([4])
+    await goTo(h, 70)
+    expect(fake.gotos()).toEqual([4, 7])
+    // LOOP no Refrão: perto do fim dele a Ponte não é mandada; a volta pro começo do Refrão também não.
+    await goTo(h, 89.5)
+    await goTo(h, 70.1)
+    expect(fake.gotos()).toEqual([4, 7])
+  })
+
+  it('sem slides (Holyrics antes da 2.21), vai pelo nome da descrição equivalente; sem equivalente, nada', async () => {
+    const fake = fakeHolyrics({ slides: null, descriptions: [{ name: 'Coro', aliases: [] }, { name: 'Estrofe', aliases: ['Verse'] }] })
+    const h = setup(fake, { isPlaying: true })
+    await flush(0)
+    for (const s of [0, 9, 29]) await goTo(h, s)
+    expect(fake.of('ActionGoToIndex')).toHaveLength(0)
+    expect(fake.of('ActionGoToSlideDescription').map((c) => c.body)).toEqual([{ name: 'Estrofe' }, { name: 'Coro' }])
+    const old = fakeHolyrics({ slides: null, descriptions: 'erro' })
+    const h2 = setup(old, { isPlaying: true })
+    await flush(0)
+    for (const s of [0, 9, 29]) await goTo(h2, s)
+    expect(old.of('ActionGoToSlideDescription')).toHaveLength(0)
+    expect(old.of('ActionGoToIndex')).toHaveLength(0)
+  })
+
+  it('a apresentação ainda não trocou logo depois do ShowLyrics: lê de novo e guarda os slides da letra aberta', async () => {
+    const fake = fakeHolyrics({ staleReads: 1 })
+    const h = setup(fake, { isPlaying: true })
+    await flush(600)
+    expect(fake.of('GetCurrentPresentation').filter((c) => (c.body as { include_slides?: boolean }).include_slides)).toHaveLength(2)
+    await goTo(h, 9)
+    expect(fake.gotos()).toEqual([0, 1])
+  })
+})
+
+describe('useHolyricsFollow: o Holyrics que falha nunca segura o palco', () => {
+  it('pedido que nunca responde não segura o envio seguinte: no prazo, o próximo sai', async () => {
+    const fake = fakeHolyrics({ hang: (a, body) => a === 'ActionGoToIndex' && (body as { index: number }).index === 1 })
+    const h = setup(fake, { isPlaying: true })
+    await flush(0)
+    await goTo(h, 9)
+    expect(fake.gotos()).toEqual([1])
+    await goTo(h, 29)
+    expect(fake.gotos()).toEqual([1])
+    await flush(1500)
+    expect(fake.gotos()).toEqual([1, 3])
+  })
+
+  it('pedido que lança não quebra o gancho: vai pro estado das Configurações e a próxima música abre', async () => {
+    const fake = fakeHolyrics({ throwOn: 'SearchLyrics' })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const h = setup(fake, { isPlaying: true })
+    await flush(0)
+    await goTo(h, 9)
+    expect(getHolyricsStatus()).toEqual({ ok: false, text: 'O Holyrics não respondeu nesse endereço. Confira se ele está aberto e com o API Server ligado.' })
+    expect(warn).toHaveBeenCalled()
+    h.set({ songId: 'b' })
+    await flush(0)
+    expect(fake.of('SearchLyrics')).toHaveLength(2)
+  })
+
+  it('o erro vai pro console sem o código de acesso, mesmo quando o canal devolve a mensagem com ele', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const bridge = vi.fn(async (i: { token: string }) => { throw new Error(`falhou com token=${i.token}`) })
+    const call = holyricsCallVia(bridge as never, { enabled: true, address: '127.0.0.1:8091', token: 'segredo-123' })
+    renderHook(() => useHolyricsFollow({ enabled: true, songId: 'a', songName: 'Música Teste', isPlaying: true, position: () => 0, markers: MARKERS }, call))
+    await flush(0)
+    expect(warn).toHaveBeenCalled()
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('segredo-123')
+  })
+
+  it('o Holyrics respondendo deixa "Conectado" no estado das Configurações', async () => {
+    const fake = fakeHolyrics()
+    setup(fake, { isPlaying: true })
+    await flush(0)
+    expect(getHolyricsStatus()).toEqual({ ok: true, text: 'Conectado ao Holyrics.' })
+  })
+
+  it('desligado, parado ou na pré-contagem: nada', async () => {
+    const fake = fakeHolyrics()
+    const h = setup(fake, { enabled: false, isPlaying: true })
+    for (const s of [0, 9, 29]) await goTo(h, s)
+    h.set({ enabled: true, isPlaying: false })
+    for (const s of [40, 49]) await goTo(h, s)
+    expect(fake.calls).toHaveLength(0)
+  })
+})
