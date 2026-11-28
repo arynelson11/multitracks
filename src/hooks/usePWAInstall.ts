@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { detectInstallPlatform, isRunningInstalled } from '../lib/installPlatform'
 
 // Instalar o Playback Studio na tela de início (celular/tablet).
 //
@@ -29,24 +30,6 @@ if (typeof window !== 'undefined') {
     deferredPrompt = null
     notify()
   })
-}
-
-export type InstallPlatform = 'ios' | 'android' | 'desktop'
-
-export function detectInstallPlatform(): InstallPlatform {
-  if (typeof navigator === 'undefined') return 'desktop'
-  const ua = navigator.userAgent
-  // iPadOS no Safari se apresenta como Mac; a diferença é ter tela de toque.
-  const isIPadOS = /Macintosh/.test(ua) && navigator.maxTouchPoints > 1
-  if (/iPhone|iPad|iPod/.test(ua) || isIPadOS) return 'ios'
-  if (/Android/.test(ua)) return 'android'
-  return 'desktop'
-}
-
-export function isRunningInstalled(): boolean {
-  if (typeof window === 'undefined') return false
-  const nav = navigator as Navigator & { standalone?: boolean }
-  return window.matchMedia('(display-mode: standalone)').matches || nav.standalone === true
 }
 
 export function usePWAInstall() {

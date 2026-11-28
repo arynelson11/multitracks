@@ -227,6 +227,46 @@ describe('Biblioteca: a tela acesa enquanto baixa (v1.4.27, item 4)', () => {
     await waitFor(() => expect(lock.released).toEqual([1]))
   })
 
+  // v1.4.27-fix, item 5 (revisão do baixar, M1): no iPhone e no iPad com o app aberto pela tela de
+  // início, o WebKit já concedeu a trava sem manter a tela acesa; ali a frase aparece mesmo com ela.
+  describe('no iPhone e no iPad', () => {
+    const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1'
+    const realUA = navigator.userAgent
+    const asIphone = (homeScreen: boolean) => {
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => IPHONE })
+      Object.defineProperty(navigator, 'standalone', { configurable: true, get: () => homeScreen })
+    }
+    afterEach(() => {
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => realUA })
+      Reflect.deleteProperty(navigator, 'standalone')
+    })
+
+    it('com o app aberto pela tela de início, a frase aparece também com a trava concedida', async () => {
+      touch(true)
+      asIphone(true)
+      const lock = fakeLock()
+      db.fetchStems.mockResolvedValue([STEM])
+      heldStem()
+      await openLibrary()
+      fireEvent.click(within(row()).getByRole('button', { name: /IMPORTAR/ }))
+      await waitFor(() => expect(lock.request).toHaveBeenCalledWith('screen'))
+      await waitFor(() => expect(within(row()).getByRole('status').textContent).toContain(KEEP_AWAKE))
+    })
+
+    it('no Safari (fora da tela de início), com a trava concedida, sem a frase', async () => {
+      touch(true)
+      asIphone(false)
+      const lock = fakeLock()
+      db.fetchStems.mockResolvedValue([STEM])
+      heldStem()
+      await openLibrary()
+      fireEvent.click(within(row()).getByRole('button', { name: /IMPORTAR/ }))
+      await waitFor(() => expect(lock.request).toHaveBeenCalledWith('screen'))
+      await new Promise((r) => setTimeout(r, 0))
+      expect(row().textContent).not.toContain(KEEP_AWAKE)
+    })
+  })
+
   it('com a trava: solta no Cancelar e na falha', async () => {
     touch(true)
     const lock = fakeLock()

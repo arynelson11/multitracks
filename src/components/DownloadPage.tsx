@@ -8,7 +8,7 @@ import { InstallAppGuide } from './InstallAppGuide'
 import { SiteLegalInfo } from './SiteLegalInfo'
 import { useFreeZoom } from '../hooks/useFreeZoom'
 import { Button, Panel, Tag, cx } from './ui'
-import { detectInstallPlatform } from '../hooks/usePWAInstall'
+import { detectInstallPlatform } from '../lib/installPlatform'
 
 const GH = 'https://github.com/arynelson11/multitracks/releases/latest/download'
 const MAC_ARM_URL = `${GH}/Playback-Studio-mac-arm64.dmg`

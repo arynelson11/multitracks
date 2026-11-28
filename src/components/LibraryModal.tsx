@@ -3,6 +3,7 @@ import { LIBRARY_PROGRESS, useCloudLibrary } from '../hooks/useCloudLibrary';
 import { useScreenAwake } from '../hooks/useScreenAwake';
 import { useThrottledPhrase } from '../hooks/useThrottledPhrase';
 import { isTouchDevice } from '../lib/touchDevice';
+import { detectInstallPlatform, isRunningInstalled } from '../lib/installPlatform';
 import { useAuth } from '../hooks/useAuth';
 import { updateSong, type CloudSong } from '../lib/supabase';
 import { updateCachedSongMeta } from '../lib/offlineCache';
@@ -188,7 +189,10 @@ export function LibraryModal({ isOpen, onClose, onDownload, onBeforeDownload, on
     };
 
     // Sem a trava de tela (ou com o pedido recusado), no celular e no iPad a linha pede pra deixar a tela acesa.
-    const keepAwakeHint = awake === 'missing' && isTouchDevice() ? LIBRARY_PROGRESS.keepAwake : null;
+    // No iPhone e no iPad com o app aberto pela tela de início, também com a trava concedida: ali o WebKit
+    // já concedeu a trava sem manter a tela acesa (revisão do baixar, M1).
+    const keepAwakeHint = isTouchDevice() && (awake === 'missing' || (awake !== 'off' && detectInstallPlatform() === 'ios' && isRunningInstalled()))
+        ? LIBRARY_PROGRESS.keepAwake : null;
     const shownSongs = songsForTab(songs, activeTab, user?.id);
     const rows: LibraryRow[] = shownSongs.map((song) => {
         const cached = cachedSongIds.has(song.id);
