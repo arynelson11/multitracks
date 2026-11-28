@@ -160,6 +160,10 @@ describe('ligações do palco novo', () => {
     expect(loads.length).toBeGreaterThan(0)
     expect(app.match(/loadAsCurrent\(\(\) => loadFiles\(/g)).toHaveLength(loads.length)
     expect(app).not.toMatch(/loadFiles\(e\.target\.files\)/)
+    // v1.4.27, item 6 (revisão da v1.4.26, M1): a Biblioteca sabe se a música abriu. O onDownload
+    // devolve o resultado do loadFiles (com o andamento da decodificação) e a exceção vira falso,
+    // sem rejeição solta no console.
+    expect(app).toMatch(/onDownload=\{async \(files, songName, coverUrl, markers, originalKey, artist, bpm, extra, songId, onProgress\) => \{\s*(?:\/\/[^\n]*\n\s*)*try \{[\s\S]{0,1200}loadAsCurrent\(\(\) => loadFiles\([\s\S]{0,700}onProgress,[\s\S]{0,200}\.then\(\(ok\) => \{ opened = ok \}\)\)[\s\S]{0,80}return opened[\s\S]{0,40}\} catch \(e\) \{[\s\S]{0,200}return false/)
     // Salvar e Carregar .zip.
     expect(app).not.toMatch(/onClick=\{handleExport\}/)
     expect(app.match(/\bhandleExport\(/g)).toHaveLength(1)

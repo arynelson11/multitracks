@@ -59,7 +59,8 @@ export const TELA_EXPECT: Record<TelaEstado, { sel: string; text?: string; count
   'separador-bpm': { sel: '[role="dialog"] button[aria-label="Mover o 1 um tempo pra frente"]' },
   'separador-voz': { sel: '[role="dialog"] [data-cue-row]' },
   'separador-publicar': { sel: '[role="dialog"] [data-cloud-form] [role="switch"]' },
-  biblioteca: { sel: '[role="dialog"] [data-library] [data-library-row]', count: 8 },
+  // 9 desde a v1.4.27 (a música preparando).
+  biblioteca: { sel: '[role="dialog"] [data-library] [data-library-row]', count: 9 },
   'biblioteca-editar': { sel: '[role="dialog"] [data-library-edit="b1"] input[inputmode="decimal"]' },
   // A lixeira por cima da Biblioteca, com o texto de antes e o nome de 80 caracteres.
   'biblioteca-excluir': { sel: '[role="dialog"] p.leading-relaxed', text: DELETE_COPY.body(LIBRARY_DELETE_NAME, 'cloud'), count: 1 },

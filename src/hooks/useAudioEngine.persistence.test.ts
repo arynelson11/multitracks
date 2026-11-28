@@ -759,6 +759,50 @@ describe('música nova', () => {
     expect(saved()[0].channels.map((c) => c.name)).toEqual(['CLICK', 'BASS', 'GTR_1'])
   })
 
+  // v1.4.27, item 6: a Biblioteca mostra "Preparando as multitracks (3 de 9)..." enquanto o motor decodifica.
+  it('loadFiles avisa o andamento da decodificação: (0 de N) no começo e uma a mais por faixa, também a que falha', async () => {
+    const { result } = await openApp()
+    const files = ['GTR_1.wav', 'Ruim.wav', 'BASS.wav'].map((n) => new File([n], n, { type: 'audio/wav' }))
+    mem.failDecode = /^Ruim/
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const progress: [number, number][] = []
+    let ok: unknown = null
+    await act(async () => {
+      ok = await result.current.loadFiles(files as unknown as FileList, 'Nova', undefined, undefined, 'E', 90, { onProgress: (done, total) => progress.push([done, total]) })
+    })
+    errors.mockRestore()
+    expect(ok).toBe(true)
+    expect(progress).toEqual([[0, 3], [1, 3], [2, 3], [3, 3]])
+  })
+
+  // v1.4.27 (o coordenador, item 3): a música da Biblioteca que não ficou no aparelho chega com as faixas
+  // na memória, e o loadFiles grava a cópia própria de cada uma ANTES de decodificar. Se essa gravação
+  // falha (disco cheio), nada decodifica, nada fica salvo e a exceção sobe (a Biblioteca diz que não
+  // abriu): nenhuma música entra sem ter de onde ser relida.
+  it('faixas na memória: a cópia própria vem antes de decodificar; sem ela, a música não entra e nada fica', async () => {
+    const { result } = await openApp()
+    const files = ['GTR_1.wav', 'BASS.wav'].map((n) => new File([n], n, { type: 'audio/wav' }))
+    mem.failSet = /:ch:/
+    let err: unknown = null
+    await act(async () => {
+      err = await result.current.loadFiles(files as unknown as FileList, 'Da memória', undefined, undefined, 'E', 90, { sourceId: 'cloud-cheia' }).catch((e: unknown) => e)
+    })
+    mem.failSet = null
+    expect((err as DOMException).name).toBe('QuotaExceededError')
+    expect(mem.maxDecodeInFlight).toBe(0)
+    expect(result.current.playlist).toHaveLength(0)
+    expect(saved() ?? []).toEqual([])
+    expect([...mem.db.keys()].filter((k) => k.includes(':ch:'))).toEqual([])
+    // Com o disco de volta, a mesma música entra com a cópia própria gravada.
+    let ok: unknown = null
+    await act(async () => { ok = await result.current.loadFiles(files as unknown as FileList, 'Da memória', undefined, undefined, 'E', 90, { sourceId: 'cloud-cheia' }) })
+    expect(ok).toBe(true)
+    for (const ch of saved()[0].channels) {
+      expect(ch.srcId).toBeUndefined()
+      expect(mem.db.has(stemKey(ch.id))).toBe(true)
+    }
+  })
+
   it('canal adicionado entra na ordem padrão na música automática e no fim na manual', async () => {
     seed(v1, v1Manual)
     const { result } = await openApp()

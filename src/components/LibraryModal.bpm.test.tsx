@@ -11,7 +11,8 @@ const SONG = {
 } as unknown as CloudSong
 
 const lib = vi.hoisted(() => ({ refreshSongs: vi.fn(), updateSong: vi.fn(), updateCachedSongMeta: vi.fn() }))
-vi.mock('../hooks/useCloudLibrary', () => ({
+vi.mock('../hooks/useCloudLibrary', async (importOriginal) => ({
+  LIBRARY_PROGRESS: (await importOriginal<typeof import('../hooks/useCloudLibrary')>()).LIBRARY_PROGRESS,
   useCloudLibrary: () => ({
     songs: [SONG], searchQuery: '', setSearchQuery: () => {}, isLoadingList: false, downloadingSongId: null, downloadProgress: 0,
     deletingSongId: null, downloadSong: vi.fn(), refreshSongs: lib.refreshSongs, removeSong: vi.fn(), cancelDownload: vi.fn(), sweepOldPartials: vi.fn(),
@@ -38,7 +39,7 @@ afterEach(() => {
 
 function openEditor() {
   const onSongEdited = vi.fn()
-  render(<LibraryModal isOpen onClose={() => {}} onDownload={() => {}} onSongEdited={onSongEdited} />)
+  render(<LibraryModal isOpen onClose={() => {}} onDownload={async () => true} onSongEdited={onSongEdited} />)
   fireEvent.click(screen.getByTitle('Editar metadados'))
   const bpm = screen.getByLabelText('BPM') as HTMLInputElement
   return { onSongEdited, bpm }

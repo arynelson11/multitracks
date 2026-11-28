@@ -77,6 +77,15 @@ function DownloadAction({ row, anyDownloading, onImport, onCancel }: { row: Libr
           {row.hint ? <span data-keep-awake="" className="min-w-0 basis-full text-right text-ps-sm break-words">{row.hint}</span> : null}
         </div>
       )
+    case 'preparing':
+      // O motor decodificando a música baixada (v1.4.27): sem Cancelar, que não para a decodificação.
+      return (
+        <div role="status" className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 text-ps-mut">
+          {spinner(16, ROW_COPY.preparing)}
+          {row.progress ? <span className="ps-num min-w-0 text-ps-sm break-words">{row.progress}</span> : null}
+          {row.hint ? <span data-keep-awake="" className="min-w-0 basis-full text-right text-ps-sm break-words">{row.hint}</span> : null}
+        </div>
+      )
     case 'added':
       return <Tag data-added=""><Icon name="check" className="size-3" />{ROW_COPY.added}</Tag>
     case 'offline':

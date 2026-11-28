@@ -36,6 +36,19 @@ function mount(over: Partial<LibraryViewProps> = {}) {
 
 const rowEl = (id: string) => document.querySelector(`[data-library-row="${id}"]`) as HTMLElement
 
+// v1.4.27, item 6: preparando (o motor decodificando) mostra o andamento sem o Cancelar.
+describe('Biblioteca: a linha preparando (v1.4.27, item 6)', () => {
+  it('preparando: o giro, a frase e a linha da tela acesa, sem Cancelar, sem IMPORTAR e sem ADICIONADA', () => {
+    mount({ rows: [row({ state: 'preparing', progress: 'Preparando as multitracks (3 de 9)...', hint: 'Deixe a tela acesa até terminar.' })], anyDownloading: true })
+    const status = within(rowEl('r1')).getByRole('status')
+    expect(within(status).getByRole('img', { name: 'Preparando' })).toBeTruthy()
+    expect(status.textContent).toContain('Preparando as multitracks (3 de 9)...')
+    expect(status.querySelector('[data-keep-awake]')?.textContent).toBe('Deixe a tela acesa até terminar.')
+    expect(within(rowEl('r1')).queryByRole('button', { name: /Cancelar|IMPORTAR|ABRIR/ })).toBeNull()
+    expect(within(rowEl('r1')).queryByText('ADICIONADA')).toBeNull()
+  })
+})
+
 describe('Biblioteca: a casca (LibraryView)', () => {
   it('fechada não renderiza nada; aberta mostra o título e fecha no X', () => {
     const closed = mount({ open: false })

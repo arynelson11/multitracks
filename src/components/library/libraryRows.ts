@@ -34,11 +34,16 @@ export function libraryCountText(n: number): string {
 
 // ---------- As músicas da lista (T3) ----------
 
-/** O botão de baixar de cada música, na ordem de antes: baixando, adicionada, sem internet fora do cache, abrir do cache, importar. */
-export type DownloadState = 'downloading' | 'added' | 'offline' | 'open' | 'import'
+/**
+ * O botão de baixar de cada música, na ordem de antes: baixando, adicionada, sem internet fora do
+ * cache, abrir do cache, importar. Preparando (v1.4.27, item 6): a música baixada vai pro palco e o
+ * motor decodifica; ADICIONADA só quando ela abre.
+ */
+export type DownloadState = 'downloading' | 'preparing' | 'added' | 'offline' | 'open' | 'import'
 
-export function downloadStateOf(i: { downloading: boolean; added: boolean; online: boolean; cached: boolean }): DownloadState {
+export function downloadStateOf(i: { downloading: boolean; preparing?: boolean; added: boolean; online: boolean; cached: boolean }): DownloadState {
   if (i.downloading) return 'downloading'
+  if (i.preparing) return 'preparing'
   if (i.added) return 'added'
   if (!i.online && !i.cached) return 'offline'
   return i.cached ? 'open' : 'import'
@@ -116,6 +121,7 @@ export const ROW_COPY = {
   cancel: 'Cancelar',
   cancelTitle: 'Cancelar download',
   downloading: 'Baixando',
+  preparing: 'Preparando',
 } as const
 
 export const EDIT_COPY = {

@@ -37,9 +37,9 @@ const libRow = (id: string, over: Partial<LibraryRow>): LibraryRow => ({
 })
 
 /**
- * 8 músicas com o pior caso de texto: nome e artista longos, uma em cada estado do baixar (importar,
- * abrir do cache, baixando com o progresso mais longo e a linha da tela acesa, adicionada, sem
- * internet fora do cache), uma sem artista, tom nem BPM, uma do admin com editar e excluir e uma excluindo.
+ * 9 músicas com o pior caso de texto: nome e artista longos, uma em cada estado do baixar (importar,
+ * abrir do cache, baixando com o progresso mais longo e a linha da tela acesa, preparando, adicionada,
+ * sem internet fora do cache), uma sem artista, tom nem BPM, uma do admin com editar e excluir e uma excluindo.
  */
 export const LIBRARY_ROWS: LibraryRow[] = [
   libRow('b1', {
@@ -54,6 +54,8 @@ export const LIBRARY_ROWS: LibraryRow[] = [
   libRow('b6', { name: 'Música Sem Nome do Ensaio', artist: null, key: null, bpm: undefined }),
   libRow('b7', { name: 'Minha Versão de Ensaio (Domingo à Noite)', artist: 'Banda da Igreja', key: 'Bb', bpm: 88, canEdit: true, remove: 'cloud', cached: true, state: 'open' }),
   libRow('b8', { name: 'Raridade', artist: 'Anderson Freire', key: 'Ab', bpm: 70, canEdit: true, remove: 'cloud', deleting: true }),
+  // Preparando (v1.4.27): a música baixada abrindo no palco, com a linha da tela acesa.
+  libRow('b9', { name: 'Ele é Deus (Ao Vivo na Conferência de Louvor)', artist: 'Ministério Zoe', key: 'E', bpm: 74, state: 'preparing', progress: 'Preparando as multitracks (12 de 12)...', hint: 'Deixe a tela acesa até terminar.' }),
 ]
 
 /** A edição aberta na primeira música, com os valores longos e uma capa escolhida. */

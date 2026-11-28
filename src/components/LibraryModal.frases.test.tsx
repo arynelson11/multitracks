@@ -4,8 +4,9 @@
 // a música baixando no mesmo lote, e ninguém via "Nenhuma multitrack encontrada.", a falha de rede
 // nem a frase da música que abriu sem ficar guardada no aparelho. Cancelar continua calado: foi a
 // pessoa que pediu.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type { ComponentProps } from 'react'
 import type { CloudSong, CloudStem } from '../lib/supabase'
 
 const SONG = {
@@ -57,7 +58,9 @@ afterEach(() => {
 const library = () => screen.getByRole('dialog', { name: 'Biblioteca na Nuvem' })
 const row = () => document.querySelector('[data-library-row="s1"]') as HTMLElement
 
-async function openLibrary(onDownload = vi.fn()) {
+type OnDownload = ComponentProps<typeof LibraryModal>['onDownload']
+// O palco que abre a música (v1.4.27: o onDownload diz se ela abriu).
+async function openLibrary(onDownload: Mock<OnDownload> = vi.fn<OnDownload>(async () => true)) {
   render(<LibraryModal isOpen onClose={() => {}} onDownload={onDownload} />)
   await waitFor(() => expect(row()).toBeTruthy())
   return onDownload
@@ -216,7 +219,7 @@ describe('Biblioteca: a tela acesa enquanto baixa (v1.4.27, item 4)', () => {
     const lock = fakeLock()
     db.fetchStems.mockResolvedValue([STEM])
     const stem = heldStem()
-    await openLibrary(vi.fn())
+    await openLibrary()
     fireEvent.click(within(row()).getByRole('button', { name: /IMPORTAR/ }))
     await waitFor(() => expect(lock.request).toHaveBeenCalledWith('screen'))
     expect(row().textContent).not.toContain(KEEP_AWAKE)
@@ -242,5 +245,104 @@ describe('Biblioteca: a tela acesa enquanto baixa (v1.4.27, item 4)', () => {
     stem.fail(new StemDownloadError('HTTP 404', false, 404))
     await seenNotice('Não deu pra baixar a música. Confira a internet e tente de novo.')
     await waitFor(() => expect(lock.released).toEqual([1, 2]))
+  })
+})
+
+// v1.4.27, item 6 (revisão da v1.4.26, M1): a música baixada vai pro palco e a linha fica
+// "Preparando as multitracks (3 de 9)..." enquanto o motor decodifica. ADICIONADA e a frase do fim
+// só aparecem quando ela abriu; quando não abriu, o IMPORTAR (ou o ABRIR) volta e a frase diz isso.
+describe('Biblioteca: ADICIONADA só quando a música abriu (v1.4.27, item 6)', () => {
+  const NOT_OPENED = 'A música não abriu neste aparelho. Tente de novo.'
+  type Progress = (done: number, total: number) => void
+  /** O palco abrindo: o teste manda o andamento e decide se abriu. */
+  function stage() {
+    let report!: Progress
+    let settle!: (ok: boolean) => void
+    const onDownload = vi.fn((...args: unknown[]) => {
+      report = args[9] as Progress
+      return new Promise<boolean>((r) => { settle = r })
+    })
+    return { onDownload, report: (d: number, t: number) => report(d, t), settle: (ok: boolean) => settle(ok) }
+  }
+  beforeEach(() => {
+    db.fetchStems.mockResolvedValue([STEM])
+    db.downloadStem.mockResolvedValue(new Blob(['a']))
+  })
+
+  it('enquanto prepara: a frase com o andamento, sem ADICIONADA, sem IMPORTAR e sem Cancelar; ADICIONADA quando abre', async () => {
+    const s = stage()
+    await openLibrary(s.onDownload)
+    fireEvent.click(within(row()).getByRole('button', { name: /IMPORTAR/ }))
+    await waitFor(() => expect(s.onDownload).toHaveBeenCalledTimes(1))
+    act(() => { s.report(3, 9) })
+    await waitFor(() => expect(row().textContent).toContain('Preparando as multitracks (3 de 9)...'))
+    expect(within(row()).queryByText('ADICIONADA')).toBeNull()
+    expect(within(row()).queryByRole('button', { name: /IMPORTAR|ABRIR|Cancelar/ })).toBeNull()
+    await act(async () => { s.settle(true) })
+    expect(within(row()).getByText('ADICIONADA')).toBeTruthy()
+    expect(within(library()).queryByRole('alert')).toBeNull()
+  })
+
+  it('a música que ficou no aparelho e não abre: sem ADICIONADA, o ABRIR aparece e "A música não abriu neste aparelho. Tente de novo." no alto', async () => {
+    const s = stage()
+    await openLibrary(s.onDownload)
+    fireEvent.click(within(row()).getByRole('button', { name: /IMPORTAR/ }))
+    await waitFor(() => expect(s.onDownload).toHaveBeenCalledTimes(1))
+    await act(async () => { s.settle(false) })
+    await seenNotice(NOT_OPENED)
+    expect(within(row()).queryByText('ADICIONADA')).toBeNull()
+    expect(within(row()).getByRole('button', { name: /ABRIR/ })).toBeTruthy()
+  })
+
+  it('a que não ficou guardada e nem abriu: o IMPORTAR volta, só com a frase de que não abriu', async () => {
+    db.putPartialStem.mockResolvedValue(false)
+    const onDownload = vi.fn(async () => false)
+    await openLibrary(onDownload)
+    fireEvent.click(within(row()).getByRole('button', { name: /IMPORTAR/ }))
+    await seenNotice(NOT_OPENED)
+    expect(within(row()).getByRole('button', { name: /IMPORTAR/ })).toBeTruthy()
+    expect(within(row()).queryByText('ADICIONADA')).toBeNull()
+    expect(onDownload.mock.calls[0]).toHaveLength(10)
+  })
+
+  it('o onDownload que lança vira "não abriu" (nada de rejeição solta)', async () => {
+    db.putPartialStem.mockResolvedValue(false)
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const onDownload = vi.fn(async () => { throw new Error('o palco quebrou (teste)') })
+    await openLibrary(onDownload)
+    fireEvent.click(within(row()).getByRole('button', { name: /IMPORTAR/ }))
+    await seenNotice(NOT_OPENED)
+    expect(within(row()).getByRole('button', { name: /IMPORTAR/ })).toBeTruthy()
+    errors.mockRestore()
+  })
+
+  it('a música do aparelho (ABRIR) que não abre: o ABRIR volta, com a frase', async () => {
+    db.getCachedSongIds.mockResolvedValue(new Set(['s1']))
+    db.isSongCached.mockResolvedValue(true)
+    const onDownload = vi.fn(async () => false)
+    await openLibrary(onDownload)
+    fireEvent.click(await within(row()).findByRole('button', { name: /ABRIR/ }))
+    await seenNotice(NOT_OPENED)
+    expect(within(row()).getByRole('button', { name: /ABRIR/ })).toBeTruthy()
+    expect(within(row()).queryByText('ADICIONADA')).toBeNull()
+  })
+
+  it('a tela fica presa acesa também enquanto prepara, e solta quando a música abre', async () => {
+    const released = vi.fn()
+    const request = vi.fn(async () => ({ released: false, release: async () => { released() }, addEventListener() {} }))
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } })
+    try {
+      const s = stage()
+      await openLibrary(s.onDownload)
+      fireEvent.click(within(row()).getByRole('button', { name: /IMPORTAR/ }))
+      await waitFor(() => expect(s.onDownload).toHaveBeenCalledTimes(1))
+      await new Promise((r) => setTimeout(r, 0))
+      expect(request).toHaveBeenCalled()
+      expect(released).not.toHaveBeenCalled()
+      await act(async () => { s.settle(true) })
+      await waitFor(() => expect(released).toHaveBeenCalledTimes(1))
+    } finally {
+      Reflect.deleteProperty(navigator, 'wakeLock')
+    }
   })
 })

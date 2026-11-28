@@ -21,7 +21,8 @@ const lib = vi.hoisted(() => ({
   downloadSong: vi.fn(), refreshSongs: vi.fn(), removeSong: vi.fn(), isOnline: true, cached: new Set<string>(), isAdmin: false,
   songs: null as CloudSong[] | null,
 }))
-vi.mock('../hooks/useCloudLibrary', () => ({
+vi.mock('../hooks/useCloudLibrary', async (importOriginal) => ({
+  LIBRARY_PROGRESS: (await importOriginal<typeof import('../hooks/useCloudLibrary')>()).LIBRARY_PROGRESS,
   useCloudLibrary: () => ({
     songs: lib.songs ?? [SONG], searchQuery: '', setSearchQuery: () => {}, isLoadingList: false, downloadingSongId: null, downloadProgress: 0,
     deletingSongId: null, downloadSong: lib.downloadSong, refreshSongs: lib.refreshSongs, removeSong: lib.removeSong, cancelDownload: vi.fn(), sweepOldPartials: vi.fn(),
@@ -50,7 +51,7 @@ describe('biblioteca: pergunta ao Livre antes de baixar', () => {
   it('onBeforeDownload falso não baixa nada', async () => {
     lib.downloadSong.mockResolvedValue(RESULT)
     const onBeforeDownload = vi.fn(() => false)
-    const onDownload = vi.fn()
+    const onDownload = vi.fn(async () => true)
     render(<LibraryModal isOpen onClose={() => {}} onDownload={onDownload} onBeforeDownload={onBeforeDownload} />)
     fireEvent.click(importButton())
     await waitFor(() => expect(onBeforeDownload).toHaveBeenCalledWith('n1'))
@@ -65,7 +66,7 @@ describe('biblioteca: pergunta ao Livre antes de baixar', () => {
   it('onBeforeDownload verdadeiro baixa e chama onDownload', async () => {
     lib.downloadSong.mockResolvedValue(RESULT)
     const onBeforeDownload = vi.fn(() => true)
-    const onDownload = vi.fn()
+    const onDownload = vi.fn<(...args: unknown[]) => Promise<boolean>>(async () => true)
     render(<LibraryModal isOpen onClose={() => {}} onDownload={onDownload} onBeforeDownload={onBeforeDownload} />)
     fireEvent.click(importButton())
     await waitFor(() => expect(onDownload).toHaveBeenCalledTimes(1))
@@ -74,12 +75,14 @@ describe('biblioteca: pergunta ao Livre antes de baixar', () => {
     const args = onDownload.mock.calls[0]
     expect(args[0]).toEqual([FILE])
     expect(args[1]).toBe('Fé')
-    expect(args[args.length - 1]).toBe('n1')
+    // A id da música no lugar dela (depois vem o andamento da decodificação, v1.4.27).
+    expect(args[8]).toBe('n1')
+    expect(typeof args[9]).toBe('function')
   })
 
   it('sem onBeforeDownload (quem paga) baixa como antes', async () => {
     lib.downloadSong.mockResolvedValue(RESULT)
-    const onDownload = vi.fn()
+    const onDownload = vi.fn(async () => true)
     render(<LibraryModal isOpen onClose={() => {}} onDownload={onDownload} />)
     fireEvent.click(importButton())
     await waitFor(() => expect(onDownload).toHaveBeenCalledTimes(1))
@@ -90,7 +93,7 @@ describe('biblioteca: pergunta ao Livre antes de baixar', () => {
 describe('biblioteca: baixar e excluir no contêiner (Parte 3, T3)', () => {
   it('ADICIONADA só depois do download que deu certo', async () => {
     lib.downloadSong.mockResolvedValue(null)
-    const onDownload = vi.fn()
+    const onDownload = vi.fn(async () => true)
     render(<LibraryModal isOpen onClose={() => {}} onDownload={onDownload} />)
     fireEvent.click(importButton())
     await waitFor(() => expect(lib.downloadSong).toHaveBeenCalledWith('n1'))
@@ -106,7 +109,7 @@ describe('biblioteca: baixar e excluir no contêiner (Parte 3, T3)', () => {
 
   it('sem espaço no aparelho, a frase aparece na janela (inicio-1 M2) e nada baixa', async () => {
     lib.downloadSong.mockResolvedValue({ refused: 'Espaço em disco insuficiente. Por favor, libere pelo menos 150MB no dispositivo.' })
-    const onDownload = vi.fn()
+    const onDownload = vi.fn(async () => true)
     render(<LibraryModal isOpen onClose={() => {}} onDownload={onDownload} />)
     fireEvent.click(importButton())
     const notice = await screen.findByRole('alert')
@@ -125,7 +128,7 @@ describe('biblioteca: baixar e excluir no contêiner (Parte 3, T3)', () => {
     const LOW_SPACE = 'Espaço em disco insuficiente. Por favor, libere pelo menos 150MB no dispositivo.'
     lib.downloadSong.mockResolvedValue({ refused: LOW_SPACE })
     const modal = (isOpen: boolean, onBeforeDownload?: (id: string) => boolean) => (
-      <LibraryModal isOpen={isOpen} onClose={() => {}} onDownload={() => {}} onBeforeDownload={onBeforeDownload} />
+      <LibraryModal isOpen={isOpen} onClose={() => {}} onDownload={async () => true} onBeforeDownload={onBeforeDownload} />
     )
     const view = render(modal(true))
     fireEvent.click(importButton())
@@ -149,7 +152,7 @@ describe('biblioteca: baixar e excluir no contêiner (Parte 3, T3)', () => {
     const LOW_SPACE = 'Espaço em disco insuficiente. Por favor, libere pelo menos 150MB no dispositivo.'
     let answer!: (v: unknown) => void
     lib.downloadSong.mockReturnValue(new Promise((r) => { answer = r }))
-    const modal = (isOpen: boolean) => <LibraryModal isOpen={isOpen} onClose={() => {}} onDownload={() => {}} />
+    const modal = (isOpen: boolean) => <LibraryModal isOpen={isOpen} onClose={() => {}} onDownload={async () => true} />
     const view = render(modal(true))
     fireEvent.click(importButton())
     view.rerender(modal(false))
@@ -161,7 +164,7 @@ describe('biblioteca: baixar e excluir no contêiner (Parte 3, T3)', () => {
   it('a confirmação de excluir: Cancelar não exclui; Excluir chama removeSong uma vez; Esc fecha só a confirmação', async () => {
     lib.isAdmin = true
     lib.removeSong.mockResolvedValue(undefined)
-    render(<LibraryModal isOpen onClose={() => {}} onDownload={() => {}} />)
+    render(<LibraryModal isOpen onClose={() => {}} onDownload={async () => true} />)
     fireEvent.click(screen.getByRole('button', { name: 'Excluir da Nuvem' }))
     expect(screen.getByRole('dialog', { name: 'Excluir da nuvem?' }).textContent).toContain('Isso removerá permanentemente para todos os usuários.')
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Excluir da nuvem?' })).getByRole('button', { name: 'Cancelar' }))
@@ -181,14 +184,14 @@ describe('biblioteca: baixar e excluir no contêiner (Parte 3, T3)', () => {
   it('sem internet, a lixeira só tira deste aparelho e só aparece com a música nele', () => {
     lib.isOnline = false
     lib.isAdmin = true
-    const first = render(<LibraryModal isOpen onClose={() => {}} onDownload={() => {}} />)
+    const first = render(<LibraryModal isOpen onClose={() => {}} onDownload={async () => true} />)
     // Fora do aparelho e sem internet: nem excluir, nem editar (nem o admin), e o baixar fica OFFLINE desligado.
     expect(screen.queryByRole('button', { name: 'Tirar deste aparelho' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Excluir da Nuvem' })).toBeNull()
     expect((screen.getByRole('button', { name: 'OFFLINE' }) as HTMLButtonElement).disabled).toBe(true)
     first.unmount()
     lib.cached = new Set(['n1'])
-    render(<LibraryModal isOpen onClose={() => {}} onDownload={() => {}} />)
+    render(<LibraryModal isOpen onClose={() => {}} onDownload={async () => true} />)
     expect(screen.queryByRole('button', { name: 'Editar metadados' })).toBeNull()
     expect(screen.getByTitle('Abrir a música guardada neste aparelho')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Tirar deste aparelho' }))
@@ -199,7 +202,7 @@ describe('biblioteca: baixar e excluir no contêiner (Parte 3, T3)', () => {
 
   it('a confirmação de excluir não reabre sozinha quando a música sai da lista e volta (inicio-1 M3)', () => {
     lib.isAdmin = true
-    const modal = () => <LibraryModal isOpen onClose={() => {}} onDownload={() => {}} />
+    const modal = () => <LibraryModal isOpen onClose={() => {}} onDownload={async () => true} />
     const view = render(modal())
     fireEvent.click(screen.getByRole('button', { name: 'Excluir da Nuvem' }))
     expect(screen.getByRole('dialog', { name: 'Excluir da nuvem?' })).toBeTruthy()
@@ -219,7 +222,7 @@ describe('biblioteca: baixar e excluir no contêiner (Parte 3, T3)', () => {
     lib.isAdmin = true
     lib.songs = [SONG, { ...SONG, id: 'n2', name: 'Santo' } as CloudSong]
     lib.downloadSong.mockResolvedValue({ refused: LOW_SPACE })
-    const onDownload = vi.fn()
+    const onDownload = vi.fn(async () => true)
     render(<LibraryModal isOpen onClose={() => {}} onDownload={onDownload} />)
     const rowOf = (id: string) => document.querySelector(`[data-library-row="${id}"]`) as HTMLElement
     fireEvent.click(within(rowOf('n1')).getByRole('button', { name: 'Editar metadados' }))
@@ -250,7 +253,7 @@ describe('biblioteca: baixar e excluir no contêiner (Parte 3, T3)', () => {
     lib.isAdmin = true
     lib.cached = new Set(['n1'])
     lib.removeSong.mockResolvedValue(true)
-    const modal = () => <LibraryModal isOpen onClose={() => {}} onDownload={() => {}} />
+    const modal = () => <LibraryModal isOpen onClose={() => {}} onDownload={async () => true} />
     const view = render(modal())
     fireEvent.click(screen.getByRole('button', { name: 'Tirar deste aparelho' }))
     expect(screen.getByRole('dialog', { name: 'Tirar deste aparelho?' })).toBeTruthy()
@@ -270,7 +273,7 @@ describe('biblioteca: baixar e excluir no contêiner (Parte 3, T3)', () => {
   it('aberta como excluir da nuvem, a internet cai com a música no aparelho: ela fecha e não vira tirar do aparelho (Ruling INICIO-residuais)', () => {
     lib.isAdmin = true
     lib.cached = new Set(['n1'])
-    const modal = () => <LibraryModal isOpen onClose={() => {}} onDownload={() => {}} />
+    const modal = () => <LibraryModal isOpen onClose={() => {}} onDownload={async () => true} />
     const view = render(modal())
     fireEvent.click(screen.getByRole('button', { name: 'Excluir da Nuvem' }))
     expect(screen.getByRole('dialog', { name: 'Excluir da nuvem?' })).toBeTruthy()
@@ -287,7 +290,7 @@ describe('biblioteca: baixar e excluir no contêiner (Parte 3, T3)', () => {
   it('a edição de uma aba não trava a outra: Esc fecha a Biblioteca, a frase fica no alto e a edição volta com a aba (inicio-1 M4)', () => {
     lib.isAdmin = true
     const onClose = vi.fn()
-    render(<LibraryModal isOpen onClose={onClose} onDownload={() => {}} />)
+    render(<LibraryModal isOpen onClose={onClose} onDownload={async () => true} />)
     fireEvent.click(screen.getByRole('button', { name: 'Editar metadados' }))
     const form = screen.getByRole('group', { name: 'Editar Música' })
     fireEvent.change(within(form).getByLabelText('BPM'), { target: { value: 'setenta' } })
@@ -310,7 +313,7 @@ describe('lixeira da Biblioteca: excluir da nuvem só pro admin (inicio-1 M5, Ru
   it('quem não é admin e tem a música no aparelho só tira deste aparelho, com texto próprio e sem o aviso de todos', async () => {
     lib.cached = new Set(['n1'])
     lib.removeSong.mockResolvedValue(true)
-    render(<LibraryModal isOpen onClose={() => {}} onDownload={() => {}} />)
+    render(<LibraryModal isOpen onClose={() => {}} onDownload={async () => true} />)
     expect(screen.queryByRole('button', { name: 'Excluir da Nuvem' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Tirar deste aparelho' }))
     const dialog = screen.getByRole('dialog', { name: 'Tirar deste aparelho?' })
@@ -322,7 +325,7 @@ describe('lixeira da Biblioteca: excluir da nuvem só pro admin (inicio-1 M5, Ru
 
   it('o dono que não é admin, com a música fora do aparelho, não vê a lixeira; editar continua como antes', () => {
     lib.songs = [{ ...SONG, user_id: 'livre' } as CloudSong]
-    render(<LibraryModal isOpen onClose={() => {}} onDownload={() => {}} />)
+    render(<LibraryModal isOpen onClose={() => {}} onDownload={async () => true} />)
     expect(screen.queryByRole('button', { name: 'Excluir da Nuvem' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Tirar deste aparelho' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Editar metadados' })).toBeTruthy()
@@ -332,7 +335,7 @@ describe('lixeira da Biblioteca: excluir da nuvem só pro admin (inicio-1 M5, Ru
     lib.isAdmin = true
     lib.cached = new Set(['n1'])
     lib.removeSong.mockResolvedValue(true)
-    render(<LibraryModal isOpen onClose={() => {}} onDownload={() => {}} />)
+    render(<LibraryModal isOpen onClose={() => {}} onDownload={async () => true} />)
     expect(screen.queryByRole('button', { name: 'Tirar deste aparelho' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Excluir da Nuvem' }))
     const dialog = screen.getByRole('dialog', { name: 'Excluir da nuvem?' })

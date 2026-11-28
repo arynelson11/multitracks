@@ -94,8 +94,11 @@ describe('Biblioteca: o andamento do baixar em frases pro usuário (inicio-1 I2)
 
   it('nenhuma frase do andamento usa "stem", "Rede", "cache", "offline", "Erro:" nem ponto no número, e todas saem de LIBRARY_PROGRESS', async () => {
     const { LIBRARY_PROGRESS } = await import('./useCloudLibrary')
-    const texts = Object.values(LIBRARY_PROGRESS).map((t) => (typeof t === 'function' ? t(128.4 * MB, 11, 12) : t))
+    // As frases com número: a do baixar (bytes, feitas, total) e a do preparar (feitas, total, v1.4.27).
+    const texts = Object.values(LIBRARY_PROGRESS).map((t) => (typeof t !== 'function' ? t : t.length === 3 ? (t as (...n: number[]) => string)(128.4 * MB, 11, 12) : (t as (...n: number[]) => string)(3, 9)))
     expect(texts).toContain('Baixando as multitracks: 128,4 MB (11 de 12)')
+    expect(texts).toContain('Preparando as multitracks (3 de 9)...')
+    expect(texts).toContain('A música não abriu neste aparelho. Tente de novo.')
     for (const t of texts) expect(t).not.toMatch(/stem|Rede|cache|offline|Erro:|\d\.\d/i)
     const { readFileSync } = await import('node:fs')
     const { join } = await import('node:path')

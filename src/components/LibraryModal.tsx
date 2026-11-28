@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { LIBRARY_PROGRESS, useCloudLibrary } from '../hooks/useCloudLibrary';
 import { useScreenAwake } from '../hooks/useScreenAwake';
+import { useThrottledPhrase } from '../hooks/useThrottledPhrase';
 import { isTouchDevice } from '../lib/touchDevice';
 import { useAuth } from '../hooks/useAuth';
 import { updateSong, type CloudSong } from '../lib/supabase';
@@ -15,7 +16,9 @@ import { EDIT_COPY, downloadStateOf, libraryCountText, libraryEmptyText, removeS
 interface LibraryModalProps {
     isOpen: boolean;
     onClose: () => void;
-    onDownload: (files: File[], songName: string, coverUrl: string | null, markers?: Marker[], originalKey?: string | null, artist?: string, bpm?: number, extra?: { lyrics?: string | null; lyricsSynced?: string | null; chords?: string | null; timeSignature?: TimeSignatureType | null }, songId?: string) => void;
+    // Abre a música baixada no palco e diz se ela abriu (revisão da v1.4.26, M1): ADICIONADA e a frase do
+    // fim só com verdadeiro. `onProgress(feitas, total)`: o andamento da decodificação (v1.4.27, item 6).
+    onDownload: (files: File[], songName: string, coverUrl: string | null, markers?: Marker[], originalKey?: string | null, artist?: string, bpm?: number, extra?: { lyrics?: string | null; lyricsSynced?: string | null; chords?: string | null; timeSignature?: TimeSignatureType | null }, songId?: string, onProgress?: (done: number, total: number) => void) => Promise<boolean>;
     // Pergunta antes de baixar (Parte 3, Livre): falso não baixa nada. Sem ela, baixa como sempre.
     onBeforeDownload?: (songId: string) => boolean;
     // Reflete a edição (nome/tom/bpm/capa) na música já baixada/no ao vivo.
@@ -41,8 +44,12 @@ export function LibraryModal({ isOpen, onClose, onDownload, onBeforeDownload, on
     } = useCloudLibrary();
 
     const { user, isAdmin } = useAuth();
-    // A tela acesa enquanto baixa e guarda (v1.4.27, item 4): solta no fim, na falha e no Cancelar.
-    const awake = useScreenAwake(downloadingSongId !== null);
+    // A música baixada que o palco está preparando (v1.4.27, item 6): a linha mostra "Preparando as
+    // multitracks (3 de 9)..." e só vira ADICIONADA quando ela abre. A frase com o mesmo limite de trocas.
+    const [preparingId, setPreparingId] = useState<string | null>(null);
+    const [preparingText, setPreparingText] = useThrottledPhrase('');
+    // A tela acesa enquanto baixa, guarda e prepara (v1.4.27, item 4): solta no fim, na falha e no Cancelar.
+    const awake = useScreenAwake(downloadingSongId !== null || preparingId !== null);
 
     const [downloadedIds, setDownloadedIds] = useState<Set<string>>(new Set());
     // bpmText: o que está digitado no campo de BPM (undefined = não mexeu).
@@ -156,7 +163,24 @@ export function LibraryModal({ isOpen, onClose, onDownload, onBeforeDownload, on
         // files vazio + cachedSourceId = música no cache: o engine carrega lendo do
         // cache 1 stem por vez (sem segurar todos os blobs na memória = OOM mobile).
         if (result && (result.files.length > 0 || result.cachedSourceId)) {
-            onDownload(result.files, songName, result.coverUrl, result.markers || undefined, result.originalKey, result.artist, result.bpm, { lyrics: result.lyrics, lyricsSynced: result.lyricsSynced, chords: result.chords, timeSignature: result.timeSignature }, songId);
+            // A Biblioteca espera o palco abrir (revisão da v1.4.26, M1): antes ela marcava ADICIONADA e
+            // mostrava a frase do fim sem esperar, e a música que não abria ficava como se tivesse aberto.
+            setPreparingText('');
+            setPreparingId(songId);
+            let opened = false;
+            try {
+                opened = await onDownload(result.files, songName, result.coverUrl, result.markers || undefined, result.originalKey, result.artist, result.bpm, { lyrics: result.lyrics, lyricsSynced: result.lyricsSynced, chords: result.chords, timeSignature: result.timeSignature }, songId,
+                    (done, total) => setPreparingText(LIBRARY_PROGRESS.preparing(done, total)));
+            } catch (e) {
+                console.error('[Biblioteca] a música não abriu no palco', e);
+            } finally {
+                setPreparingId(null);
+            }
+            if (!opened) {
+                // Não abriu: a linha volta pro IMPORTAR (ou pro ABRIR) e a frase aparece no alto.
+                setDownloadNotice(LIBRARY_PROGRESS.notOpened);
+                return;
+            }
             setDownloadedIds(prev => new Set(prev).add(songId));
             // Abriu, mas não ficou guardada no aparelho: a frase aparece no alto (inicio-residuais-2).
             if (result.notice) setDownloadNotice(result.notice);
@@ -177,9 +201,9 @@ export function LibraryModal({ isOpen, onClose, onDownload, onBeforeDownload, on
             key: song.key || null,
             bpm: preciseBpm(song),
             cached,
-            state: downloadStateOf({ downloading: downloadingSongId === song.id, added: downloadedIds.has(song.id), online: isOnline, cached }),
-            progress: downloadingSongId === song.id ? String(downloadProgress || '') : '',
-            hint: downloadingSongId === song.id ? keepAwakeHint : null,
+            state: downloadStateOf({ downloading: downloadingSongId === song.id, preparing: preparingId === song.id, added: downloadedIds.has(song.id), online: isOnline, cached }),
+            progress: downloadingSongId === song.id ? String(downloadProgress || '') : preparingId === song.id ? preparingText : '',
+            hint: downloadingSongId === song.id || preparingId === song.id ? keepAwakeHint : null,
             canEdit: isOnline && mine,
             remove: removeScopeOf({ online: isOnline, isAdmin, cached }),
             deleting: deletingSongId === song.id,
@@ -238,7 +262,7 @@ export function LibraryModal({ isOpen, onClose, onDownload, onBeforeDownload, on
             message={message}
             downloadNotice={downloadNotice}
             rows={rows}
-            anyDownloading={!!downloadingSongId}
+            anyDownloading={!!downloadingSongId || preparingId !== null}
             edit={edit}
             savingEdit={isSavingEdit}
             onImport={(id, name) => { void handleDownload(id, name); }}

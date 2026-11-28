@@ -44,6 +44,15 @@ describe('estado do botão de baixar', () => {
     expect(downloadStateOf({ ...base, cached: true })).toBe('open')
     expect(downloadStateOf(base)).toBe('import')
   })
+
+  // v1.4.27, item 6: depois de baixar, a música vai pro palco e a linha fica "preparando" até ela abrir.
+  it('downloadStateOf: preparando vem depois de baixando e antes de adicionada', () => {
+    const base = { downloading: false, added: false, online: true, cached: false }
+    expect(downloadStateOf({ ...base, preparing: true })).toBe('preparing')
+    expect(downloadStateOf({ ...base, preparing: true, downloading: true })).toBe('downloading')
+    expect(downloadStateOf({ ...base, preparing: true, added: true, cached: true })).toBe('preparing')
+    expect(ROW_COPY.preparing).toBe('Preparando')
+  })
 })
 
 describe('a lixeira (inicio-1 M5, Ruling lixeira-biblioteca)', () => {

@@ -2875,20 +2875,32 @@ export default function App() {
           livre.requestLimit('stage-songs')
           return false
         }}
-        onDownload={async (files, songName, coverUrl, markers, originalKey, artist, bpm, extra, songId) => {
-          const dt = new DataTransfer();
-          files.forEach(f => dt.items.add(f));
-          const fullName = artist ? `${artist} - ${songName}` : songName;
-          // No Livre, a música baixada vira a atual com a VS parada (como a importada do aparelho).
-          await loadAsCurrent(() => loadFiles(dt.files, fullName, coverUrl || undefined, markers, originalKey ?? null, bpm, {
-            artist,
-            lyrics: extra?.lyrics ?? null,
-            lyricsSynced: extra?.lyricsSynced ?? null,
-            chords: extra?.chords ?? null,
-            sourceId: songId,
-            // Compasso salvo na nuvem (songs.time_signature): sem ele o click que falta nunca é gerado.
-            timeSignature: extra?.timeSignature,
-          }));
+        onDownload={async (files, songName, coverUrl, markers, originalKey, artist, bpm, extra, songId, onProgress) => {
+          // A Biblioteca espera saber se a música abriu (revisão da v1.4.26, M1): o resultado do
+          // loadFiles, e a exceção (o disco cheio na cópia própria, que o motor já desfez) vira falso,
+          // sem rejeição solta no console.
+          try {
+            const dt = new DataTransfer();
+            files.forEach(f => dt.items.add(f));
+            const fullName = artist ? `${artist} - ${songName}` : songName;
+            let opened = false;
+            // No Livre, a música baixada vira a atual com a VS parada (como a importada do aparelho).
+            await loadAsCurrent(() => loadFiles(dt.files, fullName, coverUrl || undefined, markers, originalKey ?? null, bpm, {
+              artist,
+              lyrics: extra?.lyrics ?? null,
+              lyricsSynced: extra?.lyricsSynced ?? null,
+              chords: extra?.chords ?? null,
+              sourceId: songId,
+              // Compasso salvo na nuvem (songs.time_signature): sem ele o click que falta nunca é gerado.
+              timeSignature: extra?.timeSignature,
+              // "Preparando as multitracks (3 de 9)..." na linha da Biblioteca (v1.4.27, item 6).
+              onProgress,
+            }).then((ok) => { opened = ok }));
+            return opened;
+          } catch (e) {
+            console.error('[Biblioteca] a música não abriu no palco', e);
+            return false;
+          }
         }}
         onSongEdited={({ songId, prevName, prevBpm, prevOriginalKey, name, artist, originalKey, bpm, coverImage }) => {
           // Reflete a edição da biblioteca no repertório já carregado (e no ao vivo).

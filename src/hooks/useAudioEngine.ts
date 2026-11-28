@@ -2715,7 +2715,9 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
     // salvo na separação, na ordem dos arquivos; valor que falta ou fora da faixa fica no padrão.
     // Devolve se a música entrou no repertório (sep-1 M3: nada decodificou, ela não entra).
     // `files`: o FileList do seletor ou uma lista (vazia quando as faixas já estão no aparelho, storedStems).
-    const loadFiles = async (files: FileList | readonly File[], overrideSongName?: string, coverImage?: string, songMarkers?: Marker[], overrideOriginalKey?: string | null, overrideBpm?: number, meta?: { artist?: string; lyrics?: string | null; lyricsSynced?: string | null; chords?: string | null; sourceId?: string; timeSignature?: TimeSignature | null; separation?: SeparationLink; channelStates?: readonly (ChannelStartState | undefined)[]; storedStems?: readonly { id: string; name: string }[] }): Promise<boolean> => {
+    // `onProgress(feitas, total)` (v1.4.27, item 6): o andamento da decodificação, pra Biblioteca mostrar
+    // "Preparando as multitracks (3 de 9)..."; (0 de N) no começo e uma a mais por faixa, também a que falha.
+    const loadFiles = async (files: FileList | readonly File[], overrideSongName?: string, coverImage?: string, songMarkers?: Marker[], overrideOriginalKey?: string | null, overrideBpm?: number, meta?: { artist?: string; lyrics?: string | null; lyricsSynced?: string | null; chords?: string | null; sourceId?: string; timeSignature?: TimeSignature | null; separation?: SeparationLink; channelStates?: readonly (ChannelStartState | undefined)[]; storedStems?: readonly { id: string; name: string }[]; onProgress?: (done: number, total: number) => void }): Promise<boolean> => {
         if (!audioCtxRef.current || !masterGainRef.current) return false;
         const timeSignature = sanitizeTimeSignature(meta?.timeSignature) ?? undefined;
         const separation = sanitizeSeparationLink(meta?.separation);
@@ -2782,6 +2784,16 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
             console.error('loadFiles: nada a carregar (sem arquivos e sem cache).');
             return false;
         }
+        // O andamento nunca derruba o carregamento.
+        const reportDecoded = (done: number) => {
+            try {
+                meta?.onProgress?.(done, prepared.length);
+            } catch (e) {
+                console.error('loadFiles: o aviso do andamento falhou', e);
+            }
+        };
+        reportDecoded(0);
+        let decodedCount = 0;
         // O "Metrônomo" que vem na separação é click do app (Ruling SEP-metronomo-X1): sem rota
         // própria pro Click (Tudo junto, saída de 1 canal), entra mudo e nunca vai pro PA.
         if (separation && !generatedClickRoutable()) {
@@ -2924,7 +2936,8 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
                     bus: p.bus
                 } as Channel;
             });
-            const batchResults = await Promise.all(batchPromises);
+            // Cada faixa que termina (decodificada ou não) avança o andamento.
+            const batchResults = await Promise.all(batchPromises.map((pr) => pr.finally(() => reportDecoded(++decodedCount))));
             results.push(...batchResults);
         }
         const newChannels: Channel[] = results.filter((ch): ch is Channel => ch !== null);

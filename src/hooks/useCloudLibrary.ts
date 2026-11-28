@@ -30,6 +30,10 @@ export const LIBRARY_PROGRESS = {
     lowSpace: 'Espaço em disco insuficiente. Por favor, libere pelo menos 150MB no dispositivo.',
     /** No celular e no iPad sem a trava de tela (ou com o pedido recusado), embaixo do andamento (v1.4.27, item 4). */
     keepAwake: 'Deixe a tela acesa até terminar.',
+    /** O motor decodificando a música baixada, antes do ADICIONADA (v1.4.27, item 6). */
+    preparing: (done: number, total: number) => `Preparando as multitracks (${done} de ${total})...`,
+    /** A música baixou mas não abriu no palco (revisão da v1.4.26, M1): no alto da janela, e o IMPORTAR (ou o ABRIR) volta. */
+    notOpened: 'A música não abriu neste aparelho. Tente de novo.',
 } as const;
 
 /** `notice`: a música abriu, mas com uma frase pra janela mostrar (não ficou guardada no aparelho). */
