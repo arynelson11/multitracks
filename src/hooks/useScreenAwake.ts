@@ -2,7 +2,8 @@
 // no iPad, a tela apagando (ou o Safari indo pro fundo) parava o baixar no meio, e nada no app tratava
 // isso. Pede a trava de tela do navegador (`navigator.wakeLock.request('screen')`) e solta quando o
 // trabalho acaba (no fim, na falha e no Cancelar). O navegador solta a trava quando a aba some;
-// quando ela volta a ficar visível no meio do trabalho, pede de novo.
+// quando ela volta a ficar visível no meio do trabalho, pede de novo. Solta pelo sistema com a aba à
+// vista, conta como sem trava até o próximo pedido (v1.4.27-fix, item 6).
 import { useEffect, useState } from 'react'
 
 interface WakeLockSentinelLike {
@@ -44,6 +45,8 @@ export function useScreenAwake(active: boolean): ScreenAwake {
     let sentinel: WakeLockSentinelLike | null = null
     let asking = false
     const ask = () => {
+      // A trava marcada como solta (released) conta como sem trava, mesmo sem o aviso (revisão do baixar, M2).
+      if (sentinel?.released) sentinel = null
       if (disposed || asking || sentinel || document.visibilityState === 'hidden') return
       asking = true
       api.request('screen').then((s) => {
@@ -53,7 +56,13 @@ export function useScreenAwake(active: boolean): ScreenAwake {
           return
         }
         sentinel = s
-        s.addEventListener?.('release', () => { if (sentinel === s) sentinel = null })
+        s.addEventListener?.('release', () => {
+          if (sentinel !== s) return
+          sentinel = null
+          // Solta pelo sistema com a aba à vista (economia de bateria): vira sem trava, e a frase aparece
+          // até o próximo pedido dar certo (no próximo visibilitychange). Com a aba sumindo, é o de sempre.
+          if (!disposed && document.visibilityState === 'visible') setResult('failed')
+        })
         setResult('held')
       }, (e: unknown) => {
         asking = false

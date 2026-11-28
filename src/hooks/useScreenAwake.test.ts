@@ -74,6 +74,29 @@ describe('useScreenAwake (item 4)', () => {
     expect(lock.sentinels[1].release).toHaveBeenCalledTimes(1)
   })
 
+  // v1.4.27-fix, item 6 (revisão do baixar, M2): a trava solta pelo sistema com a aba à vista (economia
+  // de bateria) continuava contando como presa, e a frase não aparecia.
+  it('a trava solta pelo sistema com a aba à vista vira sem trava; o próximo visibilitychange pede de novo', async () => {
+    const lock = fakeWakeLock()
+    const hook = renderHook(() => useScreenAwake(true))
+    await act(async () => {})
+    expect(hook.result.current).toBe('held')
+    await act(async () => { lock.sentinels[0].fire() })
+    expect(hook.result.current).toBe('missing')
+    await act(async () => { setVisibility('visible') })
+    expect(lock.request).toHaveBeenCalledTimes(2)
+    expect(hook.result.current).toBe('held')
+  })
+
+  it('a trava marcada como solta (released), mesmo sem o aviso, conta como sem trava e é pedida de novo', async () => {
+    const lock = fakeWakeLock()
+    renderHook(() => useScreenAwake(true))
+    await act(async () => {})
+    lock.sentinels[0].released = true
+    await act(async () => { setVisibility('visible') })
+    expect(lock.request).toHaveBeenCalledTimes(2)
+  })
+
   it('depois do fim, a aba voltando a ficar visível não pede nada', async () => {
     const lock = fakeWakeLock()
     const hook = renderHook(({ on }) => useScreenAwake(on), { initialProps: { on: true } })
