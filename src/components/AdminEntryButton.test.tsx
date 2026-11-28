@@ -29,7 +29,7 @@ vi.mock('../hooks/useAudioEngine', () => {
   const fn = () => {}
   const song = { id: 's1', name: 'Música de teste', channels: [], duration: 100, markers: [] }
   const engine = {
-    isReady: true, initEngine: fn, loadFiles: fn, isLoading: false, isRestoring: false,
+    isReady: true, initEngine: fn, loadFiles: fn, isLoading: false, isRestoring: false, unfinishedSongs: [], dismissUnfinishedSongs: fn,
     playlist: [song], activeSongIndex: 0, setPlaylistOrder: fn, removeSongFromPlaylist: fn, jumpToSong: fn,
     renameSong: fn, setCoverImage: fn, clearSession: fn,
     setChannelBus: fn, exportPlaylist: fn, importPlaylist: fn,
