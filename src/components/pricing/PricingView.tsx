@@ -1,9 +1,11 @@
 // Tela de Planos na linguagem do palco (Parte 3): a janela do palco (StageDialog lg) com os 4
 // cartões, a oferta do primeiro mês quando o contêiner manda o preço dela, e o "Trocar de plano?"
 // numa segunda janela por cima. Só props: o PricingModal guarda a conta, a oferta e o checkout.
+import { useRef } from 'react'
 import { Loader2 } from 'lucide-react'
 import { Icon } from '../stage/icons'
 import { StageDialog } from '../stage/StageDialog'
+import { dialogOf, useBusyFocus } from '../stage/useBusyFocus'
 import { Button, Notice, Tag, cx } from '../ui'
 import { PRICING_COPY } from './pricingCatalog'
 import type { PricingPlan } from './pricingCatalog'
@@ -80,6 +82,7 @@ function PlanCard({ card, onChoose }: { card: PricingCardView; onChoose(planKey:
         <Button
           // Laranja é ação ligada: o plano atual (desligado) fica no neutro (inicio-2 Minor 3).
           tone={card.popular && !card.current ? 'primary' : 'default'}
+          data-send={card.planKey}
           icon={card.loading ? <Loader2 size={14} className="animate-spin motion-reduce:animate-none" /> : undefined}
           aria-busy={card.loading || undefined}
           disabled={card.disabled}
@@ -93,8 +96,33 @@ function PlanCard({ card, onChoose }: { card: PricingCardView; onChoose(planKey:
 }
 
 export function PricingView(p: PricingViewProps) {
+  // O foco do botão do cartão que desliga (Processando..., v1.4.27, item 11, o mesmo useBusyFocus dos
+  // pads e da letra): no Chromium o botão focado que desliga solta o foco pro body e o Tab sai da
+  // janela. Enquanto processa, o foco fica na janela; no fim, volta pro botão do cartão.
+  const contentRef = useRef<HTMLDivElement>(null)
+  const busyFocus = useBusyFocus(contentRef, p.cards.some((c) => c.loading))
+  // O cartão da troca (quem já paga): o Confirmar troca, na janela de cima, é que desliga ele.
+  const switchCard = useRef<CheckoutPlanKey | null>(null)
   if (!p.open) return null
   const notices = p.openedExternally || p.offerNote || p.message
+  const choose = (planKey: CheckoutPlanKey) => {
+    switchCard.current = planKey
+    // Quem já paga só abre a confirmação (a janela de cima cuida do foco dela).
+    if (!p.switching) {
+      busyFocus.hold()
+      busyFocus.release(planKey)
+    }
+    p.onChoose(planKey)
+  }
+  const confirmSwitch = () => {
+    // A janela de cima fecha e o cartão desliga: o foco espera na janela dos Planos e volta pro cartão no fim.
+    const planKey = switchCard.current
+    if (planKey) {
+      dialogOf(contentRef.current)?.focus({ preventScroll: true })
+      busyFocus.release(planKey)
+    }
+    p.onConfirmSwitch()
+  }
   return (
     // O clique dentro dos Planos (ou no fundo deles) não sai daqui, como antes (a caixa parava o
     // clique): as Configurações, que montam os Planos dentro da camada delas, não fecham juntas.
@@ -113,10 +141,10 @@ export function PricingView(p: PricingViewProps) {
           </div>
         ) : undefined}
       >
-        <div data-pricing className="flex flex-col gap-4">
+        <div ref={contentRef} data-pricing className="flex flex-col gap-4">
           <p className="text-ps-base leading-snug text-ps-mut">{p.switching ? PRICING_COPY.subtitleSwitch : PRICING_COPY.subtitle}</p>
           <div className="grid gap-3 sm:grid-cols-2">
-            {p.cards.map((card) => <PlanCard key={card.planKey} card={card} onChoose={p.onChoose} />)}
+            {p.cards.map((card) => <PlanCard key={card.planKey} card={card} onChoose={choose} />)}
           </div>
         </div>
       </StageDialog>
@@ -129,7 +157,7 @@ export function PricingView(p: PricingViewProps) {
         footer={(
           <>
             <Button tone="ghost" onClick={p.onCancelSwitch}>{PRICING_COPY.back}</Button>
-            <Button tone="primary" onClick={p.onConfirmSwitch}>{PRICING_COPY.confirmSwitch}</Button>
+            <Button tone="primary" onClick={confirmSwitch}>{PRICING_COPY.confirmSwitch}</Button>
           </>
         )}
       >

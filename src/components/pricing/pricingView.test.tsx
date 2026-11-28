@@ -142,3 +142,41 @@ describe('Planos (PricingView)', () => {
     }
   })
 })
+
+// v1.4.27, item 11 (revisão da v1.4.26, fora do escopo): o botão do cartão que desliga com o foco nele
+// (Processando...) não pode deixar o foco cair no body (no Chromium ele cai, e o Tab sai da janela).
+// O mesmo useBusyFocus dos pads e da letra: o foco vai pra janela enquanto processa e volta pro botão.
+describe('Planos: o foco do botão que desliga (v1.4.27, item 11)', () => {
+  const plans = () => screen.getByRole('dialog', { name: 'Escolha seu Plano' })
+  const button = (name: string) => within(card(name)).getByRole('button') as HTMLButtonElement
+  const loadingOn = (planKey: string) => cards((c) => (c.planKey === planKey ? { loading: true, disabled: true } : {}))
+
+  it('Assinar Agora: o foco vai pra janela enquanto processa e volta pro botão no fim', () => {
+    const { p, rerender } = mount()
+    button('Studio Mensal').focus()
+    fireEvent.click(button('Studio Mensal'))
+    expect(p.onChoose).toHaveBeenCalledWith('pro_mensal')
+    rerender(<PricingView {...p} cards={loadingOn('pro_mensal')} />)
+    expect(document.activeElement).toBe(plans())
+    // Como o Chromium faria com o botão desligado: o foco cai no body no meio do processando.
+    ;(document.activeElement as HTMLElement).blur()
+    rerender(<PricingView {...p} cards={cards()} />)
+    expect(document.activeElement).toBe(button('Studio Mensal'))
+  })
+
+  it('quem já paga: o Confirmar troca leva o foco pra janela dos Planos e, no fim, pro botão do cartão', () => {
+    const { p, rerender } = mount({ switching: true, currentName: 'Pro Mensal' })
+    button('Studio Anual').focus()
+    fireEvent.click(button('Studio Anual'))
+    // Abrir a confirmação não mexe no foco do botão (a janela de cima pega o dela e devolve).
+    rerender(<PricingView {...p} pending={{ name: 'Studio Anual', price: 'R$ 1.078,80', period: '/ano' }} />)
+    const confirm = screen.getByRole('dialog', { name: 'Trocar de plano?' })
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Confirmar troca' }))
+    expect(p.onConfirmSwitch).toHaveBeenCalledTimes(1)
+    rerender(<PricingView {...p} pending={null} cards={loadingOn('pro_anual')} />)
+    expect(document.activeElement).toBe(plans())
+    rerender(<PricingView {...p} pending={null} cards={cards()} />)
+    expect(document.activeElement).toBe(button('Studio Anual'))
+  })
+})
+

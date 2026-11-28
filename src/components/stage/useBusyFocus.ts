@@ -1,7 +1,7 @@
 // O foco de um botão que desliga dentro de uma janela do palco (manutenção 2026-11-27: revisão das
 // telas, I1, e re-revisão, N1). No Chromium o botão focado que fica desligado perde o foco pro body:
-// o Tab sai pra trás da janela e as teclas chegam ao palco antigo. Usado pelos pads da nuvem e pela
-// letra e cifra.
+// o Tab sai pra trás da janela e as teclas chegam ao palco antigo. Usado pelos pads da nuvem, pela
+// letra e cifra e (v1.4.27) pelos Planos e pela lixeira da Biblioteca.
 import { useEffect, useRef, type RefObject } from 'react'
 
 /** A janela do palco (`[role="dialog"]`) em volta de um elemento do conteúdo dela. */

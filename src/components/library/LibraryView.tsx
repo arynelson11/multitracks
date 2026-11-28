@@ -2,11 +2,12 @@
 // busca, as abas, as músicas (baixar, editar e excluir), os estados de carregando e vazio e o
 // rodapé, e a confirmação de excluir numa segunda janela por cima. Só props: o LibraryModal guarda
 // os hooks e a lógica de antes (buscar, baixar, editar, excluir).
-import { useId } from 'react'
+import { useId, useRef } from 'react'
 import type React from 'react'
 import { Cloud, Download, Loader2, Music, RefreshCcw, Save } from 'lucide-react'
 import { Icon } from '../stage/icons'
 import { StageDialog } from '../stage/StageDialog'
+import { useBusyFocus } from '../stage/useBusyFocus'
 import { Button, FilePicker, IconButton, Notice, Panel, SearchField, TabPanel, Tabs, Tag, TextField } from '../ui'
 import { DELETE_COPY, EDIT_COPY, LIBRARY_COPY, ROW_COPY } from './libraryRows'
 import type { LibraryEdit, LibraryRow, LibraryTab, RemoveScope } from './libraryRows'
@@ -173,6 +174,15 @@ function EditForm({ edit, p }: { edit: LibraryEdit; p: LibraryViewProps }) {
 export function LibraryView(p: LibraryViewProps) {
   const { open, onClose, onRefresh, query, onQuery, tab, onTab, loading, countText, emptyText, message, downloadNotice, rows, edit, confirmDelete } = p
   const tabsId = useId()
+  // O foco do Excluir (ou Tirar) que desliga excluindo (v1.4.27, item 11, o mesmo useBusyFocus dos pads
+  // e da letra): fica na janela da confirmação enquanto exclui e volta pro botão se ela continuar aberta.
+  const deleteRef = useRef<HTMLParagraphElement>(null)
+  const deleteFocus = useBusyFocus(deleteRef, confirmDelete?.busy ?? false)
+  const confirmDeleteNow = () => {
+    deleteFocus.hold()
+    deleteFocus.release('delete')
+    p.onConfirmDelete()
+  }
   return (
     <>
       <StageDialog
@@ -230,17 +240,18 @@ export function LibraryView(p: LibraryViewProps) {
             <Button tone="ghost" disabled={confirmDelete?.busy} onClick={p.onCancelDelete}>{DELETE_COPY.cancel}</Button>
             <Button
               tone="alert"
+              data-send="delete"
               icon={confirmDelete?.busy ? spinner(16) : <Icon name="trash" className="size-4" />}
               aria-busy={confirmDelete?.busy || undefined}
               disabled={confirmDelete?.busy}
-              onClick={p.onConfirmDelete}
+              onClick={confirmDeleteNow}
             >
               {DELETE_COPY.confirmLabel(confirmDelete?.scope ?? 'cloud')}
             </Button>
           </>
         )}
       >
-        {confirmDelete ? <p className="leading-relaxed text-ps-bone">{DELETE_COPY.body(confirmDelete.name, confirmDelete.scope)}</p> : null}
+        {confirmDelete ? <p ref={deleteRef} className="leading-relaxed text-ps-bone">{DELETE_COPY.body(confirmDelete.name, confirmDelete.scope)}</p> : null}
       </StageDialog>
     </>
   )

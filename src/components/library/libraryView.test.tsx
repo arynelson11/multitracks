@@ -281,3 +281,34 @@ describe('Biblioteca: as músicas, editar, excluir e baixar (LibraryView)', () =
     }
   })
 })
+
+// v1.4.27, item 11 (revisão da v1.4.26, fora do escopo): o Excluir que desliga com o foco nele não
+// deixa o foco cair no body. O mesmo useBusyFocus dos pads e da letra.
+describe('Biblioteca: o foco do Excluir que desliga (v1.4.27, item 11)', () => {
+  const ask = { name: 'Grande é o Senhor', scope: 'cloud' as const }
+  const confirmDialog = () => screen.getByRole('dialog', { name: 'Excluir da nuvem?' })
+  const excluir = () => within(confirmDialog()).getByRole('button', { name: 'Excluir' }) as HTMLButtonElement
+
+  it('o foco do Excluir vai pra janela enquanto exclui e, na falha (a janela aberta), volta pro Excluir', () => {
+    const { p, rerenderWith } = mount({ rows: [row({ remove: 'cloud' })], confirmDelete: { ...ask, busy: false } })
+    excluir().focus()
+    fireEvent.click(excluir())
+    expect(p.onConfirmDelete).toHaveBeenCalledTimes(1)
+    rerenderWith({ rows: [row({ remove: 'cloud', deleting: true })], confirmDelete: { ...ask, busy: true } })
+    expect(document.activeElement).toBe(confirmDialog())
+    ;(document.activeElement as HTMLElement).blur()
+    rerenderWith({ rows: [row({ remove: 'cloud' })], confirmDelete: { ...ask, busy: false } })
+    expect(document.activeElement).toBe(excluir())
+  })
+
+  it('excluída, a confirmação fecha e o foco fica na Biblioteca', () => {
+    const { rerenderWith } = mount({ rows: [row({ remove: 'cloud' })], confirmDelete: { ...ask, busy: false } })
+    excluir().focus()
+    fireEvent.click(excluir())
+    rerenderWith({ rows: [row({ remove: 'cloud', deleting: true })], confirmDelete: { ...ask, busy: true } })
+    rerenderWith({ rows: [], confirmDelete: null })
+    const library = screen.getByRole('dialog', { name: 'Biblioteca na Nuvem' })
+    expect(library.contains(document.activeElement)).toBe(true)
+  })
+})
+
