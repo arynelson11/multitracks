@@ -33,7 +33,8 @@ vi.mock('../lib/offlineCache', () => ({
   holdPartialSong: db.holdPartialSong,
 }))
 vi.mock('../lib/r2', () => ({ uploadToR2: vi.fn() }))
-vi.mock('../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u' }, isAdmin: false }) }))
+const auth = vi.hoisted(() => ({ isAdmin: false }))
+vi.mock('../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u' }, isAdmin: auth.isAdmin }) }))
 
 const { LibraryModal } = await import('./LibraryModal')
 
@@ -56,6 +57,7 @@ afterEach(() => {
   cleanup()
   vi.clearAllMocks()
   Reflect.deleteProperty(navigator, 'onLine')
+  auth.isAdmin = false
 })
 
 const library = () => screen.getByRole('dialog', { name: 'Biblioteca na Nuvem' })
@@ -401,3 +403,44 @@ describe('Biblioteca: ADICIONADA só quando a música abriu (v1.4.27, item 6)', 
     }
   })
 })
+
+// v1.4.27-fix, item 14 (fora do escopo da revisão do baixar, entrou): tirar a música no meio fazia ela
+// entrar no palco com faixas faltando. A lixeira da linha some enquanto ela baixa, grava ou prepara.
+describe('Biblioteca: a lixeira some enquanto a música baixa, grava ou prepara (v1.4.27-fix, item 14)', () => {
+  it('admin: o "Excluir da Nuvem" some baixando e preparando, e volta quando a música abre', async () => {
+    auth.isAdmin = true
+    db.fetchStems.mockResolvedValue([STEM])
+    let finish!: (b: Blob) => void
+    db.downloadStem.mockImplementation(() => new Promise<Blob>((r) => { finish = r }))
+    let settle!: (ok: boolean) => void
+    const onDownload = vi.fn(() => new Promise<boolean>((r) => { settle = r }))
+    await openLibrary(onDownload)
+    const trash = () => within(row()).queryByRole('button', { name: 'Excluir da Nuvem' })
+    expect(trash()).toBeTruthy()
+    fireEvent.click(within(row()).getByRole('button', { name: /IMPORTAR/ }))
+    await within(row()).findByRole('button', { name: 'Cancelar' })
+    expect(trash()).toBeNull()
+    await act(async () => { finish(new Blob(['a'])) })
+    await waitFor(() => expect(onDownload).toHaveBeenCalledTimes(1))
+    expect(trash()).toBeNull()
+    await act(async () => { settle(true) })
+    expect(within(row()).getByText('ADICIONADA')).toBeTruthy()
+    expect(trash()).toBeTruthy()
+  })
+
+  it('a música do aparelho: o "Tirar deste aparelho" some enquanto ela prepara (ABRIR)', async () => {
+    db.getCachedSongIds.mockResolvedValue(new Set(['s1']))
+    db.isSongCached.mockResolvedValue(true)
+    let settle!: (ok: boolean) => void
+    const onDownload = vi.fn(() => new Promise<boolean>((r) => { settle = r }))
+    await openLibrary(onDownload)
+    const trash = () => within(row()).queryByRole('button', { name: 'Tirar deste aparelho' })
+    expect(await within(row()).findByRole('button', { name: 'Tirar deste aparelho' })).toBeTruthy()
+    fireEvent.click(within(row()).getByRole('button', { name: /ABRIR/ }))
+    await waitFor(() => expect(onDownload).toHaveBeenCalledTimes(1))
+    expect(trash()).toBeNull()
+    await act(async () => { settle(false) })
+    expect(trash()).toBeTruthy()
+  })
+})
+

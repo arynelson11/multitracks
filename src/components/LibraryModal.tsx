@@ -209,7 +209,9 @@ export function LibraryModal({ isOpen, onClose, onDownload, onBeforeDownload, on
             progress: downloadingSongId === song.id ? String(downloadProgress || '') : preparingId === song.id ? preparingText : '',
             hint: downloadingSongId === song.id || preparingId === song.id ? keepAwakeHint : null,
             canEdit: isOnline && mine,
-            remove: removeScopeOf({ online: isOnline, isAdmin, cached }),
+            // A lixeira some enquanto a música baixa, grava ou prepara (v1.4.27-fix, item 14): tirar no meio
+            // fazia a música entrar no palco com faixas faltando.
+            remove: downloadingSongId === song.id || preparingId === song.id ? null : removeScopeOf({ online: isOnline, isAdmin, cached }),
             deleting: deletingSongId === song.id,
         };
     });
