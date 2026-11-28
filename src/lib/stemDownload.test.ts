@@ -1,7 +1,7 @@
 // O baixar das faixas da Biblioteca (v1.4.27): a fila contínua (item 1) e o prazo e as novas
 // tentativas de cada faixa (item 2).
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { STEM_IDLE_MS, STEM_RETRY_DELAYS_MS, StemDownloadError, downloadStem, fetchStemOnce, isAbortError, isRetryableStatus, runQueue } from './stemDownload'
+import { STEM_IDLE_MS, STEM_RETRY_DELAYS_MS, StemDownloadError, downloadStem, fetchStemOnce, isAbortError, isRetryableStatus, runQueue, withRetries } from './stemDownload'
 
 const tick = () => new Promise((r) => setTimeout(r, 0))
 
@@ -228,3 +228,49 @@ describe('o prazo e as novas tentativas de cada faixa (item 2)', () => {
     expect(seen).toEqual([100, 200, 300, 400])
   })
 })
+
+// v1.4.27-fix, item 13: a lista das faixas repete como as faixas (2 novas tentativas, 2 s e 5 s).
+describe('withRetries (v1.4.27-fix, item 13)', () => {
+  const flaky = (fails: number, err: unknown = new Error('rede')) => {
+    let n = 0
+    return vi.fn(async () => { if (n++ < fails) throw err; return 'ok' })
+  }
+
+  it('repete depois de 2 s e de 5 s enquanto vale repetir, e devolve quando dá certo', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const attempt = flaky(2)
+    const got = withRetries(attempt, { retryable: () => true })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(attempt).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(attempt).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(attempt).toHaveBeenCalledTimes(3)
+    expect(await got).toBe('ok')
+  })
+
+  it('a 3ª falha é definitiva; o erro que não vale repetir falha na hora', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const always = flaky(9)
+    const got = withRetries(always, { retryable: () => true }).catch((e: unknown) => e)
+    await vi.advanceTimersByTimeAsync(7_000)
+    expect((await got as Error).message).toBe('rede')
+    expect(always).toHaveBeenCalledTimes(3)
+    const once = flaky(9)
+    await expect(withRetries(once, { retryable: () => false })).rejects.toThrow('rede')
+    expect(once).toHaveBeenCalledTimes(1)
+  })
+
+  it('o Cancelar na espera para na hora, sem nova tentativa', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const person = new AbortController()
+    const attempt = flaky(9)
+    const got = withRetries(attempt, { retryable: () => true, signal: person.signal }).catch((e: unknown) => e)
+    await vi.advanceTimersByTimeAsync(1_000)
+    person.abort()
+    expect(isAbortError(await got)).toBe(true)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(attempt).toHaveBeenCalledTimes(1)
+  })
+})
+

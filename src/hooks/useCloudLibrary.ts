@@ -3,12 +3,19 @@ import { fetchSongs, searchSongs, fetchStems, deleteSongFromCloud, type CloudSon
 import { cacheSongsList, getCachedSongsList, isSongCached, removeCachedSong, getCachedSongIds, sweepOldPartialSongs } from '../lib/offlineCache';
 import { useNetworkStatus } from './useNetworkStatus';
 import { DeviceStorageError, downloadSongToDevice } from '../lib/libraryDownload';
+import { isRetryableStatus, withRetries } from '../lib/stemDownload';
 import { useThrottledPhrase } from './useThrottledPhrase';
 import { type Marker } from '../types';
 import type { TimeSignatureType } from '../lib/AudioAnalyzer';
 import { preciseBpm, sanitizeTimeSignature } from '../lib/cloudBpm';
 
 const mb = (bytes: number) => (bytes / (1024 * 1024)).toFixed(1).replace('.', ',');
+
+/** A lista das faixas que falhou repete como as faixas: na rede (status 0), em 408, 429 e 5xx (v1.4.27-fix, item 13). */
+const listRetryable = (e: unknown): boolean => {
+    const status = (e as { status?: unknown } | null)?.status;
+    return typeof status === 'number' && (status === 0 || isRetryableStatus(status));
+};
 
 /** As frases do baixar, na linha da música (inicio-1 I2, Ruling textos-biblioteca): pro usuário,
  *  sem termo técnico, com "multitracks" e o número com vírgula. */
@@ -197,7 +204,9 @@ export function useCloudLibrary() {
 
         setDownloadProgress(LIBRARY_PROGRESS.fetching);
         try {
-            const stems: CloudStem[] = await fetchStems(songId);
+            // A lista que falha pela rede repete como as faixas (2 s e 5 s); se continuar falhando, cai no
+            // catch com a frase de que não deu pra baixar. "Nenhuma multitrack" só com a lista vazia de verdade.
+            const stems: CloudStem[] = await withRetries(() => fetchStems(songId), { retryable: listRetryable, signal: controller.signal });
             if (stems.length === 0) {
                 setDownloadProgress(LIBRARY_PROGRESS.empty);
                 setDownloadingSongId(null);

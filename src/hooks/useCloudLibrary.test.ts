@@ -261,3 +261,50 @@ describe('Biblioteca: a frase do andamento sem piscar (v1.4.27, item 5)', () => 
     await waitFor(() => expect(hook.result.current.downloadProgress).toBe(''))
   })
 })
+
+// v1.4.27-fix, item 13: a lista das faixas que falha pela rede repete como as faixas e, se continuar
+// falhando, diz que não deu pra baixar; "Nenhuma multitrack encontrada." só com a lista vazia de verdade.
+describe('Biblioteca: a lista das faixas que falha (v1.4.27-fix, item 13)', () => {
+  const offline = () => Object.assign(new Error('TypeError: Failed to fetch'), { status: 0 })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('a rede que falha na lista repete depois de 2 s e o baixar segue', async () => {
+    db.fetchStems.mockRejectedValueOnce(offline()).mockResolvedValueOnce([stem('a')])
+    db.downloadStem.mockResolvedValue(new Blob(['a']))
+    const hook = await mounted()
+    // O relógio falso só depois de montar (o waitFor da montagem usa o de verdade).
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let result: unknown
+    await act(async () => {
+      const done = hook.result.current.downloadSong('s1')
+      await vi.advanceTimersByTimeAsync(2_000)
+      result = await done
+    })
+    expect(db.fetchStems).toHaveBeenCalledTimes(2)
+    expect(result).toMatchObject({ cachedSourceId: 's1' })
+  })
+
+  it('a lista que continua falhando: "Não deu pra baixar a música. Confira a internet e tente de novo."', async () => {
+    db.fetchStems.mockRejectedValue(offline())
+    const hook = await mounted()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let result: unknown
+    await act(async () => {
+      const done = hook.result.current.downloadSong('s1')
+      await vi.advanceTimersByTimeAsync(7_000)
+      result = await done
+    })
+    expect(db.fetchStems).toHaveBeenCalledTimes(3)
+    expect(result).toEqual({ refused: 'Não deu pra baixar a música. Confira a internet e tente de novo.' })
+  })
+
+  it('o servidor que recusa a lista (401) não repete e diz que não deu pra baixar', async () => {
+    db.fetchStems.mockRejectedValue(Object.assign(new Error('JWT expired'), { status: 401 }))
+    const hook = await mounted()
+    let result: unknown
+    await act(async () => { result = await hook.result.current.downloadSong('s1') })
+    expect(db.fetchStems).toHaveBeenCalledTimes(1)
+    expect(result).toEqual({ refused: 'Não deu pra baixar a música. Confira a internet e tente de novo.' })
+  })
+})
+

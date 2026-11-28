@@ -175,6 +175,26 @@ function waitOrAbort(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 /**
+ * Repete `attempt` como as faixas (v1.4.27-fix, item 13, a lista das faixas): até 2 novas tentativas,
+ * depois de 2 s e de 5 s, só quando `retryable(erro)`. O Cancelar (o sinal) nunca vira nova tentativa,
+ * nem na espera; a última falha sobe pra quem chamou.
+ */
+export async function withRetries<T>(attempt: () => Promise<T>, o: { retryable(e: unknown): boolean; signal?: AbortSignal; retryDelaysMs?: readonly number[] }): Promise<T> {
+  const delays = o.retryDelaysMs ?? STEM_RETRY_DELAYS_MS
+  for (let n = 0; ; n++) {
+    if (o.signal?.aborted) throw abortError()
+    try {
+      return await attempt()
+    } catch (e) {
+      if (o.signal?.aborted) throw abortError()
+      if (isAbortError(e) || !o.retryable(e) || n >= delays.length) throw e
+      console.warn(`[Biblioteca] não deu certo (${e instanceof Error ? e.message : String(e)}); nova tentativa em ${delays[n] / 1000} s`)
+      await waitOrAbort(delays[n], o.signal)
+    }
+  }
+}
+
+/**
  * Baixa a faixa com até 2 novas tentativas (item 2): depois de 2 s e de 5 s, só quando vale repetir
  * (a rede, o prazo de 30 s sem byte, HTTP 408, 429 e 5xx). Outro 4xx falha na hora. O Cancelar
  * (o sinal) nunca vira nova tentativa, nem no meio da faixa nem na espera. O número que vai pro

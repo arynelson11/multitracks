@@ -210,16 +210,33 @@ export async function searchSongs(query: string): Promise<CloudSong[]> {
     return data || [];
 }
 
-// Fetch stems for a song
+/**
+ * A consulta à nuvem que não veio: `status` é o HTTP da resposta (0 quando a rede falhou). Quem chama
+ * decide se repete (v1.4.27-fix, item 13).
+ */
+export class CloudQueryError extends Error {
+    readonly status: number;
+    constructor(message: string, status: number) {
+        super(message);
+        this.name = 'CloudQueryError';
+        this.status = status;
+    }
+}
+
+// Fetch stems for a song. A falha (a rede, o servidor) lança o CloudQueryError: antes ela virava lista
+// vazia, e a Biblioteca dizia "Nenhuma multitrack encontrada." com o Wi-Fi ruim (v1.4.27-fix, item 13).
 export async function fetchStems(songId: string): Promise<CloudStem[]> {
     if (!supabase) return [];
-    const { data, error } = await supabase
+    const { data, error, status } = await supabase
         .from('stems')
         .select('*')
         .eq('song_id', songId)
         .order('order', { ascending: true });
 
-    if (error) { console.error('Error fetching stems:', error); return []; }
+    if (error) {
+        console.error('Error fetching stems:', error);
+        throw new CloudQueryError(error.message, status);
+    }
     return data || [];
 }
 
