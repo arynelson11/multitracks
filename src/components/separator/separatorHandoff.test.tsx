@@ -411,13 +411,17 @@ describe('Separador: o "Ver os planos" da tela de limite abre os Planos também 
   // Revisão da v1.4.26, M3 (v1.4.27, item 10): antes o teste rodava como admin, e o hideOffer falso vinha
   // de não ser Livre, não da música parada. Agora monta o Livre de verdade (plano free, sem o papel de
   // admin, a opção de 4 faixas que o Livre tem) e confere os dois casos.
-  const livreAnalisando = async (stageBusy: { isPlaying: boolean; isCountingIn: boolean }) => {
+  // A tela de limite só aparece com a música parada (o useLivre segura o pedido tocando): os Planos
+  // abrem parados e, se o palco começa a tocar atrás, o desconto sai (v1.4.27-fix, item 4, revisão do
+  // motor M5: antes o teste forçava a tela de limite com o palco tocando, o que o app não faz).
+  const PARADO = { isPlaying: false, isCountingIn: false }
+  const livreAnalisando = async () => {
     h.livre.isLivre = true
     h.auth.isAdmin = false
     h.auth.userPlan = 'free'
     route = async (url: string) => (url.includes('/api/separate-audio') ? new Promise(() => {}) : okAudio(url))
     h.livre.limit = 'download'
-    mount({ stageBusy })
+    const view = mount({ stageBusy: PARADO })
     const input = document.querySelector('input[type="file"]') as HTMLInputElement
     fireEvent.change(input, { target: { files: [new File(['a'], 'Louvor Novo.mp3', { type: 'audio/mpeg' })] } })
     expect(screen.queryByRole('button', { name: /Vocais, Instrumental/ })).toBeNull()
@@ -426,21 +430,31 @@ describe('Separador: o "Ver os planos" da tela de limite abre os Planos também 
     expect(screen.getByText('Analisando Frequências')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Ver os planos' }))
     expect(h.livre.closeLimit).toHaveBeenCalledTimes(1)
-    const plans = document.querySelector('[data-pricing-open]')
-    expect(plans).toBeTruthy()
+    // Como o useLivre de verdade: a tela de limite sai quando o "Ver os planos" fecha ela.
+    h.livre.limit = null
+    const hideOffer = () => document.querySelector('[data-pricing-open]')?.getAttribute('data-hide-offer')
+    const busy = (stageBusy: { isPlaying: boolean; isCountingIn: boolean }) => view.rerender(
+      <SeparatorStudio onClose={vi.fn()} stageBusy={stageBusy} userId="u1" userPlan={h.auth.userPlan} isAdmin={h.auth.isAdmin} stageAvailable onOpenOnStage={view.onOpenOnStage} stemStore={stemStore} />,
+    )
     expect(screen.getByText('Analisando Frequências')).toBeTruthy()
-    return plans?.getAttribute('data-hide-offer')
+    return { hideOffer, busy }
   }
 
   it('na "Analisando Frequências", no Livre: os Planos abrem com o desconto com a música parada', async () => {
-    expect(await livreAnalisando({ isPlaying: false, isCountingIn: false })).toBe('false')
+    const { hideOffer } = await livreAnalisando()
+    expect(hideOffer()).toBe('false')
   })
 
-  it('na "Analisando Frequências", no Livre: sem o desconto com o palco tocando atrás (e na pré-contagem)', async () => {
-    expect(await livreAnalisando({ isPlaying: true, isCountingIn: false })).toBe('true')
-    cleanup()
-    h.livre.closeLimit.mockReset()
-    expect(await livreAnalisando({ isPlaying: false, isCountingIn: true })).toBe('true')
+  it('na "Analisando Frequências", no Livre: o palco começa a tocar atrás (ou a pré-contagem) e o desconto sai', async () => {
+    const { hideOffer, busy } = await livreAnalisando()
+    expect(hideOffer()).toBe('false')
+    busy({ isPlaying: true, isCountingIn: false })
+    expect(hideOffer()).toBe('true')
+    busy(PARADO)
+    expect(hideOffer()).toBe('false')
+    busy({ isPlaying: false, isCountingIn: true })
+    expect(hideOffer()).toBe('true')
+    expect(screen.getByText('Analisando Frequências')).toBeTruthy()
   })
 })
 
