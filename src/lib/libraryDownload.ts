@@ -20,6 +20,17 @@ export interface SongDownloadProgress {
  */
 export type SongDownloadResult = { kind: 'device' } | { kind: 'memory'; files: File[] }
 
+/**
+ * O aparelho falhou no meio do baixar (a faixa gravada que não volta na leitura, o IndexedDB que caiu):
+ * a culpa não é da internet, e a Biblioteca diz que a música não abriu (v1.4.27-fix, item 9).
+ */
+export class DeviceStorageError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'DeviceStorageError'
+  }
+}
+
 /** O nome do arquivo de cada faixa: o nome dela com a extensão do endereço, como antes. */
 export function stemFileName(stem: Pick<CloudStem, 'name' | 'file_url'>): string {
   const ext = stem.file_url.split('.').pop() || 'wav'
@@ -122,7 +133,7 @@ async function downloadHeld(i: Parameters<typeof downloadSongToDevice>[0]): Prom
       const file = inMemory.get(k) ?? await readPartialStem(songId, k, names[k])
       if (!file) {
         await dropPartialSong(songId)
-        throw new Error(`A faixa ${names[k]} não está mais no aparelho.`)
+        throw new DeviceStorageError(`A faixa ${names[k]} não está mais no aparelho.`)
       }
       files.push(file)
     }

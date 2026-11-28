@@ -359,6 +359,18 @@ describe('Biblioteca: ADICIONADA só quando a música abriu (v1.4.27, item 6)', 
     errors.mockRestore()
   })
 
+  // v1.4.27-fix, item 9 (revisão do baixar, M5): a falha do aparelho não culpa a internet.
+  it('a faixa gravada que não volta do aparelho: "A música não abriu neste aparelho. Tente de novo.", não a frase da internet', async () => {
+    db.finishPartialSong.mockResolvedValue(false)
+    db.readPartialStem.mockResolvedValue(null)
+    const onDownload = vi.fn(async () => true)
+    await openLibrary(onDownload)
+    fireEvent.click(within(row()).getByRole('button', { name: /IMPORTAR/ }))
+    await seenNotice(NOT_OPENED)
+    expect(onDownload).not.toHaveBeenCalled()
+    expect(within(row()).getByRole('button', { name: /IMPORTAR/ })).toBeTruthy()
+  })
+
   it('a música do aparelho (ABRIR) que não abre: o ABRIR volta, com a frase', async () => {
     db.getCachedSongIds.mockResolvedValue(new Set(['s1']))
     db.isSongCached.mockResolvedValue(true)

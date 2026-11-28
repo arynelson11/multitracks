@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { fetchSongs, searchSongs, fetchStems, deleteSongFromCloud, type CloudSong, type CloudStem } from '../lib/supabase';
 import { cacheSongsList, getCachedSongsList, isSongCached, removeCachedSong, getCachedSongIds, sweepOldPartialSongs } from '../lib/offlineCache';
 import { useNetworkStatus } from './useNetworkStatus';
-import { downloadSongToDevice } from '../lib/libraryDownload';
+import { DeviceStorageError, downloadSongToDevice } from '../lib/libraryDownload';
 import { useThrottledPhrase } from './useThrottledPhrase';
 import { type Marker } from '../types';
 import type { TimeSignatureType } from '../lib/AudioAnalyzer';
@@ -255,8 +255,10 @@ export function useCloudLibrary() {
                 setDownloadProgress(LIBRARY_PROGRESS.cancelled);
                 return null;
             }
-            setDownloadProgress(LIBRARY_PROGRESS.failed);
-            return { refused: LIBRARY_PROGRESS.failed };
+            // O aparelho que falhou no meio (a faixa gravada que não voltou) não é a internet (v1.4.27-fix, item 9).
+            const refused = err instanceof DeviceStorageError ? LIBRARY_PROGRESS.notOpened : LIBRARY_PROGRESS.failed;
+            setDownloadProgress(refused);
+            return { refused };
         } finally {
             delete abortControllersRef.current[songId];
         }

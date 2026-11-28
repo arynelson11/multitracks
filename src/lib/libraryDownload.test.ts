@@ -253,3 +253,28 @@ describe('a limpeza dos 7 dias e a música baixando agora (v1.4.27-fix, item 8)'
   })
 })
 
+// v1.4.27-fix, item 9 (revisão do baixar, M5): a falha do aparelho (a faixa gravada que não volta na
+// leitura) aparecia como falha da internet. Agora tem erro próprio.
+describe('a falha do aparelho no baixar (v1.4.27-fix, item 9)', () => {
+  it('a faixa gravada que não volta na leitura lança o erro do aparelho, não o da rede', async () => {
+    const { DeviceStorageError } = await import('./libraryDownload')
+    const held = heldNet()
+    const r = run()
+    await tick()
+    held.get('a')!.resolve(audio('a'))
+    await tick()
+    // O aparelho encheu: a b em diante ficam na memória, e a a (gravada) sumiu antes de voltar.
+    mem.failSet = /:stem:1$/
+    held.get('b')!.resolve(audio('b'))
+    await tick()
+    mem.failSet = null
+    mem.db.delete(stemKey(0))
+    held.get('c')!.resolve(audio('c'))
+    held.get('d')!.resolve(audio('d'))
+    const err = await r.result.catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(DeviceStorageError)
+    expect(err).not.toBeInstanceOf(StemDownloadError)
+    expect([...mem.db.keys()]).toEqual([])
+  })
+})
+
