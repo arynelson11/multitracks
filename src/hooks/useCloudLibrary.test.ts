@@ -82,7 +82,8 @@ describe('Biblioteca: o andamento do baixar em frases pro usuário (inicio-1 I2)
     await act(async () => { second.resolve(new Blob(['b'])) })
     await waitFor(() => expect(hook.result.current.downloadProgress).toBe('Guardando no aparelho...'))
     await act(async () => { saving.resolve(true); await done })
-    expect(hook.result.current.downloadProgress).toBe('')
+    // A última frase sempre aparece, até 250 ms depois (v1.4.27, item 5).
+    await waitFor(() => expect(hook.result.current.downloadProgress).toBe(''))
   })
 
   it('sem nenhuma faixa na nuvem: "Nenhuma multitrack encontrada."', async () => {
@@ -208,5 +209,49 @@ describe('Biblioteca: tirar deste aparelho não mexe na nuvem (inicio-1 M5)', ()
     await act(async () => { await hook.result.current.removeSong('s1', 'cloud') })
     expect(db.deleteSongFromCloud).toHaveBeenCalledWith('s1')
     expect(hook.result.current.songs).toEqual([])
+  })
+})
+
+// v1.4.27, item 5: a frase do andamento muda no máximo 4 vezes por segundo, e a última sempre aparece.
+describe('Biblioteca: a frase do andamento sem piscar (v1.4.27, item 5)', () => {
+  it('20 pedaços em uns 100 ms mudam a frase no máximo 2 vezes, e a última aparece', async () => {
+    db.fetchStems.mockResolvedValue([stem('a')])
+    const fed = deferred<void>()
+    const finish = deferred<Blob>()
+    db.downloadStem.mockImplementation(async (_url: string, o: { onProgress(n: number): void }) => {
+      await fed.promise
+      for (let i = 1; i <= 20; i++) {
+        o.onProgress(i * MB)
+        await new Promise((r) => setTimeout(r, 5))
+      }
+      return finish.promise
+    })
+    const seen: string[] = []
+    const hook = renderHook(() => {
+      const lib = useCloudLibrary()
+      if (seen.at(-1) !== lib.downloadProgress) seen.push(lib.downloadProgress)
+      return lib
+    })
+    await waitFor(() => expect(hook.result.current.songs).toHaveLength(1))
+    let done!: Promise<unknown>
+    act(() => { done = hook.result.current.downloadSong('s1') })
+    await waitFor(() => expect(db.downloadStem).toHaveBeenCalled())
+    const before = seen.length
+    // Fora do act, como no aparelho: o React renderiza entre um pedaço e outro (dentro do act ele
+    // juntaria tudo numa renderização só e o teste não provaria nada).
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+    const actEnv = env.IS_REACT_ACT_ENVIRONMENT
+    env.IS_REACT_ACT_ENVIRONMENT = false
+    try {
+      fed.resolve()
+      await new Promise((r) => setTimeout(r, 150))
+    } finally {
+      env.IS_REACT_ACT_ENVIRONMENT = actEnv
+    }
+    const during = seen.slice(before).filter((t) => t.startsWith('Baixando'))
+    expect(during.length).toBeLessThanOrEqual(2)
+    await waitFor(() => expect(hook.result.current.downloadProgress).toBe('Baixando as multitracks: 20,0 MB (0 de 1)'))
+    await act(async () => { finish.resolve(new Blob(['a'])); await done })
+    await waitFor(() => expect(hook.result.current.downloadProgress).toBe(''))
   })
 })

@@ -3,6 +3,7 @@ import { fetchSongs, searchSongs, fetchStems, deleteSongFromCloud, type CloudSon
 import { cacheSongsList, getCachedSongsList, isSongCached, removeCachedSong, getCachedSongIds, sweepOldPartialSongs } from '../lib/offlineCache';
 import { useNetworkStatus } from './useNetworkStatus';
 import { downloadSongToDevice } from '../lib/libraryDownload';
+import { useThrottledPhrase } from './useThrottledPhrase';
 import { type Marker } from '../types';
 import type { TimeSignatureType } from '../lib/AudioAnalyzer';
 import { preciseBpm, sanitizeTimeSignature } from '../lib/cloudBpm';
@@ -43,7 +44,8 @@ export function useCloudLibrary() {
     const [searchQuery, setSearchQuery] = useState('');
     const [isLoadingList, setIsLoadingList] = useState(false);
     const [downloadingSongId, setDownloadingSongId] = useState<string | null>(null);
-    const [downloadProgress, setDownloadProgress] = useState('');
+    // No máximo 4 trocas por segundo, e a última sempre aparece (v1.4.27, item 5).
+    const [downloadProgress, setDownloadProgress] = useThrottledPhrase('');
     const [deletingSongId, setDeletingSongId] = useState<string | null>(null);
     const [cachedSongIds, setCachedSongIds] = useState<Set<string>>(new Set());
     const isOnline = useNetworkStatus();
@@ -254,7 +256,7 @@ export function useCloudLibrary() {
         } finally {
             delete abortControllersRef.current[songId];
         }
-    }, [songs, isOnline, cachedSongIds]);
+    }, [songs, isOnline, cachedSongIds, setDownloadProgress]);
 
     // O baixar pela metade com mais de 7 dias sai do aparelho (item 3): a Biblioteca chama ao abrir.
     const sweepOldPartials = useCallback(() => { void sweepOldPartialSongs(); }, []);
