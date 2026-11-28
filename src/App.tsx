@@ -2887,12 +2887,11 @@ export default function App() {
           // loadFiles, e a exceção (o disco cheio na cópia própria, que o motor já desfez) vira falso,
           // sem rejeição solta no console.
           try {
-            const dt = new DataTransfer();
-            files.forEach(f => dt.items.add(f));
             const fullName = artist ? `${artist} - ${songName}` : songName;
             let opened = false;
-            // No Livre, a música baixada vira a atual com a VS parada (como a importada do aparelho).
-            await loadAsCurrent(() => loadFiles(dt.files, fullName, coverUrl || undefined, markers, originalKey ?? null, bpm, {
+            // No Livre, a música baixada vira a atual com a VS parada (como a importada do aparelho). Os
+            // arquivos vão direto (o loadFiles aceita a lista; antes passavam por um DataTransfer, v1.4.27-fix).
+            await loadAsCurrent(() => loadFiles(files, fullName, coverUrl || undefined, markers, originalKey ?? null, bpm, {
               artist,
               lyrics: extra?.lyrics ?? null,
               lyricsSynced: extra?.lyricsSynced ?? null,

@@ -160,6 +160,10 @@ describe('ligações do palco novo', () => {
     expect(loads.length).toBeGreaterThan(0)
     expect(app.match(/loadAsCurrent\(\(\) => loadFiles\(/g)).toHaveLength(loads.length)
     expect(app).not.toMatch(/loadFiles\(e\.target\.files\)/)
+    // v1.4.27-fix, item 15: os arquivos da Biblioteca vão direto pro loadFiles (que aceita File[]), sem o
+    // DataTransfer (que não existe em Safari antigo e só copiava a lista).
+    expect(app).not.toMatch(/new DataTransfer\(\)/)
+    expect(app).toMatch(/loadAsCurrent\(\(\) => loadFiles\(files, fullName, coverUrl \|\| undefined, markers, originalKey \?\? null, bpm, \{/)
     // v1.4.27, item 6 (revisão da v1.4.26, M1): a Biblioteca sabe se a música abriu. O onDownload
     // devolve o resultado do loadFiles (com o andamento da decodificação) e a exceção vira falso,
     // sem rejeição solta no console.
