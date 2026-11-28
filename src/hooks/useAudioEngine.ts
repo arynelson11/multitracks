@@ -26,6 +26,7 @@ import { discardStagedStems as discardStaged, putStagedStem as putStaged, releas
 import { applyChannelMetaToList, autoPanFor, channelGain, findClickChannel, isPitchExempt, pickMainChannel, pitchChangeAction, wantsFormantCompensation, type ChannelMetaPatch } from '../lib/channelRoles';
 import { arrangeChannels, resolveChannelRole, type ChannelIdentity } from '../lib/channelNames';
 import { REPERTOIRE_SCHEMA_VERSION, migrateManifestSong, migrateSavedSong, sanitizeSeparationLink, toManifestSong, toSavedSong, type SavedSong } from '../lib/repertoireSchema';
+import { isTouchDevice } from '../lib/touchDevice';
 import { createOutputGraph, type OutputGraph } from '../audio/outputGraph';
 import { createSchedulerClock, type ClockMode, type SchedulerClock } from '../audio/schedulerClock';
 import { FADE as SWITCH_FADE, SectionScheduler } from '../audio/sectionScheduler';
@@ -2015,8 +2016,13 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
                 const savedFiles = await get<Map<string, File>>(DB_KEY_FILES);
 
                 if (savedMeta.length > 0) {
+                    // Em fila (v1.4.27, item 7): antes todas as faixas de todas as músicas decodificavam
+                    // de uma vez, e no celular a aba morria (e recarregava de novo). Uma música por vez,
+                    // na ordem salva (a primeira abre ativa); no toque, uma faixa por vez dentro da
+                    // música, como o loadFiles; no computador, as faixas da música juntas, como antes.
+                    const oneChannelAtATime = isTouchDevice();
                     const restoreSongs = async (metaSong: SavedSong): Promise<Song | null> => {
-                        const channelPromises = metaSong.channels.map(async (metaCh): Promise<Channel | null> => {
+                        const restoreChannel = async (metaCh: SavedSong['channels'][number]): Promise<Channel | null> => {
                             const file = await getChannelFile(metaCh.id, savedFiles, metaCh.srcId, metaCh.srcIdx);
                             if (!file || !ctx) return null;
 
@@ -2058,9 +2064,15 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
                                 console.error(`Failed to restore channel ${metaCh.name}`, e);
                                 return null;
                             }
-                        });
+                        };
 
-                        const decoded = (await Promise.all(channelPromises)).filter((c): c is Channel => c !== null);
+                        let restoredChannels: (Channel | null)[] = [];
+                        if (oneChannelAtATime) {
+                            for (const metaCh of metaSong.channels) restoredChannels.push(await restoreChannel(metaCh));
+                        } else {
+                            restoredChannels = await Promise.all(metaSong.channels.map(restoreChannel));
+                        }
+                        const decoded = restoredChannels.filter((c): c is Channel => c !== null);
                         if (decoded.length === 0) return null;
                         // Ordem automática volta na ordem padrão; manual mantém a do usuário.
                         const channels = arrangeChannels(decoded, metaSong.channelOrder);
@@ -2120,7 +2132,8 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
                         };
                     };
 
-                    const songResults = await Promise.all(savedMeta.map(restoreSongs));
+                    const songResults: (Song | null)[] = [];
+                    for (const metaSong of savedMeta) songResults.push(await restoreSongs(metaSong));
                     const restoredPlaylist = songResults.filter((s): s is Song => s !== null);
 
                     if (restoredPlaylist.length > 0) {
@@ -2874,10 +2887,7 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         // Use small batches on touch devices to keep peak memory low.
         // Each concurrent decode holds an ArrayBuffer + the resulting AudioBuffer
         // simultaneously — on phones with 4-6 stems this can OOM the tab.
-        const isTouch = typeof window !== 'undefined'
-            && window.matchMedia
-            && window.matchMedia('(pointer: coarse)').matches;
-        const BATCH_SIZE = isTouch ? 1 : 4;
+        const BATCH_SIZE = isTouchDevice() ? 1 : 4;
 
         for (let i = 0; i < prepared.length; i += BATCH_SIZE) {
             const batch = prepared.slice(i, i + BATCH_SIZE);

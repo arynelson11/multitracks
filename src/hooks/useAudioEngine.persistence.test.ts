@@ -56,6 +56,8 @@ const mem = vi.hoisted(() => ({
   decodeDelay: 0,
   decodeInFlight: 0,
   maxDecodeInFlight: 0,
+  // O conteúdo de cada arquivo decodificado, na ordem (a restauração em fila, v1.4.27).
+  decoded: [] as string[],
   sources: [] as FakeSource[],
   pitchNodes: [] as FakePitchNode[],
   // Passa-baixa de cada bipe da contagem (um por tempo): a saída dele é a entrada da contagem.
@@ -170,6 +172,7 @@ class FakeAudioContext {
   createChannelSplitter() { return audioNode() }
   createAnalyser() { return { ...audioNode(), fftSize: 2048, smoothingTimeConstant: 0.8, getFloatTimeDomainData() {} } }
   async decodeAudioData(ab: ArrayBuffer) {
+    mem.decoded.push(new TextDecoder().decode(ab))
     if (mem.failDecode?.test(new TextDecoder().decode(ab))) throw new Error('arquivo estragado (teste)')
     mem.decodeInFlight++
     mem.maxDecodeInFlight = Math.max(mem.maxDecodeInFlight, mem.decodeInFlight)
@@ -209,6 +212,7 @@ beforeEach(() => {
   mem.decodeDelay = 0
   mem.decodeInFlight = 0
   mem.maxDecodeInFlight = 0
+  mem.decoded.length = 0
   mem.onStart = null
   mem.settings.autoPan = true
   mem.settings.outputs = undefined
@@ -739,6 +743,42 @@ describe('rede de segurança do reinício', () => {
     } finally {
       warn.mockRestore()
     }
+  })
+})
+
+// v1.4.27, item 7: a restauração decodificava todas as faixas de todas as músicas de uma vez (no
+// celular, com duas músicas de 9 faixas, a aba morria e recarregava de novo). Agora vai em fila: uma
+// música por vez, na ordem salva; no toque, uma faixa por vez dentro da música, como o loadFiles; no
+// computador, as faixas da música juntas, como antes.
+describe('restauração em fila (v1.4.27, item 7)', () => {
+  const own = (id: string, n: number): SavedSong => ({
+    id, name: `Música ${id}`, duration: 200, pitch: 0, originalKey: 'D', lyrics: null, lyricsSynced: null, chords: null,
+    channelOrder: 'auto', schemaVersion: REPERTOIRE_SCHEMA_VERSION,
+    channels: Array.from({ length: n }, (_, i) => ({ id: `${id}${i}`, name: `CH${i}`, volume: 1, muted: false, soloed: false, pan: 0, bus: '1/2' as const })),
+  })
+  const restoreWith = async (coarse: boolean) => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: coarse && q.includes('coarse'), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }))
+    seed(own('p', 3), own('q', 3))
+    mem.decodeDelay = 5
+    const hook = await openApp()
+    mem.decodeDelay = 0
+    return hook
+  }
+
+  it('no computador: uma música por vez, na ordem salva, com as faixas dela juntas; a primeira abre ativa', async () => {
+    const { result } = await restoreWith(false)
+    expect(mem.maxDecodeInFlight).toBe(3)
+    expect(mem.decoded.slice(0, 3).sort()).toEqual(['p0', 'p1', 'p2'])
+    expect(mem.decoded.slice(3).sort()).toEqual(['q0', 'q1', 'q2'])
+    expect(result.current.playlist.map((s) => s.id)).toEqual(['p', 'q'])
+    expect(result.current.activeSongIndex).toBe(0)
+  })
+
+  it('no toque: uma faixa por vez, música por música, na ordem salva', async () => {
+    const { result } = await restoreWith(true)
+    expect(mem.maxDecodeInFlight).toBe(1)
+    expect(mem.decoded).toEqual(['p0', 'p1', 'p2', 'q0', 'q1', 'q2'])
+    expect(result.current.playlist.map((s) => s.id)).toEqual(['p', 'q'])
   })
 })
 
