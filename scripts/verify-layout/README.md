@@ -8,7 +8,7 @@ nova: usa o Vite, o React e o Tailwind do repo e o Google Chrome da máquina.
 
 ```bash
 source ~/.nvm/nvm.sh && nvm use 24
-node scripts/verify-layout/run.mjs                                    # rodada inteira (456 combinações, abaixo)
+node scripts/verify-layout/run.mjs                                    # rodada inteira (466 combinações, abaixo)
 node scripts/verify-layout/run.mjs --only 1280x800 --estado quebrado  # prova: tem de sair com 1
 node scripts/verify-layout/run.mjs --only 390x844 --estado quebrado   # prova da moldura do celular: tem de sair com 1
 node scripts/verify-layout/run.mjs --estado tom,compasso --only 1024x768
@@ -21,7 +21,7 @@ node scripts/verify-layout/run.mjs --estado tom,compasso --only 1024x768
 | `--jobs N` | quantos Chrome ao mesmo tempo (padrão 3) |
 | `--no-build` | usa a página já montada em `.build/` |
 
-Sem opção, a rodada mede 456 combinações:
+Sem opção, a rodada mede 466 combinações:
 
 | Grupo | Estados | Tamanhos | Combinações |
 |---|---|---|---|
@@ -35,12 +35,14 @@ Sem opção, a rodada mede 456 combinações:
 | Janelas do Separador de reserva | 3 | 390x844 e 1024x740 | 6 |
 | Biblioteca e Planos (partes 3 a 5: `biblioteca`, `biblioteca-editar`, `biblioteca-excluir`, `biblioteca-carregando`, `biblioteca-vazia`, `planos`, `planos-oferta`, `planos-troca`) | 8 | 5 (`JANELAS_INICIO_SIZES`) | 40 |
 | Telas da faixa B (login e Configurações) | 10 | 5 (`TELAS_B_SIZES`) | 50 |
+| Aviso do palco (v1.4.27: `aviso-nao-abriu`, `AVISOS_PALCO` no `run.mjs`) | 1 | os 8, 390x844 e 844x390 | 10 |
 
 Histórico: 307 até a faixa C; 360 com a faixa D; 389 com as partes 3 a 5 da Parte 3; 411
 com a revisão macro delas (a lixeira, a lista carregando e vazia da Biblioteca, o "Trocar de
 plano?" com o pé cheio e a tela inicial em 844x390); 429 com a manutenção de 2026-11-27 (`letra-fora`
 e `padsnuvem-falha`); 456 com a onda de correção dela (`padsnuvem-salvando`, `padsnuvem-apagando` e
-`padsnuvem-apagar-falha`). A prova da moldura
+`padsnuvem-apagar-falha`); 466 com a v1.4.27 (`aviso-nao-abriu`; a `biblioteca` passou a ter 9 músicas,
+com a preparando e a linha da tela acesa, sem combinação nova). A prova da moldura
 (`--only 390x844 --estado quebrado`) tem de sair com 1: mostra que a página no
 iframe do celular também acusa falha.
 
@@ -152,6 +154,7 @@ parar, R-25); ali a casca rola de lado (Ruling I2-estreito) e a regra vira
 | `planos` | os Planos (Parte 3, `PricingView` solta, em `pages.tsx`) de quem já paga: a linha da troca, o Pro Mensal como plano atual (desligado) e o aviso "Abrimos o pagamento no seu navegador..." no pé; nos mesmos 5 tamanhos da Biblioteca |
 | `planos-oferta` | os Planos no Livre com a janela do primeiro mês aberta (R$ 24,90 e R$ 59,90 nos mensais, com o "Depois..."), o Studio Mensal em "Processando..." e a frase de erro de rede no pé; nos mesmos 5 tamanhos |
 | `planos-troca` | quem já paga com o "Trocar de plano?" aberto por cima (pro Studio Anual, o preço mais longo) e o pé dos Planos com os três avisos juntos (o pagamento no navegador, a oferta que terminou e o erro de rede), o caso mais apertado da janela; nos mesmos 5 tamanhos, com o 844x390 |
+| `aviso-nao-abriu` | a frase do palco da música que não terminou de abrir e saiu do repertório (v1.4.27), no `Toast` âmbar do alto, com o nome mais comprido que o repertório guarda ("artista - música"); nos 8 tamanhos, em 390x844 e em 844x390 (o celular fica no palco antigo, e a frase vale nos dois) |
 | `quebrado` | prova: o palco normal com um botão de largura fixa e texto longo e um caso pra cada ramo das regras (18 falhas: uma por ramo; o texto acima do começo da rolagem cai em duas, na regra do texto cortado e na de nada acima do topo de uma área que rola, da revisão macro BC; as duas da casca que rola de lado e do aviso SAÍDAS em cima do ONLINE vêm do palco de mentira, da frente 1b) |
 
 O fixture é o pior caso de texto: 14 canais com os nomes organizados mais
