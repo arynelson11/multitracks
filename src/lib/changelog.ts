@@ -11,6 +11,18 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.4.27',
+    date: '2026-11-28',
+    title: 'Baixar mais firme no celular e no iPad',
+    items: [
+      'O baixar da Biblioteca continua de onde parou quando a internet falha e tenta de novo a faixa que caiu.',
+      'No celular e no iPad, a tela fica acesa enquanto a música baixa.',
+      'A Biblioteca mostra o preparo das multitracks enquanto a música abre e só marca ADICIONADA quando ela abrir de verdade.',
+      'Se a página recarregar no meio de uma música que não terminou de abrir, ela não tenta abrir de novo sozinha e o palco avisa.',
+      'Abrir uma música enquanto o repertório ainda está carregando não tira mais as outras do repertório.',
+    ],
+  },
+  {
     version: '1.4.26',
     date: '2026-11-28',
     title: 'A separação abre direto no palco',
