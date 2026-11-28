@@ -1,5 +1,5 @@
 import { apiUrl } from '../lib/api';
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useLayoutEffect } from 'react';
 import WaveSurfer from 'wavesurfer.js';
 import { uploadToR2 } from '../lib/r2';
 import { getAuthHeaders } from '../lib/supabase';
@@ -112,6 +112,9 @@ export const SeparatorStudio: React.FC<SeparatorStudioProps> = ({ onClose, stage
   const [libSaveToast, setLibSaveToast] = useState(false);
   const [publishGlobal, setPublishGlobal] = useState(false);
   const [isPricingOpen, setIsPricingOpen] = useState(false);
+  // Os Planos abertos agora, pra entrega pro palco (que termina depois de baixar) saber se espera.
+  const pricingOpenRef = useRef(isPricingOpen);
+  useLayoutEffect(() => { pricingOpenRef.current = isPricingOpen; }, [isPricingOpen]);
   const [separationStep, setSeparationStep] = useState<'upload' | 'options'>('upload');
   const [showSepTour, setShowSepTour] = useState(false);
   const [pendingFile, setPendingFile] = useState<File | null>(null);
@@ -120,6 +123,20 @@ export const SeparatorStudio: React.FC<SeparatorStudioProps> = ({ onClose, stage
   // Abrindo no palco: as faixas baixando (com o progresso) ou a frase do erro com Tentar de novo.
   const [opening, setOpening] = useState<{ sep: SavedSeparation; justSeparated: boolean; done: number; total: number; error: string | null } | null>(null);
   const openAbortRef = useRef<AbortController | null>(null);
+  // A entrega pro palco que chegou com os Planos abertos numa tela de espera (revisão da v1.4.26, M2):
+  // fica guardada até eles fecharem. Antes o onOpenOnStage fechava o Separador no meio da escolha (e,
+  // no computador, a frase "Abrimos o pagamento..." sumia junto).
+  const heldDeliveryRef = useRef<StageSeparationOpen | null>(null);
+  // Tira do aparelho as faixas da entrega guardada que não vai mais sair (Voltar, outra entrega, o Separador fechando).
+  const dropHeldDelivery = () => {
+    const held = heldDeliveryRef.current;
+    heldDeliveryRef.current = null;
+    if (held?.stems && stemStore) {
+      void stemStore.discard(held.stems.map(st => st.id)).catch((e: unknown) => { console.error('[Separador] não deu pra tirar as faixas do aparelho', e); });
+    }
+  };
+  const dropHeldDeliveryRef = useRef(dropHeldDelivery);
+  useLayoutEffect(() => { dropHeldDeliveryRef.current = dropHeldDelivery; });
   // Frases de erro das três ferramentas, mostradas dentro da janela delas (hoje eram alert).
   const [bpmMessage, setBpmMessage] = useState<string | null>(null);
   const [voiceMessage, setVoiceMessage] = useState<string | null>(null);
@@ -1226,7 +1243,14 @@ export const SeparatorStudio: React.FC<SeparatorStudioProps> = ({ onClose, stage
         void stemStore.discard(stored.map(st => st.id)).catch((e: unknown) => { console.error('[Separador] não deu pra tirar as faixas do aparelho', e); });
         return;
       }
-      onOpenOnStage({ sep, stems: stored, justSeparated: justSeparatedNow });
+      const delivery: StageSeparationOpen = { sep, stems: stored, justSeparated: justSeparatedNow };
+      // Os Planos abertos: a entrega espera eles fecharem (o efeito do isPricingOpen, abaixo).
+      if (pricingOpenRef.current) {
+        dropHeldDelivery();
+        heldDeliveryRef.current = delivery;
+        return;
+      }
+      onOpenOnStage(delivery);
     } catch (e) {
       if (ctrl.signal.aborted) return;
       console.error('[Separador] abrir no palco falhou', e);
@@ -1237,9 +1261,20 @@ export const SeparatorStudio: React.FC<SeparatorStudioProps> = ({ onClose, stage
   const cancelOpening = () => {
     openAbortRef.current?.abort();
     openAbortRef.current = null;
+    dropHeldDelivery();
     setOpening(null);
   };
   useEffect(() => () => { openAbortRef.current?.abort(); }, []);
+  // A entrega guardada sai quando os Planos fecham (revisão da v1.4.26, M2).
+  useEffect(() => {
+    if (isPricingOpen) return;
+    const held = heldDeliveryRef.current;
+    if (!held) return;
+    heldDeliveryRef.current = null;
+    onOpenOnStage?.(held);
+  }, [isPricingOpen, onOpenOnStage]);
+  // O Separador que sai com a entrega ainda guardada (os Planos nunca fecharam): as faixas saem do aparelho.
+  useEffect(() => () => { dropHeldDeliveryRef.current(); }, []);
 
   // ── Load a saved separation ──
   const handleOpenSavedSeparation = (sep: SavedSeparation) => {

@@ -26,9 +26,11 @@ vi.mock('../../hooks/useLivre', () => ({
 vi.mock('../../lib/r2', () => ({ uploadToR2: vi.fn(async () => ({ url: 'https://r2/temp.mp3' })) }))
 vi.mock('../../lib/supabase', () => ({ getAuthHeaders: async () => ({}) }))
 vi.mock('../GuidedTour', () => ({ GuidedTour: () => null }))
-// Os Planos abertos ficam marcados na página (pra provar que nunca abrem atrás de uma janela).
+// Os Planos abertos ficam marcados na página (pra provar que nunca abrem atrás de uma janela), com o fechar deles.
 vi.mock('../PricingModal', () => ({
-  PricingModal: ({ isOpen, hideOffer }: { isOpen: boolean; hideOffer?: boolean }) => (isOpen ? <div data-pricing-open="" data-hide-offer={String(!!hideOffer)} /> : null),
+  PricingModal: ({ isOpen, onClose, hideOffer }: { isOpen: boolean; onClose(): void; hideOffer?: boolean }) => (isOpen ? (
+    <div data-pricing-open="" data-hide-offer={String(!!hideOffer)}><button type="button" onClick={onClose}>Fechar os planos</button></div>
+  ) : null),
 }))
 vi.mock('../livre/AdSlot', () => ({ AdSlot: () => null }))
 // A tela de limite só aparece com o limite pedido (h.livre.limit); o "Ver os planos" dela chama o onSeePlans.
@@ -420,5 +422,79 @@ describe('Separador: o "Ver os planos" da tela de limite abre os Planos também 
     expect(plans).toBeTruthy()
     expect(plans?.getAttribute('data-hide-offer')).toBe('false')
     expect(screen.getByText('Analisando Frequências')).toBeTruthy()
+  })
+})
+
+// Revisão da v1.4.26, M2 (v1.4.27, item 9): com os Planos abertos numa tela de espera, a entrega pro
+// palco fechava o Separador no meio da escolha (no computador, a frase "Abrimos o pagamento..." sumia
+// junto). Agora a entrega espera: guarda a separação e chama o onOpenOnStage quando os Planos fecham.
+describe('Separador: a entrega pro palco espera os Planos abertos fecharem (item 9)', () => {
+  it('na "Abrindo no palco": as faixas descem com os Planos abertos, nada vai pro palco até eles fecharem', async () => {
+    h.lib.separations = [savedSeparation()]
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    route = async (url: string) => { await gate; return okAudio(url) }
+    h.livre.limit = 'download'
+    const { onOpenOnStage } = mount()
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir' }))
+    expect(screen.getByText('Abrindo no palco')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Ver os planos' }))
+    expect(document.querySelector('[data-pricing-open]')).toBeTruthy()
+    release()
+    await flush(5)
+    expect(onOpenOnStage).not.toHaveBeenCalled()
+    expect(document.querySelector('[data-pricing-open]')).toBeTruthy()
+    expect(disk.size).toBe(3)
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar os planos' }))
+    await flush(0)
+    expect(onOpenOnStage).toHaveBeenCalledTimes(1)
+    const o = onOpenOnStage.mock.calls[0][0]
+    expect(o.sep.id).toBe('sep_1')
+    expect(o.justSeparated).toBe(false)
+    expect(o.stems?.map((st) => st.name)).toEqual(['Vocais.wav', 'Bateria.wav', 'Baixo.wav'])
+    // As faixas guardadas continuam no aparelho: são da entrega.
+    expect(stemStore.discard).not.toHaveBeenCalled()
+  })
+
+  it('na "Analisando Frequências": a separação termina com os Planos abertos e só vai pro palco quando eles fecham', async () => {
+    h.livre.limit = 'download'
+    const { onOpenOnStage } = mount()
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 5 })
+    route = async (url: string) => {
+      if (url.includes('/api/separate-audio')) return okJson({ prediction: { id: 'p1', status: 'starting' } })
+      if (url.includes('/api/check-separation')) return okJson({ prediction: { status: 'succeeded', output: { vocals: 'https://ia/v.wav', drums: 'https://ia/d.wav' } } })
+      if (url.includes('/api/upload-stem-from-url')) return okJson({ url: `https://r2/hosted_${Math.random().toString(36).slice(2, 6)}.wav` })
+      return okAudio(url)
+    }
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+    fireEvent.change(input, { target: { files: [new File(['a'], 'Louvor Novo.mp3', { type: 'audio/mpeg' })] } })
+    fireEvent.click(screen.getByRole('button', { name: /Vocais, Instrumental/ }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+    expect(screen.getByText('Analisando Frequências')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Ver os planos' }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(4500) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+    expect(h.lib.saveSeparation).toHaveBeenCalledTimes(1)
+    expect(onOpenOnStage).not.toHaveBeenCalled()
+    expect(document.querySelector('[data-pricing-open]')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar os planos' }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(10) })
+    expect(onOpenOnStage).toHaveBeenCalledTimes(1)
+    expect(onOpenOnStage.mock.calls[0][0].justSeparated).toBe(true)
+  })
+
+  it('a entrega guardada que nunca sai (o Separador fecha antes dos Planos) tira as faixas do aparelho', async () => {
+    h.lib.separations = [savedSeparation()]
+    h.livre.limit = 'download'
+    const { onOpenOnStage, unmount } = mount()
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Ver os planos' }))
+    await flush(5)
+    expect(disk.size).toBe(3)
+    unmount()
+    await flush(0)
+    expect(onOpenOnStage).not.toHaveBeenCalled()
+    expect(stemStore.discard).toHaveBeenCalledTimes(1)
+    expect(disk.size).toBe(0)
   })
 })
