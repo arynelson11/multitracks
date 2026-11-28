@@ -223,57 +223,6 @@ export async function fetchStems(songId: string): Promise<CloudStem[]> {
     return data || [];
 }
 
-// Download a file from URL, track bytes downloaded, and return as File object
-export async function downloadFileAsBlobWithProgress(
-    url: string,
-    filename: string,
-    onProgress?: (loaded: number, total: number) => void,
-    signal?: AbortSignal
-): Promise<File | null> {
-    try {
-        const response = await fetch(url, { signal });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-
-        const contentLength = response.headers.get('content-length');
-        const total = contentLength ? parseInt(contentLength, 10) : 0;
-        let loaded = 0;
-
-        const reader = response.body?.getReader();
-        if (!reader) {
-            // Fallback if ReadableStream is not supported
-            const blob = await response.blob();
-            if (onProgress) onProgress(blob.size, blob.size);
-            return new File([blob], filename, { type: blob.type });
-        }
-
-        const chunks: Uint8Array[] = [];
-        while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            if (value) {
-                chunks.push(value);
-                loaded += value.length;
-                if (onProgress) onProgress(loaded, total);
-            }
-        }
-
-        // Unify chunks into a single ArrayBuffer to prevent IndexedDB serialization silently failing
-        // on some browsers with Blobs built from numerous Uint8Array memory slices.
-        const unified = new Uint8Array(loaded);
-        let offset = 0;
-        for (const chunk of chunks) {
-            unified.set(chunk, offset);
-            offset += chunk.length;
-        }
-
-        const blob = new Blob([unified.buffer], { type: response.headers.get('content-type') || 'audio/wav' });
-        return new File([blob], filename, { type: blob.type });
-    } catch (e) {
-        console.error('Error downloading file:', e);
-        return null;
-    }
-}
-
 // Get public URL for a storage path
 export function getStorageUrl(bucket: string, path: string): string {
     if (!supabase) return '';

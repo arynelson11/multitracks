@@ -9,13 +9,14 @@ const SONG = { id: 's1', name: 'Fé', artist: 'Ministério', bpm: 72, bpm_exact:
 const stem = (id: string): CloudStem => ({ id, song_id: 's1', name: `Faixa ${id}`, file_url: `https://r2/${id}.wav` } as unknown as CloudStem)
 
 const db = vi.hoisted(() => ({
-  fetchSongs: vi.fn(), searchSongs: vi.fn(), fetchStems: vi.fn(), downloadFileAsBlobWithProgress: vi.fn(), deleteSongFromCloud: vi.fn(),
+  fetchSongs: vi.fn(), searchSongs: vi.fn(), fetchStems: vi.fn(), downloadStem: vi.fn(), deleteSongFromCloud: vi.fn(),
   cacheSongsList: vi.fn(), getCachedSongsList: vi.fn(), cacheSong: vi.fn(), isSongCached: vi.fn(), removeCachedSong: vi.fn(), getCachedSongIds: vi.fn(),
 }))
 vi.mock('../lib/supabase', () => ({
-  fetchSongs: db.fetchSongs, searchSongs: db.searchSongs, fetchStems: db.fetchStems,
-  downloadFileAsBlobWithProgress: db.downloadFileAsBlobWithProgress, deleteSongFromCloud: db.deleteSongFromCloud,
+  fetchSongs: db.fetchSongs, searchSongs: db.searchSongs, fetchStems: db.fetchStems, deleteSongFromCloud: db.deleteSongFromCloud,
 }))
+// O pedido de cada faixa é simulado; a fila (runQueue) é a de verdade.
+vi.mock('../lib/stemDownload', async (importOriginal) => ({ ...(await importOriginal<typeof import('../lib/stemDownload')>()), downloadStem: db.downloadStem }))
 vi.mock('../lib/offlineCache', () => ({
   cacheSongsList: db.cacheSongsList, getCachedSongsList: db.getCachedSongsList, cacheSong: db.cacheSong,
   isSongCached: db.isSongCached, removeCachedSong: db.removeCachedSong, getCachedSongIds: db.getCachedSongIds,
@@ -54,10 +55,10 @@ describe('Biblioteca: o andamento do baixar em frases pro usuário (inicio-1 I2)
   it('"Buscando as multitracks...", "Baixando as multitracks: 128,4 MB (1 de 2)" e "Guardando no aparelho..."', async () => {
     const stems = deferred<CloudStem[]>()
     db.fetchStems.mockReturnValue(stems.promise)
-    const second = deferred<File>()
-    db.downloadFileAsBlobWithProgress.mockImplementation(async (url: string, name: string, onProgress: (n: number) => void) => {
-      if (url.endsWith('a.wav')) { onProgress(100 * MB); return new File(['a'], name) }
-      onProgress(Math.ceil(28.4 * MB))
+    const second = deferred<Blob>()
+    db.downloadStem.mockImplementation(async (url: string, o: { onProgress(n: number): void }) => {
+      if (url.endsWith('a.wav')) { o.onProgress(100 * MB); return new Blob(['a']) }
+      o.onProgress(Math.ceil(28.4 * MB))
       return second.promise
     })
     const saving = deferred<boolean>()
@@ -68,7 +69,7 @@ describe('Biblioteca: o andamento do baixar em frases pro usuário (inicio-1 I2)
     await waitFor(() => expect(hook.result.current.downloadProgress).toBe('Buscando as multitracks...'))
     await act(async () => { stems.resolve([stem('a'), stem('b')]) })
     await waitFor(() => expect(hook.result.current.downloadProgress).toBe('Baixando as multitracks: 128,4 MB (1 de 2)'))
-    await act(async () => { second.resolve(new File(['b'], 'b.wav')) })
+    await act(async () => { second.resolve(new Blob(['b'])) })
     await waitFor(() => expect(hook.result.current.downloadProgress).toBe('Guardando no aparelho...'))
     await act(async () => { saving.resolve(true); await done })
     expect(hook.result.current.downloadProgress).toBe('')
@@ -97,12 +98,12 @@ describe('Biblioteca: o andamento do baixar em frases pro usuário (inicio-1 I2)
 // termina, e a primeira falha definitiva para as outras.
 describe('Biblioteca: fila contínua de até 4 faixas (v1.4.27, item 1)', () => {
   const urls = (calls: unknown[][]) => calls.map((c) => String(c[0]).split('/').pop())
-  /** Cada faixa fica descendo até o teste soltar; o sinal abortado solta com nulo, como o fetch de verdade. */
+  /** Cada faixa fica descendo até o teste soltar; o sinal abortado para com o erro do cancelar, como o de verdade. */
   function heldDownloads() {
-    const held = new Map<string, { resolve(f: File | null): void; signal: AbortSignal }>()
-    db.downloadFileAsBlobWithProgress.mockImplementation((url: string, _name: string, _p: unknown, signal: AbortSignal) => new Promise<File | null>((resolve) => {
-      held.set(String(url).split('/').pop()!, { resolve, signal })
-      signal.addEventListener('abort', () => resolve(null))
+    const held = new Map<string, { resolve(b: Blob): void; reject(e: unknown): void; signal: AbortSignal }>()
+    db.downloadStem.mockImplementation((url: string, o: { signal: AbortSignal }) => new Promise<Blob>((resolve, reject) => {
+      held.set(String(url).split('/').pop()!, { resolve, reject, signal: o.signal })
+      o.signal.addEventListener('abort', () => reject(new DOMException('parou', 'AbortError')))
     }))
     return held
   }
@@ -115,18 +116,18 @@ describe('Biblioteca: fila contínua de até 4 faixas (v1.4.27, item 1)', () => 
     let done!: Promise<unknown>
     act(() => { done = hook.result.current.downloadSong('s1') })
     await waitFor(() => expect(held.size).toBe(4))
-    expect(urls(db.downloadFileAsBlobWithProgress.mock.calls)).toEqual(['a.wav', 'b.wav', 'c.wav', 'd.wav'])
+    expect(urls(db.downloadStem.mock.calls)).toEqual(['a.wav', 'b.wav', 'c.wav', 'd.wav'])
     // A b termina com a, c e d ainda descendo: a e entra na hora.
-    await act(async () => { held.get('b.wav')!.resolve(new File(['b'], 'b.wav')) })
+    await act(async () => { held.get('b.wav')!.resolve(new Blob(['b'])) })
     await waitFor(() => expect(held.size).toBe(5))
-    expect(urls(db.downloadFileAsBlobWithProgress.mock.calls)[4]).toBe('e.wav')
-    for (const n of ['a', 'c', 'd', 'e']) await act(async () => { held.get(`${n}.wav`)!.resolve(new File([n], `${n}.wav`)) })
+    expect(urls(db.downloadStem.mock.calls)[4]).toBe('e.wav')
+    for (const n of ['a', 'c', 'd', 'e']) await act(async () => { held.get(`${n}.wav`)!.resolve(new Blob([n])) })
     await waitFor(() => expect(held.size).toBe(6))
     let result: unknown
-    await act(async () => { held.get('f.wav')!.resolve(new File(['f'], 'f.wav')); result = await done })
+    await act(async () => { held.get('f.wav')!.resolve(new Blob(['f'])); result = await done })
     expect(result).toMatchObject({ cachedSourceId: 's1' })
     // Na ordem do fetchStems, como antes, mesmo terminando fora de ordem.
-    expect((db.cacheSong.mock.calls[0][2] as File[]).map((f) => f.name)).toEqual(['a.wav', 'b.wav', 'c.wav', 'd.wav', 'e.wav', 'f.wav'])
+    expect((db.cacheSong.mock.calls[0][2] as File[]).map((f) => f.name)).toEqual(['a', 'b', 'c', 'd', 'e', 'f'].map((n) => `Faixa ${n}.wav`))
   })
 
   it('na primeira falha definitiva, as que estão descendo param, nenhuma outra começa e a música falha', async () => {
@@ -137,7 +138,8 @@ describe('Biblioteca: fila contínua de até 4 faixas (v1.4.27, item 1)', () => 
     act(() => { done = hook.result.current.downloadSong('s1') })
     await waitFor(() => expect(held.size).toBe(4))
     let result: unknown
-    await act(async () => { held.get('c.wav')!.resolve(null); result = await done })
+    const { StemDownloadError } = await import('../lib/stemDownload')
+    await act(async () => { held.get('c.wav')!.reject(new StemDownloadError('HTTP 404', false, 404)); result = await done })
     for (const n of ['a', 'b', 'd']) expect(held.get(`${n}.wav`)!.signal.aborted).toBe(true)
     expect(held.has('e.wav')).toBe(false)
     expect(held.has('f.wav')).toBe(false)

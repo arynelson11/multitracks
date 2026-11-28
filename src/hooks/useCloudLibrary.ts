@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { fetchSongs, searchSongs, fetchStems, downloadFileAsBlobWithProgress, deleteSongFromCloud, type CloudSong, type CloudStem } from '../lib/supabase';
+import { fetchSongs, searchSongs, fetchStems, deleteSongFromCloud, type CloudSong, type CloudStem } from '../lib/supabase';
 import { cacheSongsList, getCachedSongsList, cacheSong, isSongCached, removeCachedSong, getCachedSongIds } from '../lib/offlineCache';
 import { useNetworkStatus } from './useNetworkStatus';
-import { STEM_PARALLEL, runQueue } from '../lib/stemDownload';
+import { STEM_PARALLEL, downloadStem, runQueue } from '../lib/stemDownload';
 import { type Marker } from '../types';
 import type { TimeSignatureType } from '../lib/AudioAnalyzer';
 import { preciseBpm, sanitizeTimeSignature } from '../lib/cloudBpm';
@@ -209,21 +209,20 @@ export function useCloudLibrary() {
             // e a primeira falha para as outras (o sinal da fila aborta). Cada faixa no seu lugar, na
             // ordem do fetchStems, mesmo terminando fora de ordem.
             const filesResults: (File | null)[] = stems.map(() => null);
+            // Cada faixa com o prazo de 30 s sem byte e até 2 novas tentativas (item 2, downloadStem);
+            // o número de MB dela nunca volta pra trás numa nova tentativa.
             await runQueue(stems.map((_, i) => i), STEM_PARALLEL, async (i, signal) => {
                 const stem = stems[i];
                 updateGlobalProgress();
                 const ext = stem.file_url.split('.').pop() || 'wav';
-                const file = await downloadFileAsBlobWithProgress(
-                    stem.file_url,
-                    `${stem.name}.${ext}`,
-                    (loaded: number) => {
+                const blob = await downloadStem(stem.file_url, {
+                    signal,
+                    onProgress: (loaded: number) => {
                         loadedBytesPerStem[stem.id] = loaded;
                         updateGlobalProgress();
                     },
-                    signal
-                );
-                if (!file) throw new Error(`Falha ao baixar a faixa ${stem.name}.`);
-                filesResults[i] = file;
+                });
+                filesResults[i] = new File([blob], `${stem.name}.${ext}`, { type: blob.type || 'audio/wav' });
                 completed++;
                 updateGlobalProgress();
             }, controller.signal);

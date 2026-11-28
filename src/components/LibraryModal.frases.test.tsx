@@ -14,13 +14,14 @@ const SONG = {
 const STEM = { id: 'a', song_id: 's1', name: 'Bateria', file_url: 'https://r2/a.wav' } as unknown as CloudStem
 
 const db = vi.hoisted(() => ({
-  fetchSongs: vi.fn(), searchSongs: vi.fn(), fetchStems: vi.fn(), downloadFileAsBlobWithProgress: vi.fn(), deleteSongFromCloud: vi.fn(),
+  fetchSongs: vi.fn(), searchSongs: vi.fn(), fetchStems: vi.fn(), downloadStem: vi.fn(), deleteSongFromCloud: vi.fn(),
   cacheSongsList: vi.fn(), getCachedSongsList: vi.fn(), cacheSong: vi.fn(), isSongCached: vi.fn(), removeCachedSong: vi.fn(), getCachedSongIds: vi.fn(),
 }))
 vi.mock('../lib/supabase', () => ({
-  fetchSongs: db.fetchSongs, searchSongs: db.searchSongs, fetchStems: db.fetchStems,
-  downloadFileAsBlobWithProgress: db.downloadFileAsBlobWithProgress, deleteSongFromCloud: db.deleteSongFromCloud, updateSong: vi.fn(),
+  fetchSongs: db.fetchSongs, searchSongs: db.searchSongs, fetchStems: db.fetchStems, deleteSongFromCloud: db.deleteSongFromCloud, updateSong: vi.fn(),
 }))
+// O pedido de cada faixa é simulado; a fila (runQueue) é a de verdade.
+vi.mock('../lib/stemDownload', async (importOriginal) => ({ ...(await importOriginal<typeof import('../lib/stemDownload')>()), downloadStem: db.downloadStem }))
 vi.mock('../lib/offlineCache', () => ({
   cacheSongsList: db.cacheSongsList, getCachedSongsList: db.getCachedSongsList, cacheSong: db.cacheSong,
   isSongCached: db.isSongCached, removeCachedSong: db.removeCachedSong, getCachedSongIds: db.getCachedSongIds, updateCachedSongMeta: vi.fn(),
@@ -84,7 +85,8 @@ describe('Biblioteca: as frases do fim do baixar aparecem na tela (inicio-residu
 
   it('a rede falha no meio: "Não deu pra baixar a música. Confira a internet e tente de novo."', async () => {
     db.fetchStems.mockResolvedValue([STEM])
-    db.downloadFileAsBlobWithProgress.mockRejectedValue(new TypeError('Failed to fetch'))
+    const { StemDownloadError } = await import('../lib/stemDownload')
+    db.downloadStem.mockRejectedValue(new StemDownloadError('Failed to fetch', true))
     const onDownload = await openLibrary()
     fireEvent.click(within(row()).getByRole('button', { name: /IMPORTAR/ }))
     await seenNotice('Não deu pra baixar a música. Confira a internet e tente de novo.')
@@ -96,7 +98,7 @@ describe('Biblioteca: as frases do fim do baixar aparecem na tela (inicio-residu
   // com o disco cheio ou na gravação que falha, então a frase diz a consequência, sem dizer a causa.
   it('a música abre mas não fica guardada no aparelho: ADICIONADA e a frase da consequência, em âmbar, sem afirmar a causa', async () => {
     db.fetchStems.mockResolvedValue([STEM])
-    db.downloadFileAsBlobWithProgress.mockImplementation(async (_url: string, name: string) => new File(['a'], name))
+    db.downloadStem.mockImplementation(async () => new Blob(['a']))
     db.cacheSong.mockResolvedValue(false)
     const onDownload = await openLibrary()
     fireEvent.click(within(row()).getByRole('button', { name: /IMPORTAR/ }))
@@ -126,8 +128,8 @@ describe('Biblioteca: as frases do fim do baixar aparecem na tela (inicio-residu
 
   it('cancelar não mostra frase nenhuma (foi a pessoa que pediu)', async () => {
     db.fetchStems.mockResolvedValue([STEM])
-    db.downloadFileAsBlobWithProgress.mockImplementation((_url: string, _name: string, _p: unknown, signal: AbortSignal) => new Promise((_resolve, reject) => {
-      signal.addEventListener('abort', () => reject(new DOMException('cancelado', 'AbortError')))
+    db.downloadStem.mockImplementation((_url: string, o: { signal: AbortSignal }) => new Promise((_resolve, reject) => {
+      o.signal.addEventListener('abort', () => reject(new DOMException('cancelado', 'AbortError')))
     }))
     const onDownload = await openLibrary()
     fireEvent.click(within(row()).getByRole('button', { name: /IMPORTAR/ }))
