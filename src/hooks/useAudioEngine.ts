@@ -3045,7 +3045,14 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         // A fila da grade (abaixo) já acha a música nova, antes da renderização.
         entered = true;
         playlistRef.current = newPlaylist;
-        updatePlaylistAndSave(newPlaylist);
+        setPlaylist(newPlaylist);
+        // O repertório com a música nova (sem a marca de quem não terminou de abrir) sai pro aparelho
+        // aqui, na mesma ordem de antes, e é esperado antes de dizer que ela entrou (revisão do motor, M2):
+        // o ADICIONADA da Biblioteca só aparece com a marca fora do disco. A falha fica só no console: a
+        // música já entrou e nada desfaz (a restauração seguinte tira ela, como a que não terminou).
+        const savedWithSong = saveStateToDB(newPlaylist).catch((e: unknown) => {
+            console.error('loadFiles: não deu pra gravar o repertório com a música nova', e);
+        });
         // A música entrou com menos canais do que o carregamento gravou (uma faixa não decodificou):
         // o arquivo da que falhou não é de música nenhuma e sai do disco (re-revisão do item 4, N1).
         // Na música do cache offline (cacheSrcId) as chaves por faixa não existem: nada a apagar.
@@ -3068,6 +3075,7 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         } catch (e) {
             console.error('loadFiles: a fila da grade não aceitou a música nova', e);
         }
+        await savedWithSong;
         return true;
         } catch (e) {
             if (!entered && undo) {

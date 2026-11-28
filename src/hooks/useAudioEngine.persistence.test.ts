@@ -911,6 +911,45 @@ describe('a música que não terminou de abrir (v1.4.27, item 8)', () => {
     expect(result.current.unfinishedSongs).toEqual([])
   })
 
+  // v1.4.27-fix, item 2 (revisão do motor, M2): o save que tira a marca corria sem ser esperado e sem
+  // catch. Com a escrita falhando, a música aparecia aberta, o aparelho ficava com a marca e a rejeição
+  // ficava solta; e a Biblioteca podia mostrar ADICIONADA antes de a marca sair do disco.
+  it('o loadFiles só diz que a música entrou depois de o repertório sem a marca estar gravado', async () => {
+    const { result } = await openApp()
+    let release!: () => void
+    mem.metaHold = {
+      when: (v) => Array.isArray(v) && v.some((s: SavedSong) => s.name === 'Nova' && s.opening !== true),
+      until: new Promise<void>((r) => { release = r }),
+    }
+    let settled = false
+    let load!: Promise<boolean>
+    await act(async () => {
+      load = result.current.loadFiles([new File(['n0'], 'n0.wav', { type: 'audio/wav' })] as unknown as FileList, 'Nova')
+      void load.then(() => { settled = true })
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    expect(settled).toBe(false)
+    expect(saved()[0]).toMatchObject({ name: 'Nova', opening: true })
+    await act(async () => { release(); await load })
+    expect(await load).toBe(true)
+    expect('opening' in saved()[0]).toBe(false)
+  })
+
+  it('com a gravação do repertório falhando no fim: a música entrou (true), o erro fica no console e nada desfaz', async () => {
+    const { result } = await openApp()
+    mem.failMetaWhen = (v) => Array.isArray(v) && v.some((s: SavedSong) => s.name === 'Nova' && s.opening !== true)
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let ok: unknown = null
+    await act(async () => { ok = await result.current.loadFiles([new File(['n0'], 'n0.wav', { type: 'audio/wav' })] as unknown as FileList, 'Nova') })
+    expect(ok).toBe(true)
+    expect(result.current.playlist.map((s) => s.name)).toEqual(['Nova'])
+    // Sem desfazer: o registro provisório (com a marca) continua no aparelho e a cópia própria também.
+    expect(saved()[0]).toMatchObject({ name: 'Nova', opening: true })
+    expect(mem.db.has(stemKey(saved()[0].channels[0].id))).toBe(true)
+    expect(errors.mock.calls.some((c) => String(c[0]).includes('repertório com a música nova'))).toBe(true)
+    errors.mockRestore()
+  })
+
   it('sem a marca: a restauração de sempre, sem frase', async () => {
     seed(v1Local, v1Manual)
     const { result } = await openApp()
