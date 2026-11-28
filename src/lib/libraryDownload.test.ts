@@ -5,8 +5,12 @@ import type { CloudSong, CloudStem } from './supabase'
 
 const mem = vi.hoisted(() => ({
   db: new Map<string, unknown>(), failSet: null as RegExp | null, writes: [] as string[],
-  // A primeira leitura da chave escolhida fica segurada até o teste soltar (a corrida da limpeza, v1.4.27-fix).
+  // A primeira leitura (ou gravação, ou apagar) da chave escolhida fica segurada até o teste soltar
+  // (as corridas da v1.4.27-fix); `log` guarda a ordem das gravações e dos apagar que chegam ao disco.
   getHold: null as { key: string; until: Promise<void> } | null,
+  setHold: null as { key: string; until: Promise<void> } | null,
+  delHold: null as { key: string; until: Promise<void> } | null,
+  log: [] as string[],
 }))
 vi.mock('idb-keyval', () => ({
   get: async (k: string) => {
@@ -19,10 +23,24 @@ vi.mock('idb-keyval', () => ({
   },
   set: async (k: string, v: unknown) => {
     mem.writes.push(k)
+    const hold = mem.setHold
+    if (hold && hold.key === k) {
+      mem.setHold = null
+      await hold.until
+    }
     if (mem.failSet?.test(k)) throw new DOMException('cota estourada (teste)', 'QuotaExceededError')
     mem.db.set(k, v)
+    mem.log.push(`set ${k}`)
   },
-  del: async (k: string) => { mem.db.delete(k) },
+  del: async (k: string) => {
+    const hold = mem.delHold
+    if (hold && hold.key === k) {
+      mem.delHold = null
+      await hold.until
+    }
+    mem.db.delete(k)
+    mem.log.push(`del ${k}`)
+  },
   keys: async () => [...mem.db.keys()],
 }))
 vi.mock('./supabase', () => ({}))
@@ -70,6 +88,9 @@ beforeEach(() => {
   mem.db.clear()
   mem.failSet = null
   mem.getHold = null
+  mem.setHold = null
+  mem.delHold = null
+  mem.log.length = 0
   mem.writes.length = 0
   net.downloadStem.mockReset()
   net.fetchStemOnce.mockReset()
@@ -275,6 +296,48 @@ describe('a falha do aparelho no baixar (v1.4.27-fix, item 9)', () => {
     expect(err).toBeInstanceOf(DeviceStorageError)
     expect(err).not.toBeInstanceOf(StemDownloadError)
     expect([...mem.db.keys()]).toEqual([])
+  })
+})
+
+// v1.4.27-fix, item 16 (revisão do baixar, os testes que faltavam): o Cancelar com uma gravação no meio
+// apaga depois de ela chegar ao disco, e o Cancelar depois de o índice gravado tira a música do aparelho.
+describe('o Cancelar e o disco (v1.4.27-fix, item 16)', () => {
+  const hold = () => {
+    let release!: () => void
+    const until = new Promise<void>((r) => { release = r })
+    return { until, release: () => release() }
+  }
+
+  it('Cancelar com uma gravação no meio: a faixa que estava gravando sai do aparelho depois de chegar ao disco', async () => {
+    const held = heldNet()
+    const person = new AbortController()
+    const write = hold()
+    mem.setHold = { key: stemKey(0), until: write.until }
+    const r = run({ signal: person.signal })
+    await tick()
+    held.get('a')!.resolve(audio('a'))
+    await tick()
+    person.abort()
+    write.release()
+    expect(isAbortError(await r.result.catch((e: unknown) => e))).toBe(true)
+    await vi.waitFor(() => expect([...mem.db.keys()]).toEqual([]))
+    expect(mem.log.indexOf(`del ${stemKey(0)}`)).toBeGreaterThan(mem.log.indexOf(`set ${stemKey(0)}`))
+  })
+
+  it('Cancelar depois de o índice gravado (no fim do guardar): a música sai do aparelho', async () => {
+    instant()
+    net.fetchStemOnce.mockResolvedValue(null)
+    const person = new AbortController()
+    // O guardar para no último passo (tirar o registro parcial), já com o índice gravado.
+    const last = hold()
+    mem.delHold = { key: PARTIAL, until: last.until }
+    const r = run({ signal: person.signal })
+    await vi.waitFor(() => expect(mem.db.has(INDEX)).toBe(true))
+    person.abort()
+    last.release()
+    expect(isAbortError(await r.result.catch((e: unknown) => e))).toBe(true)
+    await vi.waitFor(() => expect([...mem.db.keys()]).toEqual([]))
+    expect(await isSongCached('s1')).toBe(false)
   })
 })
 
