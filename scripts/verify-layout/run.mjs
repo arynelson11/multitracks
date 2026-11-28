@@ -39,7 +39,9 @@ const ESTADOS = ['normal', 'contando', 'pads', 'editar', 'livre', 'selo', 'reper
   // Separador (Parte 3, faixa D), a mesma lista de telasEstados.ts.
   'separador-inicio', 'separador-opcoes', 'separador-player', 'separador-bpm', 'separador-voz', 'separador-publicar',
   // Biblioteca na Nuvem e Planos (Parte 3, partes 3 a 5), a mesma lista de telasEstados.ts.
-  'biblioteca', 'biblioteca-editar', 'biblioteca-excluir', 'biblioteca-carregando', 'biblioteca-vazia', 'planos', 'planos-oferta', 'planos-troca']
+  'biblioteca', 'biblioteca-editar', 'biblioteca-excluir', 'biblioteca-carregando', 'biblioteca-vazia', 'planos', 'planos-oferta', 'planos-troca',
+  // v1.4.27: a frase do palco da música que não terminou de abrir (telasEstados.ts).
+  'aviso-nao-abriu']
 /**
  * Telas da faixa C que abrem no celular: sem --only, medem também em 390x844. O Modo Ao Vivo do host
  * só existe no computador, então fica de fora.
@@ -51,6 +53,11 @@ const TELAS_C_CELULAR = ['metronomo', 'padsnuvem', 'padsnuvem-editar', 'letra', 
  * 844x390 (celular deitado, a tela mais baixa, inicio-2 Minor 7).
  */
 const ESTADOS_CELULAR = ['inicio', 'inicio-anuncio']
+/**
+ * Avisos do palco (v1.4.27): a frase da música que não terminou de abrir aparece nos dois palcos, e o
+ * celular (em pé e deitado) fica no palco antigo, então mede nos 8 tamanhos, em 390x844 e em 844x390.
+ */
+const AVISOS_PALCO = ['aviso-nao-abriu']
 const DEITADO = '844x390'
 /** Telas da faixa C que só existem no celular (navegador de celular simulado): só em 390x844. */
 const TELAS_C_SO_CELULAR = ['download-celular']
@@ -228,7 +235,7 @@ const sizesFor = (estado) => {
   if (JANELAS_SEPARADOR.includes(estado)) return JANELAS_SEPARADOR_SIZES
   if (JANELAS_INICIO.includes(estado)) return JANELAS_INICIO_SIZES
   if (TELAS_C_SO_CELULAR.includes(estado)) return [CELULAR]
-  if (ESTADOS_CELULAR.includes(estado)) return [...SIZES, CELULAR, DEITADO]
+  if (ESTADOS_CELULAR.includes(estado) || AVISOS_PALCO.includes(estado)) return [...SIZES, CELULAR, DEITADO]
   if (TELAS_C_CELULAR.includes(estado)) return [...SIZES, CELULAR]
   return SIZES
 }

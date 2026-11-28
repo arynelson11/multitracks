@@ -11,9 +11,12 @@ import { PadSetsModal } from '../../src/components/PadSetsModal'
 import { Teleprompter } from '../../src/components/Teleprompter'
 import { UpdateBanner } from '../../src/components/UpdateBanner'
 import { WhatsNewModal } from '../../src/components/WhatsNewModal'
+import { Toast } from '../../src/components/ui'
+import { unfinishedSongText } from '../../src/lib/unfinishedSong'
 import type { Channel, Song } from '../../src/types'
 import type { TelaEstado } from './telasEstados'
 import { LibraryPage, PlansPage, SeparatorPage } from './pages'
+import { UNFINISHED_NAME } from './pageFixtures'
 
 const noop = () => {}
 
@@ -151,6 +154,8 @@ export function TelaPage({ estado }: { estado: TelaEstado }) {
         || estado === 'separador-bpm' || estado === 'separador-voz' || estado === 'separador-publicar') && <SeparatorPage estado={estado} />}
       {(estado === 'biblioteca' || estado === 'biblioteca-editar' || estado === 'biblioteca-excluir' || estado === 'biblioteca-carregando' || estado === 'biblioteca-vazia') && <LibraryPage estado={estado} />}
       {(estado === 'planos' || estado === 'planos-oferta' || estado === 'planos-troca') && <PlansPage estado={estado} />}
+      {/* Como no App (v1.4.27): o Toast âmbar no alto, sem tela por cima. O prazo longo só segura a frase na medida. */}
+      {estado === 'aviso-nao-abriu' && <Toast open onClose={noop} tone="alert" duration={60_000}>{unfinishedSongText([UNFINISHED_NAME])}</Toast>}
       {(estado === 'padsnuvem' || estado === 'padsnuvem-editar' || estado === 'padsnuvem-falha' || estado === 'padsnuvem-salvando'
         || estado === 'padsnuvem-apagando' || estado === 'padsnuvem-apagar-falha') && (
         <PadSetsModal isOpen onClose={noop} onSelect={noop} selectedPadSet={{ id: 'p2', name: 'Ambiente Suave', base_path: 'p2' }} isAdmin />

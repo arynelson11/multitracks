@@ -284,3 +284,18 @@ describe('ligação com a separação', () => {
     expect(migrateSavedSong(bad)).not.toHaveProperty('separation')
   })
 })
+
+// v1.4.27, item 8: a marca da música que ainda não terminou de abrir (o registro provisório do loadFiles).
+describe('a marca de quem não terminou de abrir (v1.4.27, item 8)', () => {
+  it('o registro do aparelho guarda a marca só como true; o save da música aberta nunca grava ela', () => {
+    expect(migrateSavedSong({ ...v1, opening: true }).opening).toBe(true)
+    expect('opening' in migrateSavedSong({ ...v1, opening: 'sim' as unknown as true })).toBe(false)
+    expect('opening' in migrateSavedSong(v1)).toBe(false)
+    const song = { ...v1, channels: v1.channels } as unknown as SongLike
+    expect('opening' in toSavedSong(song)).toBe(false)
+  })
+
+  it('a marca nunca entra pelo ZIP', () => {
+    expect('opening' in migrateManifestSong({ ...manifestAntigo, opening: true })).toBe(false)
+  })
+})

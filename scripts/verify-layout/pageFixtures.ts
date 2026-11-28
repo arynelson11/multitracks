@@ -69,3 +69,9 @@ export const LIBRARY_EDIT: LibraryEdit = {
 
 /** A lixeira aberta (inicio-1 M7): o nome de 80 caracteres no texto de antes de "Excluir da nuvem?". */
 export const LIBRARY_DELETE_NAME = 'Te Louvarei com Todo o Meu Coração e Toda a Minha Alma (Ao Vivo na Igreja, 2026)'
+
+/**
+ * A música que não terminou de abrir (v1.4.27): o nome mais comprido que o repertório guarda
+ * ("artista - música", como a Biblioteca entrega), na frase do palco.
+ */
+export const UNFINISHED_NAME = 'Ministério de Louvor Diante do Trono e Convidados Especiais - Grande é o Senhor (Ao Vivo no Ministério de Louvor com Nome Bem Comprido)'

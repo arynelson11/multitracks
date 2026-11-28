@@ -61,6 +61,11 @@ export interface SavedSong {
   clickRemoved?: true
   // A separação de onde a música veio (Parte 3). Só a conta usa; não vai pro ZIP (P11).
   separation?: SeparationLink
+  // A música ainda não terminou de abrir (v1.4.27, item 8): só o registro provisório do loadFiles,
+  // gravado antes de decodificar, tem a marca. Ela sai quando a música entra no repertório (o save
+  // dela não grava a marca) ou quando o loadFiles desfaz. Com ela na restauração, a aba morreu no meio
+  // da decodificação: a música não volta sozinha (unfinishedSong.ts). Só `true`; não vai pro ZIP.
+  opening?: true
   schemaVersion?: number
 }
 
@@ -162,14 +167,16 @@ export function inferChannelOrder(channels: readonly SavedChannel[]): ChannelOrd
 // v2 → v3: grade e compasso passam pela regra do palco também no registro v3, porque o
 // aparelho guarda o que vier (inclusive NaN). Idempotente.
 export function migrateSavedSong(saved: SavedSong): SavedSong {
-  const { grid, timeSignature, downbeatAssumed, separation, ...rest } = saved
+  const { grid, timeSignature, downbeatAssumed, separation, opening, ...rest } = saved
   const isV1 = typeof saved.schemaVersion !== 'number' || saved.schemaVersion < 2
   // A ligação com a separação (Parte 3) passa pela mesma regra: estragada, a música abre sem ela.
+  // A marca de quem não terminou de abrir (v1.4.27) fica só como `true`.
   return {
     ...rest,
     ...(isV1 ? { channelOrder: saved.channelOrder ?? inferChannelOrder(saved.channels) } : {}),
     ...savedMeter(grid, timeSignature, downbeatAssumed),
     ...separationField(separation),
+    ...(opening === true ? { opening: true as const } : {}),
     schemaVersion: REPERTOIRE_SCHEMA_VERSION,
   }
 }
@@ -204,6 +211,8 @@ export function migrateManifestSong(entry: SavedSong): SavedSong {
   delete out.downbeatAssumed
   // A ligação com a separação vale só na conta de quem separou (P11): nunca entra pelo ZIP.
   delete out.separation
+  // Nem a marca de quem não terminou de abrir (v1.4.27): só o loadFiles grava ela.
+  delete out.opening
   return { ...out, ...savedMeter(null, entry.timeSignature, undefined) }
 }
 

@@ -27,6 +27,7 @@ import { applyChannelMetaToList, autoPanFor, channelGain, findClickChannel, isPi
 import { arrangeChannels, resolveChannelRole, type ChannelIdentity } from '../lib/channelNames';
 import { REPERTOIRE_SCHEMA_VERSION, migrateManifestSong, migrateSavedSong, sanitizeSeparationLink, toManifestSong, toSavedSong, type SavedSong } from '../lib/repertoireSchema';
 import { isTouchDevice } from '../lib/touchDevice';
+import { ownChannelIds, splitUnfinished } from '../lib/unfinishedSong';
 import { createOutputGraph, type OutputGraph } from '../audio/outputGraph';
 import { createSchedulerClock, type ClockMode, type SchedulerClock } from '../audio/schedulerClock';
 import { FADE as SWITCH_FADE, SectionScheduler } from '../audio/sectionScheduler';
@@ -834,6 +835,10 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
     const [masterVolume, setMasterVolume] = useState(1);
     const [isLoading, setIsLoading] = useState(false);
     const [isRestoring, setIsRestoring] = useState(false);
+    // As músicas que não terminaram de abrir e saíram do repertório na restauração (v1.4.27, item 8):
+    // o palco mostra a frase com o nome delas e tira quando ela some.
+    const [unfinishedSongs, setUnfinishedSongs] = useState<string[]>([]);
+    const dismissUnfinishedSongs = useCallback(() => setUnfinishedSongs([]), []);
     const [shouldAutoPlayNext, setShouldAutoPlayNext] = useState(false);
 
     // === Pulo de seção do palco novo (T28; Arquitetura A) ===
@@ -1989,10 +1994,12 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
                 // só por conta. Quem separava à mão sem o pan automático passa pra "Click e Guia
                 // separados" do mesmo lado, antes de qualquer canal ligar.
                 const resetLegacyPans = readLocal(LEGACY_PANS_DONE_KEY) !== '1';
-                const migratedMeta = Array.isArray(storedMeta) ? storedMeta.map(migrateSavedSong) : [];
+                // A música que ainda tinha a marca de quem não terminou de abrir (v1.4.27, item 8): a aba
+                // morreu decodificando ela. Não é decodificada de novo: sai do repertório (abaixo).
+                const { kept: openedMeta, unfinished } = splitUnfinished(Array.isArray(storedMeta) ? storedMeta.map(migrateSavedSong) : []);
                 const fixed = resetLegacyPans
-                    ? fixLegacyPans(migratedMeta, { outputs: outputsRef.current, autoPan: autoPanRef.current, legacyPanReset: legacyPanResetRef.current }, { moveOutputs: true })
-                    : { songs: migratedMeta, outputs: null };
+                    ? fixLegacyPans(openedMeta, { outputs: outputsRef.current, autoPan: autoPanRef.current, legacyPanReset: legacyPanResetRef.current }, { moveOutputs: true })
+                    : { songs: openedMeta, outputs: null };
                 if (fixed.outputs) {
                     outputsRef.current = fixed.outputs;
                     applyOutputsNow();
@@ -2002,8 +2009,18 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
                 // O "Click gerado" de antes (v1.4.19) abre mudo quando a saída não tem rota própria pro
                 // Click: em "Tudo junto" ele iria pro PA (Ruling X1-critical).
                 const savedMeta = clickHasOwnRoute(graph.plan, autoPanRef.current) ? fixed.songs : fixed.songs.map(withGeneratedClickMuted);
-                if (savedMeta.some((s, i) => s !== migratedMeta[i])) await set(DB_KEY_META, savedMeta);
+                if (unfinished.length > 0 || savedMeta.some((s, i) => s !== openedMeta[i])) await set(DB_KEY_META, savedMeta);
                 if (resetLegacyPans) writeLocal(LEGACY_PANS_DONE_KEY, '1');
+                if (unfinished.length > 0) {
+                    // As cópias próprias dela saem do aparelho depois do registro (que já não aponta pra
+                    // elas); as faixas do cache da Biblioteca ficam, pra ela abrir de novo pelo ABRIR.
+                    try {
+                        await Promise.all(unfinished.flatMap(ownChannelIds).map((id) => del(fileKey(id))));
+                    } catch (e) {
+                        console.error('[Repertório] não deu pra tirar do aparelho as faixas da música que não terminou de abrir', e);
+                    }
+                    setUnfinishedSongs(unfinished.map((s) => s.name));
+                }
                 // Faixas que uma sessão anterior gravou pra uma separação e que não entraram em música
                 // nenhuma (o app caiu no meio): saem do aparelho. Falhar aqui não atrapalha a restauração.
                 try {
@@ -2869,7 +2886,10 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
             lyricsSynced: meta?.lyricsSynced ?? null,
             chords: meta?.chords ?? null,
             timeSignature,
-            ...(separation ? { separation } : {})
+            ...(separation ? { separation } : {}),
+            // Ainda não terminou de abrir (v1.4.27, item 8): a marca sai quando a música entra no
+            // repertório (o save dela não grava a marca) ou quando o desfazer tira o registro.
+            opening: true
         };
         await set(DB_KEY_META, [...existingMeta, preliminarySaved]);
         // As faixas que desceram da separação já são da música (o registro provisório aponta pra elas):
@@ -4613,6 +4633,8 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         discardStagedStems,
         isLoading,
         isRestoring,
+        unfinishedSongs,
+        dismissUnfinishedSongs,
 
         playlist,
         activeSongIndex,

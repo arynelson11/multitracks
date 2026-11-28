@@ -34,6 +34,7 @@ import { CloudSaveForm } from './components/separation/CloudSaveForm'
 import { CLOUD_COPY, PAUSE_TO_USE, type SeparationTab } from './components/separation/toolsCopy'
 import { StageDialog } from './components/stage/StageDialog'
 import { hasOpenStageDialog } from './components/stage/stageDialogStack'
+import { unfinishedSongText } from './lib/unfinishedSong'
 import { STAGE_LOAD_ERROR_TEXT, findSeparationSong, pendingSeparationStep, separationChannelStates, separationStageMeta, stemsToOpen, storedStemsToDrop, type StageSeparationOpen, type StemStore, type StoredStem, type StoredStemsOutcome } from './lib/separation/stageHandoff'
 import { nextSongAfter, removalOpensRefusedSong } from './lib/songRemoval'
 import { cycleEndMode, shownEndMode, type EndMode } from './lib/autoAdvance'
@@ -399,7 +400,7 @@ export default function App() {
   const sectionGates = useMemo(() => stageGatesFor(userPlan), [userPlan])
 
   const {
-    isReady, initEngine, loadFiles, putStagedStem, discardStagedStems, isLoading, isRestoring,
+    isReady, initEngine, loadFiles, putStagedStem, discardStagedStems, isLoading, isRestoring, unfinishedSongs, dismissUnfinishedSongs,
     playlist, activeSongIndex, setPlaylistOrder, removeSongFromPlaylist, jumpToSong,
     renameSong, setCoverImage, clearSession,
     setChannelBus, exportPlaylist, importPlaylist,
@@ -2847,6 +2848,12 @@ export default function App() {
           onClose={() => setEditing(null)}
         />
       )}
+
+      {/* A música que derrubou a página e saiu do repertório na restauração (v1.4.27, item 8): a frase em
+          âmbar no alto, nos dois palcos (o celular fica no antigo), sem tela por cima e nunca tocando. */}
+      <Toast open={unfinishedSongs.length > 0} onClose={dismissUnfinishedSongs} playing={isPlaying || isCountingIn} tone="alert" duration={8000}>
+        {unfinishedSongText(unfinishedSongs)}
+      </Toast>
 
       {/* Settings Modal */}
       <SettingsModal

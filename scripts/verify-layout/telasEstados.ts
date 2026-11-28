@@ -2,7 +2,8 @@
 // montada em telas.tsx, com o que conferir e o que abrir antes de medir. O run.mjs tem a mesma lista.
 import { DELETE_COPY } from '../../src/components/library/libraryRows'
 import { PRICING_COPY } from '../../src/components/pricing/pricingCatalog'
-import { LIBRARY_DELETE_NAME } from './pageFixtures'
+import { unfinishedSongText } from '../../src/lib/unfinishedSong'
+import { LIBRARY_DELETE_NAME, UNFINISHED_NAME } from './pageFixtures'
 
 export const TELA_ESTADOS = ['metronomo', 'padsnuvem', 'padsnuvem-editar', 'letra', 'cifra', 'teleprompter', 'teleprompter-vazio', 'novidades', 'atualizacao', 'atualizacao-web', 'tour', 'tour-centro', 'download', 'download-ajuda', 'download-celular', 'aovivo', 'aovivo-cheio', 'aovivo-erro', 'adminlogin',
   // Manutenção (2026-11-27): o aviso da letra fora do repertório e a falha de renomear os pads.
@@ -18,7 +19,9 @@ export const TELA_ESTADOS = ['metronomo', 'padsnuvem', 'padsnuvem-editar', 'letr
   'biblioteca', 'biblioteca-editar', 'biblioteca-excluir', 'biblioteca-carregando', 'biblioteca-vazia',
   // Planos (Parte 3, partes 3 a 5): a vista solta, em pages.tsx. O "Trocar de plano?" com o pé cheio
   // entrou na revisão macro (inicio-2 Minor 7).
-  'planos', 'planos-oferta', 'planos-troca'] as const
+  'planos', 'planos-oferta', 'planos-troca',
+  // v1.4.27: a frase do palco da música que não terminou de abrir e saiu do repertório (o Toast âmbar).
+  'aviso-nao-abriu'] as const
 export type TelaEstado = (typeof TELA_ESTADOS)[number]
 
 export function isTela(value: string): value is TelaEstado {
@@ -67,6 +70,7 @@ export const TELA_EXPECT: Record<TelaEstado, { sel: string; text?: string; count
   'biblioteca-carregando': { sel: '[role="dialog"] [data-library] [role="tabpanel"] [role="status"]', text: 'Carregando a biblioteca...' },
   'biblioteca-vazia': { sel: '[role="dialog"] [data-library] [role="tabpanel"] p', text: 'Nenhuma música pessoal encontrada.' },
   planos: { sel: '[role="dialog"] [data-plan-card]', count: 4 },
+  'aviso-nao-abriu': { sel: '[role="status"] > div', text: unfinishedSongText([UNFINISHED_NAME]), count: 1 },
   // O "Trocar de plano?" por cima dos Planos (o pé com os três avisos vem das props, em pages.tsx).
   'planos-troca': { sel: '[role="dialog"] p.leading-relaxed', text: PRICING_COPY.switchBody('Studio Anual', 'R$ 1.078,80', '/ano', 'Pro Mensal'), count: 1 },
   'planos-oferta': { sel: '[role="dialog"] [data-plan-card="pro_mensal"] [data-offer]' },

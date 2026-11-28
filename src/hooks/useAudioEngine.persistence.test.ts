@@ -782,6 +782,44 @@ describe('restauração em fila (v1.4.27, item 7)', () => {
   })
 })
 
+// v1.4.27, item 8: a música que derrubou a página (a aba morreu decodificando) não volta sozinha. O
+// registro provisório leva a marca `opening` até a música entrar no repertório; na restauração, a que
+// ficou com a marca não é decodificada, sai do repertório e as cópias próprias dela saem do aparelho
+// (o cache da Biblioteca fica, pro ABRIR); o palco recebe o nome pra mostrar a frase.
+describe('a música que não terminou de abrir (v1.4.27, item 8)', () => {
+  it('o registro provisório leva a marca; quando a música entra, o registro dela não tem mais', async () => {
+    const { result } = await openApp()
+    const files = ['GTR_1.wav', 'BASS.wav'].map((n) => new File([n], n, { type: 'audio/wav' }))
+    await act(async () => { await result.current.loadFiles(files as unknown as FileList, 'Nova') })
+    expect((mem.metaWrites[0] as SavedSong[])[0].opening).toBe(true)
+    expect(saved()[0].name).toBe('Nova')
+    expect('opening' in saved()[0]).toBe(false)
+  })
+
+  it('com a marca: não decodifica, sai do repertório e do aparelho (as cópias próprias), e o nome vai pro palco', async () => {
+    const quebrou: SavedSong = { ...v1Local, id: 'qb', name: 'Ministério - Ele é Deus', opening: true }
+    const daBiblioteca: SavedSong = { ...v1, id: 'bb', name: 'Fernandinho - Santo', opening: true }
+    seed(quebrou, v1Manual, daBiblioteca)
+    const { result } = await openApp()
+    expect(result.current.playlist.map((s) => s.id)).toEqual(['s2'])
+    expect(saved().map((s) => s.id)).toEqual(['s2'])
+    // Nenhum arquivo das que não terminaram foi decodificado.
+    for (const ch of [...quebrou.channels, ...daBiblioteca.channels]) expect(mem.decoded).not.toContain(ch.id)
+    for (const ch of quebrou.channels) expect(mem.db.has(stemKey(ch.id))).toBe(false)
+    expect(result.current.unfinishedSongs).toEqual(['Ministério - Ele é Deus', 'Fernandinho - Santo'])
+    act(() => { result.current.dismissUnfinishedSongs() })
+    expect(result.current.unfinishedSongs).toEqual([])
+  })
+
+  it('sem a marca: a restauração de sempre, sem frase', async () => {
+    seed(v1Local, v1Manual)
+    const { result } = await openApp()
+    expect(result.current.playlist.map((s) => s.id)).toEqual(['s3', 's2'])
+    expect(result.current.unfinishedSongs).toEqual([])
+    for (const ch of v1Local.channels) expect(mem.db.has(stemKey(ch.id))).toBe(true)
+  })
+})
+
 describe('música nova', () => {
   it('loadFiles grava o registro provisório na versão atual e monta os canais na ordem padrão', async () => {
     const { result } = await openApp()

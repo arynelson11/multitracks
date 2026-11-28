@@ -373,6 +373,17 @@ describe('ligações do palco novo', () => {
     expect(app.match(/setShowWhatsNew\(true\)/g)).toHaveLength(1)
   })
 
+  // v1.4.27, item 8: a música que derrubou a página sai do repertório na restauração e o palco diz isso,
+  // em âmbar, sem tela por cima e nunca tocando, nos dois palcos (fora do ramo do palco novo).
+  it('a frase da música que não terminou de abrir aparece nos dois palcos, sem tela por cima', () => {
+    expect(app).toMatch(/<Toast open=\{unfinishedSongs\.length > 0\} onClose=\{dismissUnfinishedSongs\} playing=\{isPlaying \|\| isCountingIn\} tone="alert"[^>]*>\s*\{unfinishedSongText\(unfinishedSongs\)\}\s*<\/Toast>/)
+    const toast = app.indexOf('<Toast open={unfinishedSongs.length > 0}')
+    const settings = app.indexOf('{/* Settings Modal */}')
+    const oldStageEnd = app.lastIndexOf('      </>\n      )}', settings)
+    expect(toast).toBeGreaterThan(oldStageEnd)
+    expect(toast).toBeLessThan(settings)
+  })
+
   it('nenhum alert, confirm ou prompt novo no App', () => {
     // Os 4 de hoje: o editor de marcadores do admin.
     expect(app.match(/\balert\s*\(/g)).toHaveLength(4)
