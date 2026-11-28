@@ -44,3 +44,43 @@ Roteiro: `~/playback-studio-work/parte3-faixas/v1427-brief.md`. Uma linha por it
 - `node scripts/verify-lan/run.mjs --no-build`: ok, a tela da banda abre pela rede local, sem erro solto.
 - `node scripts/verify-layout/run.mjs`: 466 combinações, 464 ok na rodada inteira (carga 4,47 antes e 10,80 depois); as 2 sem resposta em 40 s (`normal` 1920x1080 e `letra-fora` 1280x800, que esta rodada não mexe) passaram sozinhas (carga 7,71). Biblioteca, Planos e `aviso-nao-abriu` todos ok.
 - Travessão: 0 no `git diff v1.4.26...HEAD` e 0 nas mensagens.
+
+## Onda de correção (roteiro `v1427-fix-brief.md`, revisões `review-v1427-baixar.md` e `review-v1427-motor.md`, commits com [v1427-fix], a partir de 84dfc8f)
+
+| Item | Commit | RED / GREEN |
+|------|--------|-------------|
+| 1. Fila de carregamento depois da restauração (motor I1, M4) | fef8a25 | RED 4: a música aberta no meio da restauração sumia do palco ("expected [ 'Música p', 'Música q' ]"), 2 decodificações juntas no toque ("expected 2 to be 1"), o metrônomo sumia, e o segundo carregamento apagava o primeiro ("expected [] to deeply equal [ 'A' ]"); GREEN motor 215, separação e App 348 |
+| 2. O save que tira a marca é esperado (motor M2) | 91da29a | RED 2: o loadFiles devolvia antes do save ("expected true to be false") e a escrita falhando deixava rejeição solta, sem console.error; GREEN motor 215 |
+| 3. Duas abas como limite conhecido (motor M3) | babfa12 | só FATOS |
+| 4. O teste do palco tocando atrás (motor M5) | 5cc04cd | sem RED de comportamento; prova por mutação: com `hidePlansOffer = isLivre` os dois casos falham, com `= false` o "tocando atrás" falha; GREEN Separador 28 |
+| 5. iPhone e iPad pela tela de início (baixar M1) | 7c57ebd | RED 1 ("expected 'Baixando...' to contain 'Deixe a tela acesa até terminar.'" com a trava concedida); GREEN 58 (Biblioteca, instalar, download) |
+| 6. A trava solta com a tela à vista (baixar M2) | fb9f409 | RED 2 ("expected 'held' to be 'missing'"; a trava `released` não era pedida de novo); GREEN 26 |
+| 7. O relógio que não volta (baixar M3) | 3605478 | RED 1 (com a hora 60 s pra trás, "expected [ 'Baixando 1' ]": a frase congelava); GREEN 33 |
+| 8. A limpeza e a música baixando agora (baixar M4) | 3dfc800 | RED 2 (a corrida apagava a faixa do baixar novo: "A faixa Faixa a.mp3 não está mais no aparelho."; a limpeza no meio apagava o parcial em andamento); GREEN 49 |
+| 9. A falha do aparelho não culpa a internet (baixar M5) | d590be5 | RED 2 (o módulo sem o erro próprio; a frase "Não deu pra baixar a música..." no lugar de "A música não abriu neste aparelho. Tente de novo."); GREEN 40 |
+| 10. Prazo na gravação e o Cancelar sem o disco (baixar M6) | de468bd | RED 2 (o Cancelar preso esperando a gravação parada; a constante do prazo ausente, e a fila não terminava); GREEN 55 |
+| 11. O teste do Excluir diz o que prova (baixar M7) | 05485a9 | teste renomeado, comentário e DESIGN_SYSTEM; GREEN 19 |
+| 12. Os textos (baixar M8) | 9d83d2e | só FATOS e o comentário do libraryDownload |
+| 13. A lista das faixas que falha pela rede | 3927672 | RED 6 (o fetchStems devolvia "[]" em vez de lançar; o withRetries ausente; a lista não repetia: "expected to be called 2 times, but got 1 times"); GREEN 171 |
+| 14. A lixeira some enquanto baixa ou prepara | 14f3ecb | RED 2 (a lixeira continuava na linha baixando e preparando); GREEN 70 |
+| 15. Sem o DataTransfer no App | 0e2dcd4 | RED 1 (a ligação ainda tinha o `new DataTransfer()`); GREEN 85 |
+| 16. Os testes que faltavam do Cancelar | 1c2def6 | testes que faltavam (passam no código de antes); prova por mutação: sem o `removeCachedSong` depois do índice falha um, sem o apagar do parcial no Cancelar falha o outro. Feito antes do item 10, pra guardar a ordem "apaga depois de gravar" quando o Cancelar mudou |
+
+### Decisões da onda
+- Item 1: a fila (`enqueueLoad`) e a promessa da restauração (`restoringRef`) ficam no motor; cada carregamento roda com a versão mais nova da função (um ref atualizado a cada renderização), porque ele pode sair da fila muito depois de ter entrado. O metrônomo infinito passou a montar sobre o `playlistRef.current` (usava o `playlist` da renderização, velho depois da restauração) e o nome padrão "Música N" conta pelo ref. A falha de um carregamento não segura os próximos. Ficam fora da fila o .zip (que recarrega a página) e as mudanças de canal (`addChannelToActiveSong`, `replaceAppChannel`).
+- Item 2: o save sai no mesmo lugar de antes (logo depois de a música entrar, na mesma ordem das gravações) com o `.catch` preso na hora, e é esperado antes do `return true`.
+- Item 4: depois do "Ver os planos", o teste faz o `h.livre.limit` voltar a nulo (como o `closeLimit` de verdade) antes de dar rerender com o palco tocando; confere também a volta pro parado.
+- Item 5: as duas funções foram pra `src/lib/installPlatform.ts` sem mudar uma linha; o `usePWAInstall` e o `DownloadPage` importam de lá (sem reexportar). A Biblioteca só pergunta delas depois do `isTouchDevice()` (que já confere o `matchMedia`) e com a trava pedida.
+- Item 8: a marca é um contador em memória (`holdPartialSong` no `offlineCache`); a limpeza confere antes de ler o registro e de novo dentro do apagar, depois da última espera e sem espera até os apagar saírem.
+- Item 10: além do prazo da gravação, todas as esperas do disco no baixar correm contra o Cancelar, que volta na hora. O apagar depois do Cancelar corre sozinho, depois de as operações do disco daquele baixar terminarem (no máximo 30 s), e o próximo IMPORTAR da mesma música espera essa limpeza. Cancelado no guardar do fim, a música sai inteira (`removeCachedSong`) depois de o guardar terminar.
+- Item 13: a nova tentativa da lista é um `withRetries` genérico no `stemDownload.ts`, com as mesmas esperas; vale repetir com status 0 (a rede), 408, 429 e 5xx. O erro é o `CloudQueryError` do `supabase.ts`, e o hook olha só o `status`.
+- Um teste da rodada (o da aba "morta") passou a cancelar no fim o baixar que ele deixa pendurado, pra marca de quem baixa agora (item 8) não passar pros outros testes.
+
+### Portão da onda (uma vez, com caffeinate -i; logs no scratchpad da sessão, pasta gate-fix)
+- vitest: 212 arquivos, 4718 testes, código 0, sem "Errors" (carga 4,20 antes e 60,03 depois). Nenhum teste de tempo falhou.
+- `npx tsc -b`: 0. `npm run typecheck`: os mesmos 7 erros antigos.
+- eslint nos 47 arquivos tocados desde a v1.4.26: nenhum erro novo (App 6, SeparatorStudio 7, useAudioEngine 1 e supabase 5, iguais à v1.4.26).
+- `DESKTOP=1 npx vite build`: ok. `node scripts/verify-lan/run.mjs --no-build`: ok.
+- `node scripts/verify-layout/run.mjs`: 466 combinações, 465 ok na rodada inteira (carga 10,81 antes e 52,87 depois); a sem resposta em 40 s (`repertorio` 1280x760, que a onda não mexe) passou sozinha (carga 45,68).
+- Travessão: 0 no `git diff v1.4.26...HEAD` e 0 nas mensagens.
+
