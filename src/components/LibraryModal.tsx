@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
-import { useCloudLibrary } from '../hooks/useCloudLibrary';
+import { LIBRARY_PROGRESS, useCloudLibrary } from '../hooks/useCloudLibrary';
+import { useScreenAwake } from '../hooks/useScreenAwake';
+import { isTouchDevice } from '../lib/touchDevice';
 import { useAuth } from '../hooks/useAuth';
 import { updateSong, type CloudSong } from '../lib/supabase';
 import { updateCachedSongMeta } from '../lib/offlineCache';
@@ -39,6 +41,8 @@ export function LibraryModal({ isOpen, onClose, onDownload, onBeforeDownload, on
     } = useCloudLibrary();
 
     const { user, isAdmin } = useAuth();
+    // A tela acesa enquanto baixa e guarda (v1.4.27, item 4): solta no fim, na falha e no Cancelar.
+    const awake = useScreenAwake(downloadingSongId !== null);
 
     const [downloadedIds, setDownloadedIds] = useState<Set<string>>(new Set());
     // bpmText: o que está digitado no campo de BPM (undefined = não mexeu).
@@ -159,6 +163,8 @@ export function LibraryModal({ isOpen, onClose, onDownload, onBeforeDownload, on
         }
     };
 
+    // Sem a trava de tela (ou com o pedido recusado), no celular e no iPad a linha pede pra deixar a tela acesa.
+    const keepAwakeHint = awake === 'missing' && isTouchDevice() ? LIBRARY_PROGRESS.keepAwake : null;
     const shownSongs = songsForTab(songs, activeTab, user?.id);
     const rows: LibraryRow[] = shownSongs.map((song) => {
         const cached = cachedSongIds.has(song.id);
@@ -173,6 +179,7 @@ export function LibraryModal({ isOpen, onClose, onDownload, onBeforeDownload, on
             cached,
             state: downloadStateOf({ downloading: downloadingSongId === song.id, added: downloadedIds.has(song.id), online: isOnline, cached }),
             progress: downloadingSongId === song.id ? String(downloadProgress || '') : '',
+            hint: downloadingSongId === song.id ? keepAwakeHint : null,
             canEdit: isOnline && mine,
             remove: removeScopeOf({ online: isOnline, isAdmin, cached }),
             deleting: deletingSongId === song.id,

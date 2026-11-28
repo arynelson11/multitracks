@@ -27,6 +27,8 @@ export const LIBRARY_PROGRESS = {
     failed: 'Não deu pra baixar a música. Confira a internet e tente de novo.',
     /** Sem espaço: vira frase na janela da Biblioteca (inicio-1 M2), não o aviso do navegador. */
     lowSpace: 'Espaço em disco insuficiente. Por favor, libere pelo menos 150MB no dispositivo.',
+    /** No celular e no iPad sem a trava de tela (ou com o pedido recusado), embaixo do andamento (v1.4.27, item 4). */
+    keepAwake: 'Deixe a tela acesa até terminar.',
 } as const;
 
 /** `notice`: a música abriu, mas com uma frase pra janela mostrar (não ficou guardada no aparelho). */

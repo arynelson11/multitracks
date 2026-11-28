@@ -74,6 +74,7 @@ function DownloadAction({ row, anyDownloading, onImport, onCancel }: { row: Libr
           {spinner(16, ROW_COPY.downloading)}
           {row.progress ? <span className="ps-num min-w-0 text-ps-sm break-words">{row.progress}</span> : null}
           <Button tone="ghost" title={ROW_COPY.cancelTitle} onClick={() => onCancel(row.id)}>{ROW_COPY.cancel}</Button>
+          {row.hint ? <span data-keep-awake="" className="min-w-0 basis-full text-right text-ps-sm break-words">{row.hint}</span> : null}
         </div>
       )
     case 'added':

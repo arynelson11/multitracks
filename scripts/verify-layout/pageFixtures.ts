@@ -38,8 +38,8 @@ const libRow = (id: string, over: Partial<LibraryRow>): LibraryRow => ({
 
 /**
  * 8 músicas com o pior caso de texto: nome e artista longos, uma em cada estado do baixar (importar,
- * abrir do cache, baixando com o progresso mais longo, adicionada, sem internet fora do cache), uma
- * sem artista, tom nem BPM, uma do admin com editar e excluir e uma excluindo.
+ * abrir do cache, baixando com o progresso mais longo e a linha da tela acesa, adicionada, sem
+ * internet fora do cache), uma sem artista, tom nem BPM, uma do admin com editar e excluir e uma excluindo.
  */
 export const LIBRARY_ROWS: LibraryRow[] = [
   libRow('b1', {
@@ -47,7 +47,8 @@ export const LIBRARY_ROWS: LibraryRow[] = [
     key: 'G#m', bpm: 72.5, canEdit: true, remove: 'cloud',
   }),
   libRow('b2', { name: 'Te Louvarei com Todo o Meu Coração e Toda a Minha Alma Para Sempre', artist: 'Comunidade Evangélica Internacional da Zona Sul', key: 'F#', bpm: 140, cached: true, state: 'open', remove: 'device' }),
-  libRow('b3', { name: 'Ousado Amor', artist: 'Isaías Saad', key: 'A#', bpm: 120, state: 'downloading', progress: 'Baixando as multitracks: 1024,8 MB (11 de 12)' }),
+  // A linha da tela acesa (v1.4.27): no celular e no iPad sem a trava de tela, embaixo do andamento.
+  libRow('b3', { name: 'Ousado Amor', artist: 'Isaías Saad', key: 'A#', bpm: 120, state: 'downloading', progress: 'Baixando as multitracks: 1024,8 MB (11 de 12)', hint: 'Deixe a tela acesa até terminar.' }),
   libRow('b4', { name: 'Santo', artist: 'Fernandinho', key: 'C', bpm: 96, state: 'added' }),
   libRow('b5', { name: 'Lugar Secreto (Versão Acústica Estendida com Ministração)', artist: 'Gabriela Rocha', key: 'E', bpm: 64.25, state: 'offline' }),
   libRow('b6', { name: 'Música Sem Nome do Ensaio', artist: null, key: null, bpm: undefined }),

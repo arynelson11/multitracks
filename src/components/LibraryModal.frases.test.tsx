@@ -159,3 +159,88 @@ describe('Biblioteca: as frases do fim do baixar aparecem na tela (inicio-residu
     expect(onDownload).not.toHaveBeenCalled()
   })
 })
+
+// v1.4.27, item 4: enquanto baixa (e guarda), o app pede a tela acesa; sem a trava de tela (ou com o
+// pedido recusado), no celular e no iPad a linha do andamento pede pra pessoa deixar a tela acesa.
+describe('Biblioteca: a tela acesa enquanto baixa (v1.4.27, item 4)', () => {
+  const KEEP_AWAKE = 'Deixe a tela acesa até terminar.'
+  const touch = (coarse: boolean) => vi.stubGlobal('matchMedia', (q: string) => ({ matches: coarse && q.includes('coarse'), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }))
+  function fakeLock() {
+    const released: number[] = []
+    const request = vi.fn(async () => {
+      const n = request.mock.calls.length
+      return { released: false, release: vi.fn(async () => { released.push(n) }), addEventListener() {} }
+    })
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } })
+    return { request, released }
+  }
+  /** As faixas descendo até o teste soltar (ou o Cancelar parar). */
+  function heldStem() {
+    let finish!: (b: Blob) => void
+    let fail!: (e: unknown) => void
+    db.downloadStem.mockImplementation((_url: string, o: { signal: AbortSignal }) => new Promise<Blob>((resolve, reject) => {
+      finish = resolve
+      fail = reject
+      o.signal.addEventListener('abort', () => reject(new DOMException('cancelado', 'AbortError')))
+    }))
+    return { finish: (b: Blob) => finish(b), fail: (e: unknown) => fail(e) }
+  }
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    Reflect.deleteProperty(navigator, 'wakeLock')
+  })
+
+  it('no celular sem a trava de tela, a linha do andamento ganha "Deixe a tela acesa até terminar."', async () => {
+    touch(true)
+    db.fetchStems.mockResolvedValue([STEM])
+    heldStem()
+    await openLibrary()
+    fireEvent.click(within(row()).getByRole('button', { name: /IMPORTAR/ }))
+    const status = await within(row()).findByRole('status')
+    await waitFor(() => expect(status.textContent).toContain(KEEP_AWAKE))
+  })
+
+  it('no computador sem a trava, a linha não ganha a frase', async () => {
+    touch(false)
+    db.fetchStems.mockResolvedValue([STEM])
+    heldStem()
+    await openLibrary()
+    fireEvent.click(within(row()).getByRole('button', { name: /IMPORTAR/ }))
+    await within(row()).findByRole('button', { name: 'Cancelar' })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(row().textContent).not.toContain(KEEP_AWAKE)
+  })
+
+  it('com a trava: pede a tela acesa ao começar, sem a frase, e solta no fim', async () => {
+    touch(true)
+    const lock = fakeLock()
+    db.fetchStems.mockResolvedValue([STEM])
+    const stem = heldStem()
+    await openLibrary(vi.fn())
+    fireEvent.click(within(row()).getByRole('button', { name: /IMPORTAR/ }))
+    await waitFor(() => expect(lock.request).toHaveBeenCalledWith('screen'))
+    expect(row().textContent).not.toContain(KEEP_AWAKE)
+    stem.finish(new Blob(['a']))
+    await waitFor(() => expect(lock.released).toEqual([1]))
+  })
+
+  it('com a trava: solta no Cancelar e na falha', async () => {
+    touch(true)
+    const lock = fakeLock()
+    db.fetchStems.mockResolvedValue([STEM])
+    heldStem()
+    await openLibrary()
+    fireEvent.click(within(row()).getByRole('button', { name: /IMPORTAR/ }))
+    await waitFor(() => expect(lock.request).toHaveBeenCalledTimes(1))
+    fireEvent.click(within(row()).getByRole('button', { name: 'Cancelar' }))
+    await waitFor(() => expect(lock.released).toEqual([1]))
+
+    const stem = heldStem()
+    fireEvent.click(await within(row()).findByRole('button', { name: /IMPORTAR/ }))
+    await waitFor(() => expect(lock.request).toHaveBeenCalledTimes(2))
+    const { StemDownloadError } = await import('../lib/stemDownload')
+    stem.fail(new StemDownloadError('HTTP 404', false, 404))
+    await seenNotice('Não deu pra baixar a música. Confira a internet e tente de novo.')
+    await waitFor(() => expect(lock.released).toEqual([1, 2]))
+  })
+})

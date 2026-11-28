@@ -79,6 +79,8 @@ export interface LibraryRow {
   state: DownloadState
   /** O andamento do download (a frase do useCloudLibrary). */
   progress: string
+  /** A linha embaixo do andamento: "Deixe a tela acesa até terminar." no celular e no iPad sem a trava de tela (v1.4.27). */
+  hint?: string | null
   /** Editar: com internet, admin ou dono. */
   canEdit: boolean
   /** A lixeira (removeScopeOf): da nuvem, deste aparelho, ou nenhuma. */
