@@ -18,6 +18,7 @@ const db = vi.hoisted(() => ({
   fetchSongs: vi.fn(), searchSongs: vi.fn(), fetchStems: vi.fn(), downloadStem: vi.fn(), deleteSongFromCloud: vi.fn(),
   cacheSongsList: vi.fn(), getCachedSongsList: vi.fn(), isSongCached: vi.fn(), removeCachedSong: vi.fn(), getCachedSongIds: vi.fn(),
   beginPartialSong: vi.fn(), putPartialStem: vi.fn(), readPartialStem: vi.fn(), finishPartialSong: vi.fn(), dropPartialSong: vi.fn(), sweepOldPartialSongs: vi.fn(),
+  holdPartialSong: vi.fn(),
 }))
 vi.mock('../lib/supabase', () => ({
   fetchSongs: db.fetchSongs, searchSongs: db.searchSongs, fetchStems: db.fetchStems, deleteSongFromCloud: db.deleteSongFromCloud, updateSong: vi.fn(),
@@ -29,6 +30,7 @@ vi.mock('../lib/offlineCache', () => ({
   isSongCached: db.isSongCached, removeCachedSong: db.removeCachedSong, getCachedSongIds: db.getCachedSongIds, updateCachedSongMeta: vi.fn(),
   beginPartialSong: db.beginPartialSong, putPartialStem: db.putPartialStem, readPartialStem: db.readPartialStem,
   finishPartialSong: db.finishPartialSong, dropPartialSong: db.dropPartialSong, sweepOldPartialSongs: db.sweepOldPartialSongs,
+  holdPartialSong: db.holdPartialSong,
 }))
 vi.mock('../lib/r2', () => ({ uploadToR2: vi.fn() }))
 vi.mock('../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u' }, isAdmin: false }) }))
@@ -48,6 +50,7 @@ beforeEach(() => {
   db.finishPartialSong.mockResolvedValue(true)
   db.dropPartialSong.mockResolvedValue(undefined)
   db.sweepOldPartialSongs.mockResolvedValue(undefined)
+  db.holdPartialSong.mockReturnValue(() => {})
 })
 afterEach(() => {
   cleanup()

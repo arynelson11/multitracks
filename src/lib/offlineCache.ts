@@ -22,6 +22,26 @@ const partialKey = (songId: string) => `${PARTIAL_PREFIX}${songId}`;
 /** Parcial com mais de 7 dias sai quando a Biblioteca abre (sweepOldPartialSongs). */
 export const PARTIAL_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
+// As músicas baixando agora nesta aba (v1.4.27-fix, item 8, revisão do baixar M4): a limpeza dos 7
+// dias não mexe nelas, nem a que já tinha lido o parcial velho antes de o IMPORTAR começar.
+const downloadingNow = new Map<string, number>();
+
+/**
+ * Marca a música como baixando agora (o downloadSongToDevice chama no começo, antes de qualquer
+ * espera) e devolve quem tira a marca (no fim, também na falha e no Cancelar).
+ */
+export function holdPartialSong(songId: string): () => void {
+    downloadingNow.set(songId, (downloadingNow.get(songId) ?? 0) + 1);
+    let held = true;
+    return () => {
+        if (!held) return;
+        held = false;
+        const left = (downloadingNow.get(songId) ?? 1) - 1;
+        if (left > 0) downloadingNow.set(songId, left);
+        else downloadingNow.delete(songId);
+    };
+}
+
 // Formato novo: índice leve + N chaves de stem.
 interface CachedSongIndex {
     songId: string;
@@ -233,26 +253,36 @@ export async function finishPartialSong(songId: string, song: CloudSong, stemNam
  * são dela: só o registro sai.
  */
 export async function dropPartialSong(songId: string): Promise<void> {
+    await dropPartial(songId, false);
+}
+
+// `sweeping`: a limpeza dos 7 dias, que confere de novo logo antes de apagar (sem espera no meio) se a
+// música não começou a baixar nesse intervalo.
+async function dropPartial(songId: string, sweeping: boolean): Promise<void> {
     try {
-        if (!(await get(indexKey(songId)))) {
-            await Promise.all((await stemKeysOf(songId)).map((s) => del(s.key)));
-        }
-        await del(partialKey(songId));
+        const cached = await get(indexKey(songId));
+        const stems = cached ? [] : await stemKeysOf(songId);
+        if (sweeping && downloadingNow.has(songId)) return;
+        await Promise.all([...stems.map((s) => del(s.key)), del(partialKey(songId))]);
     } catch (e) {
         console.error(`Não deu pra tirar o baixar pela metade de ${songId}:`, e);
     }
 }
 
-/** Parciais com mais de 7 dias (ou estragados) saem do aparelho. A Biblioteca chama ao abrir. */
+/**
+ * Parciais com mais de 7 dias (ou estragados) saem do aparelho. A Biblioteca chama ao abrir. A música
+ * baixando agora fica de fora, conferida também logo antes de apagar (v1.4.27-fix, item 8).
+ */
 export async function sweepOldPartialSongs(now: number = Date.now(), maxAgeMs: number = PARTIAL_MAX_AGE_MS): Promise<void> {
     try {
         const partials = (await keys()).filter((k): k is string => typeof k === 'string' && k.startsWith(PARTIAL_PREFIX));
         for (const key of partials) {
             const songId = key.slice(PARTIAL_PREFIX.length);
+            if (downloadingNow.has(songId)) continue;
             const record = await get<PartialSong>(key);
             const savedAt = record?.savedAt;
             if (typeof savedAt === 'number' && Number.isFinite(savedAt) && now - savedAt <= maxAgeMs) continue;
-            await dropPartialSong(songId);
+            await dropPartial(songId, true);
         }
     } catch (e) {
         console.error('Não deu pra limpar os baixar pela metade antigos:', e);

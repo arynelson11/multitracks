@@ -3,9 +3,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CloudSong, CloudStem } from './supabase'
 
-const mem = vi.hoisted(() => ({ db: new Map<string, unknown>(), failSet: null as RegExp | null, writes: [] as string[] }))
+const mem = vi.hoisted(() => ({
+  db: new Map<string, unknown>(), failSet: null as RegExp | null, writes: [] as string[],
+  // A primeira leitura da chave escolhida fica segurada até o teste soltar (a corrida da limpeza, v1.4.27-fix).
+  getHold: null as { key: string; until: Promise<void> } | null,
+}))
 vi.mock('idb-keyval', () => ({
-  get: async (k: string) => mem.db.get(k),
+  get: async (k: string) => {
+    const hold = mem.getHold
+    if (hold && hold.key === k) {
+      mem.getHold = null
+      await hold.until
+    }
+    return mem.db.get(k)
+  },
   set: async (k: string, v: unknown) => {
     mem.writes.push(k)
     if (mem.failSet?.test(k)) throw new DOMException('cota estourada (teste)', 'QuotaExceededError')
@@ -58,6 +69,7 @@ function run(over: { song?: CloudSong | undefined; signal?: AbortSignal } = {}) 
 beforeEach(() => {
   mem.db.clear()
   mem.failSet = null
+  mem.getHold = null
   mem.writes.length = 0
   net.downloadStem.mockReset()
   net.fetchStemOnce.mockReset()
@@ -109,7 +121,8 @@ describe('cada faixa vai pro aparelho assim que chega (item 3)', () => {
 
   it('depois de recarregar (ou do app fechado) no meio, o IMPORTAR também reaproveita o que já tinha descido', async () => {
     const held = heldNet()
-    void run().result.catch(() => {})
+    const dead = new AbortController()
+    void run({ signal: dead.signal }).result.catch(() => {})
     await tick()
     held.get('d')!.resolve(audio('d'))
     await tick()
@@ -118,6 +131,9 @@ describe('cada faixa vai pro aparelho assim que chega (item 3)', () => {
     instant()
     expect(await run().result).toEqual({ kind: 'device' })
     expect(urlsAsked()).toEqual(['a', 'b', 'c'])
+    // Solta o baixar "morto" no fim, pra marca de quem baixa agora (v1.4.27-fix) não passar pros outros testes.
+    dead.abort()
+    await tick()
   })
 
   it('o Cancelar da pessoa apaga as faixas parciais e o registro daquela música', async () => {
@@ -185,3 +201,55 @@ describe('cada faixa vai pro aparelho assim que chega (item 3)', () => {
     expect(mem.writes).toEqual([])
   })
 })
+
+// v1.4.27-fix, item 8 (revisão do baixar, M4): a limpeza dos 7 dias e um IMPORTAR da mesma música não
+// esperavam uma pela outra; a limpeza que já tinha lido o parcial velho apagava as faixas do baixar novo.
+describe('a limpeza dos 7 dias e a música baixando agora (v1.4.27-fix, item 8)', () => {
+  const OLD = () => Date.now() - 8 * 24 * 60 * 60 * 1000
+  const seedOldPartial = () => {
+    mem.db.set(PARTIAL, { songId: 's1', stems: STEMS.map((s) => ({ id: s.id, name: `${s.name}.mp3` })), savedAt: OLD() })
+    mem.db.set(stemKey(0), audio('a'))
+  }
+
+  it('a limpeza que já tinha lido o parcial velho confere de novo antes de apagar e deixa o baixar novo em paz', async () => {
+    const { sweepOldPartialSongs } = await import('./offlineCache')
+    seedOldPartial()
+    // A limpeza para logo antes de apagar (lendo se a música tem índice)...
+    let release!: () => void
+    mem.getHold = { key: INDEX, until: new Promise<void>((r) => { release = r }) }
+    const sweep = sweepOldPartialSongs(Date.now())
+    await tick()
+    // ...e a pessoa toca em IMPORTAR na mesma música (a primeira faixa vem do aparelho).
+    const held = heldNet()
+    const r = run()
+    await tick()
+    release()
+    await sweep
+    for (const id of ['b', 'c', 'd']) held.get(id)!.resolve(audio(id))
+    expect(await r.result).toEqual({ kind: 'device' })
+    expect(urlsAsked()).toEqual(['b', 'c', 'd'])
+    expect((await getCachedStem('s1', 0))?.name).toBe('Faixa a.mp3')
+  })
+
+  it('a limpeza chamada no meio do baixar pula a música; depois do fim (aqui, uma falha), ela volta a valer', async () => {
+    const { sweepOldPartialSongs } = await import('./offlineCache')
+    const held = heldNet()
+    const first = run()
+    await tick()
+    // O registro do baixar em andamento envelhecido à mão: mesmo assim a limpeza não mexe nele.
+    mem.db.set(PARTIAL, { ...(mem.db.get(PARTIAL) as object), savedAt: OLD() })
+    held.get('a')!.resolve(audio('a'))
+    await tick()
+    await sweepOldPartialSongs(Date.now())
+    expect(mem.db.has(PARTIAL)).toBe(true)
+    expect(mem.db.has(stemKey(0))).toBe(true)
+    held.get('b')!.reject(new StemDownloadError('HTTP 404', false, 404))
+    await expect(first.result).rejects.toBeInstanceOf(StemDownloadError)
+    // O baixar acabou: o parcial dele (velho) sai na próxima limpeza.
+    mem.db.set(PARTIAL, { ...(mem.db.get(PARTIAL) as object), savedAt: OLD() })
+    await sweepOldPartialSongs(Date.now())
+    expect(mem.db.has(PARTIAL)).toBe(false)
+    expect(mem.db.has(stemKey(0))).toBe(false)
+  })
+})
+

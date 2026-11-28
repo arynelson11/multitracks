@@ -4,7 +4,7 @@
 // assim que chega (na memória fica só a que está descendo), o IMPORTAR seguinte reaproveita o que já
 // está no aparelho, e o índice da música (o que faz ela contar como no aparelho) continua só no fim.
 import type { CloudSong, CloudStem } from './supabase'
-import { beginPartialSong, dropPartialSong, finishPartialSong, putPartialStem, readPartialStem, removeCachedSong } from './offlineCache'
+import { beginPartialSong, dropPartialSong, finishPartialSong, holdPartialSong, putPartialStem, readPartialStem, removeCachedSong } from './offlineCache'
 import { STEM_PARALLEL, abortError, downloadStem, fetchStemOnce, runQueue } from './stemDownload'
 
 export interface SongDownloadProgress {
@@ -58,6 +58,16 @@ export async function downloadSongToDevice(i: {
   onProgress(p: SongDownloadProgress): void
   onSaving(): void
 }): Promise<SongDownloadResult> {
+  // Baixando agora: a limpeza dos 7 dias não mexe nesta música até o fim (marcado antes de qualquer espera).
+  const release = holdPartialSong(i.songId)
+  try {
+    return await downloadHeld(i)
+  } finally {
+    release()
+  }
+}
+
+async function downloadHeld(i: Parameters<typeof downloadSongToDevice>[0]): Promise<SongDownloadResult> {
   const { songId, song, stems, signal } = i
   const names = stems.map(stemFileName)
   const total = stems.length
