@@ -9,6 +9,7 @@ import cors from 'cors'
 import fs from 'fs'
 import { randomUUID } from 'node:crypto'
 import electronUpdater from 'electron-updater'
+import { callHolyrics } from '../src/lib/holyrics/request'
 
 const { autoUpdater } = electronUpdater
 
@@ -131,6 +132,19 @@ ipcMain.on('open-external-url', (_event, url: string) => {
     shell.openExternal(url)
   }
 })
+
+// ── IPC: Holyrics (integração da letra, 2026-11-28) ──
+// O pedido ao Holyrics sai daqui, nunca da página: só endereço da rede local, só as ações da
+// integração e prazo de 1,5 s (src/lib/holyrics/request.ts). Do renderer vêm só os quatro campos;
+// o prazo e o fetch são do main. Nada aqui grava o código de acesso em log.
+ipcMain.handle('holyrics-call', (_event, i: { address?: unknown; token?: unknown; action?: unknown; body?: unknown } | null) =>
+  callHolyrics({
+    address: typeof i?.address === 'string' ? i.address : '',
+    token: typeof i?.token === 'string' ? i.token : '',
+    action: typeof i?.action === 'string' ? i.action : '',
+    body: i?.body,
+    fetchImpl: fetch,
+  }))
 
 // ── Auto-update ──
 // Windows: o electron-updater baixa a nova versão sozinho e instala no próximo

@@ -1,4 +1,5 @@
 import type { SongGrid, TimeSignature } from './lib/stageContracts'
+import type { HolyricsAction, HolyricsResult } from './lib/holyrics/request'
 
 // Papel do canal no palco. Click e Guia continuam tocando com outro canal em
 // Solo e ficam fora da troca de tom. Campo ausente no canal quer dizer
@@ -102,6 +103,8 @@ declare global {
       onUpdateReady: (callback: (version: string) => void) => () => void
       checkForUpdate: () => Promise<{ hasUpdate: boolean; currentVersion: string; latestVersion: string | null; url: string }>
       installUpdate: () => Promise<void>
+      // Holyrics (2026-11-28): pedido pelo processo principal, só rede local e com prazo de 1,5 s.
+      holyricsCall: (i: { address: string; token: string; action: HolyricsAction; body?: unknown }) => Promise<HolyricsResult>
     }
   }
 }

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 const read = (p: string) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8')
 const app = read('./App.tsx')
 const main = read('../electron/main.ts')
+const preload = read('../electron/preload.ts')
 const settingsModal = read('./components/SettingsModal.tsx')
 const TRAVESSAO = String.fromCharCode(0x2014)
 
@@ -517,5 +518,24 @@ describe('separação abrindo no palco', () => {
   it('nenhum alert, confirm ou prompt novo no App', () => {
     expect(app.match(/\balert\(/g)?.length ?? 0).toBe(4)
     expect(app).not.toMatch(/window\.(prompt|confirm)\(/)
+  })
+})
+
+// Integração com o Holyrics (2026-11-28): o pedido sai do processo principal, validado e com prazo.
+describe('Holyrics no app de computador', () => {
+  it('o main atende o holyrics-call pelo callHolyrics, com o fetch dele e só os quatro campos do renderer', () => {
+    expect(main).toMatch(/import \{ callHolyrics \} from '\.\.\/src\/lib\/holyrics\/request'/)
+    const at = main.indexOf("ipcMain.handle('holyrics-call'")
+    expect(at).toBeGreaterThan(-1)
+    const handler = main.slice(at, main.indexOf('\n\n', at))
+    expect(handler).toMatch(/callHolyrics\(\{/)
+    expect(handler).toMatch(/fetchImpl: fetch/)
+    // O renderer não escolhe o prazo nem o fetch: nada de espalhar o pedido inteiro.
+    expect(handler).not.toMatch(/\.\.\.\s*\w/)
+    expect(handler).not.toMatch(/console\./)
+  })
+
+  it('o preload expõe o holyricsCall pelo invoke do canal', () => {
+    expect(preload).toMatch(/holyricsCall: \(i: \{[^}]*\}\) => ipcRenderer\.invoke\('holyrics-call', i\)/)
   })
 })

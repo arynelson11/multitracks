@@ -67,4 +67,7 @@ contextBridge.exposeInMainWorld('playbackDesktop', {
   checkForUpdate: () => ipcRenderer.invoke('check-for-update'),
   // Aplica a atualização: Windows reinicia e instala; Mac abre a página de download.
   installUpdate: () => ipcRenderer.invoke('install-update'),
+
+  // Holyrics: o pedido vai pelo processo principal (validado, só rede local e com prazo).
+  holyricsCall: (i: { address: string; token: string; action: string; body?: unknown }) => ipcRenderer.invoke('holyrics-call', i),
 })
