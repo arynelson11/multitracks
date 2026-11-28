@@ -1,0 +1,187 @@
+// A regra dos nomes e dos slides do Holyrics (Task 2). Textos sintéticos ("linha a", "refrao x"),
+// nunca a letra de um louvor de verdade (direito autoral).
+import { describe, expect, it } from 'vitest'
+import {
+  descriptionNameFor, normalizeTitle, pickLyricsId, sectionKindOf, slideForSection, slidesForSections,
+  type HolyricsSlide,
+} from './match'
+
+describe('normalizeTitle', () => {
+  it('tira acento, caixa e pontuação', () => {
+    expect(normalizeTitle('Ele é Deus!')).toBe(normalizeTitle('ele e deus'))
+    expect(normalizeTitle('Ele é Deus!')).toBe('ele e deus')
+  })
+
+  it('junta os espaços e apara as pontas', () => {
+    expect(normalizeTitle('  Ele   é \n Deus ')).toBe('ele e deus')
+    expect(normalizeTitle('Pré-refrão')).toBe('pre refrao')
+  })
+})
+
+describe('pickLyricsId', () => {
+  const versoes = [
+    { id: '10', title: 'Ele é Deus (Ao Vivo)' },
+    { id: '20', title: 'Ele é Deus' },
+    { id: '30', title: 'ELE E DEUS' },
+  ]
+
+  it('escolhe só o título igual depois de normalizar, o primeiro deles', () => {
+    expect(pickLyricsId(versoes, 'Ele é Deus')).toBe('20')
+  })
+
+  it('outra versão com nome parecido não serve: sem título igual dá nulo', () => {
+    expect(pickLyricsId([{ id: '10', title: 'Ele é Deus (Ao Vivo)' }], 'Ele é Deus')).toBeNull()
+    expect(pickLyricsId([], 'Ele é Deus')).toBeNull()
+  })
+
+  it('nome vazio nunca escolhe nada', () => {
+    expect(pickLyricsId([{ id: '1', title: '' }], '  ')).toBeNull()
+  })
+})
+
+describe('sectionKindOf', () => {
+  it.each([
+    ['Intro', 'intro'],
+    ['Verso 2', 'verso'],
+    ['Verse 1', 'verso'],
+    ['Estrofe', 'verso'],
+    ['Pré', 'pre'],
+    ['Pré-refrão', 'pre'],
+    ['Pre-Chorus 2', 'pre'],
+    ['PreChorus', 'pre'],
+    ['Refrão 3', 'refrao'],
+    ['Chorus', 'refrao'],
+    ['Coro', 'refrao'],
+    ['Ponte', 'ponte'],
+    ['Bridge', 'ponte'],
+    ['Final', 'final'],
+    ['Ending', 'final'],
+    ['Outro', 'final'],
+  ])('%s é %s', (name, kind) => {
+    expect(sectionKindOf(name)).toBe(kind)
+  })
+
+  it('nome fora da tabela dá nulo', () => {
+    expect(sectionKindOf('Solo')).toBeNull()
+    expect(sectionKindOf('Ministração')).toBeNull()
+    expect(sectionKindOf('')).toBeNull()
+  })
+
+  it('as aliases do Holyrics valem como sinônimo do nome', () => {
+    expect(sectionKindOf('Louvor', ['Chorus'])).toBe('refrao')
+    expect(sectionKindOf('Louvor', ['Qualquer'])).toBeNull()
+  })
+})
+
+const described = (names: (string | null)[]): HolyricsSlide[] => names.map((description, index) => ({ index, description }))
+
+describe('slideForSection (com descrição)', () => {
+  const slides = described(['Verse', 'Verse', 'Chorus', 'Chorus', 'Verse', 'Chorus', 'Bridge'])
+
+  it('o N-ésimo refrão vai pro começo do N-ésimo bloco de refrão', () => {
+    expect(slideForSection(slides, 'refrao', 1)).toBe(2)
+    expect(slideForSection(slides, 'refrao', 2)).toBe(5)
+  })
+
+  it('sem o N-ésimo bloco, vai pro primeiro; sem nenhum, nulo', () => {
+    expect(slideForSection(slides, 'refrao', 3)).toBe(2)
+    expect(slideForSection(slides, 'ponte', 1)).toBe(6)
+    expect(slideForSection(slides, 'final', 1)).toBeNull()
+  })
+
+  it('a descrição que muda dentro do mesmo tipo começa outro bloco (Verse 1, Verse 2)', () => {
+    const numerados = described(['Verse 1', 'Verse 2', 'Chorus', 'Verse 3', 'Chorus'])
+    expect(slideForSection(numerados, 'verso', 1)).toBe(0)
+    expect(slideForSection(numerados, 'verso', 2)).toBe(1)
+    expect(slideForSection(numerados, 'verso', 3)).toBe(3)
+  })
+
+  it('descrição própria do Holyrics vale pelas aliases dela', () => {
+    const proprios = described(['Parte A', 'Louvor', 'Parte A', 'Louvor'])
+    const descriptions = [{ name: 'Louvor', aliases: ['Refrão'] }, { name: 'Parte A', aliases: ['Verso'] }]
+    expect(slideForSection(proprios, 'refrao', 2, descriptions)).toBe(3)
+    expect(slideForSection(proprios, 'verso', 1, descriptions)).toBe(0)
+  })
+})
+
+describe('descriptionNameFor', () => {
+  it('dá o nome da descrição do Holyrics equivalente ao tipo, pelo nome ou pelas aliases', () => {
+    const descriptions = [{ name: 'Chorus', aliases: [] }, { name: 'Louvor', aliases: ['Ponte'] }]
+    expect(descriptionNameFor('refrao', descriptions)).toBe('Chorus')
+    expect(descriptionNameFor('ponte', descriptions)).toBe('Louvor')
+    expect(descriptionNameFor('verso', descriptions)).toBeNull()
+    expect(descriptionNameFor('verso', [])).toBeNull()
+  })
+})
+
+// O caso real medido pelo coordenador no Holyrics 2.30 (letra importada do catálogo, sem
+// descrição nenhuma), com textos sintéticos: título, 2 outros, 1 refrão, 3 outros, 1 refrão,
+// 6 outros, 1 refrão, 1 vazio. 16 slides, índices de 0 a 15.
+const TITULO = 'Música Teste'
+const semDescricao = (texts: string[]): HolyricsSlide[] => texts.map((text, index) => ({ index, description: null, text }))
+const REAL = semDescricao([
+  'MÚSICA TESTE\nAutor Fictício, Outra Autora',
+  'linha a1\nlinha a2', 'linha b1\nlinha b2',
+  'refrão x\nrefrão y',
+  'linha c1', 'linha c2', 'linha c3',
+  'refrão x\nrefrão y',
+  'linha d1', 'linha d2', 'linha d3', 'linha d4', 'linha d5', 'linha d6',
+  'Refrão X!\nrefrão y',
+  '',
+])
+
+describe('slidesForSections (sem descrição: blocos de texto repetido)', () => {
+  it('alinha as seções com os blocos do caso real: 0, 1, 3, 4, 7, 8, 14 e nada no Final', () => {
+    const secoes = ['Intro', 'Verso', 'Refrão', 'Verso 2', 'Refrão', 'Ponte', 'Refrão', 'Final']
+    expect(slidesForSections(REAL, secoes, TITULO)).toEqual([0, 1, 3, 4, 7, 8, 14, null])
+  })
+
+  it('Verso que encontra um bloco de refrão pela frente não manda nada', () => {
+    expect(slidesForSections(REAL, ['Verso', 'Verso 2', 'Refrão', 'Refrão', 'Refrão'], TITULO)).toEqual([1, null, 3, 7, 14])
+  })
+
+  it('Refrão pula o bloco de outros até o próximo bloco de refrão', () => {
+    expect(slidesForSections(REAL, ['Refrão', 'Verso', 'Refrão', 'Refrão'], TITULO)).toEqual([3, 4, 7, 14])
+  })
+
+  it('seção fora da tabela não manda nada e não mexe na ordem', () => {
+    expect(slidesForSections(REAL, ['Verso', 'Solo', 'Refrão'], TITULO)).toEqual([1, null, 3])
+  })
+
+  it('sem o slide do título, a Intro não manda nada', () => {
+    const semTitulo = REAL.slice(1).map((s, index) => ({ ...s, index }))
+    expect(slidesForSections(semTitulo, ['Intro', 'Verso', 'Refrão'], TITULO)).toEqual([null, 0, 2])
+  })
+
+  describe('na dúvida, não mexe: só abre a letra', () => {
+    it('a letra não tem nenhum bloco de refrão', () => {
+      const corrida = semDescricao(['MUSICA TESTE', 'linha a', 'linha b', 'linha c', ''])
+      expect(slidesForSections(corrida, ['Intro', 'Verso', 'Refrão'], TITULO)).toEqual([null, null, null])
+    })
+
+    it('a música do Playback Studio não tem nenhum Refrão', () => {
+      expect(slidesForSections(REAL, ['Intro', 'Verso', 'Ponte', 'Final'], TITULO)).toEqual([null, null, null, null])
+    })
+
+    it('tem mais Refrão no Playback Studio que bloco de refrão na letra', () => {
+      const secoes = ['Intro', 'Verso', 'Refrão', 'Verso', 'Refrão', 'Ponte', 'Refrão', 'Refrão', 'Final']
+      expect(slidesForSections(REAL, secoes, TITULO)).toEqual(secoes.map(() => null))
+    })
+
+    it('slides vazios repetidos no meio nunca viram refrão', () => {
+      const vazios = semDescricao(['MUSICA TESTE', 'linha a', '', 'linha b', '', 'linha c'])
+      expect(slidesForSections(vazios, ['Verso', 'Refrão'], TITULO)).toEqual([null, null])
+    })
+  })
+
+  it('com algum slide de descrição equivalente, vale o caminho por descrição', () => {
+    const slides: HolyricsSlide[] = [
+      { index: 0, description: null, text: 'MUSICA TESTE' },
+      { index: 1, description: 'Verse 1', text: 'linha a' },
+      { index: 2, description: 'Chorus', text: 'refrao x' },
+      { index: 3, description: 'Verse 2', text: 'linha b' },
+      { index: 4, description: 'Chorus', text: 'refrao x' },
+    ]
+    expect(slidesForSections(slides, ['Intro', 'Verso', 'Refrão', 'Verso', 'Refrão', 'Refrão'], TITULO)).toEqual([null, 1, 2, 3, 4, 2])
+  })
+})
