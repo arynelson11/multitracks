@@ -371,6 +371,10 @@ describe('a gravação que não responde (v1.4.27-fix, item 10)', () => {
     }
   })
 
+  // Atenção: aqui o IndexedDB simulado deixa a leitura de volta passar com a gravação da faixa 1 presa.
+  // O do navegador não faz isso (faz uma operação depois da outra): com o disco travado de verdade, a
+  // leitura e o apagar do parcial esperam a gravação presa e a linha para no fim do "Baixando" até o
+  // Cancelar. O teste prova o prazo de 30 s e o caminho da memória do disco que só demora.
   it('a gravação que não responde em 30 s conta como disco cheio: a música abre da memória', async () => {
     const { STEM_WRITE_TIMEOUT_MS } = await import('./libraryDownload')
     expect(STEM_WRITE_TIMEOUT_MS).toBe(30_000)
