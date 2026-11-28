@@ -32,6 +32,8 @@ interface FakeOpts {
   throwOn?: HolyricsAction
   /** Leituras da apresentação que ainda dão a apresentação de antes (o ShowLyrics demorando a valer). */
   staleReads?: number
+  /** Holyrics que não manda o song_id: a apresentação traz o nome com o artista (no 2.30 o nome vem assim). */
+  noSongId?: boolean
 }
 
 function fakeHolyrics(o: FakeOpts = {}) {
@@ -47,11 +49,12 @@ function fakeHolyrics(o: FakeOpts = {}) {
       case 'SearchLyrics': return { ok: true, data: o.results ?? RESULTS }
       case 'ShowLyrics': showing = String((body as { id: string }).id); other = null; return { ok: true, data: undefined }
       case 'GetCurrentPresentation': {
-        if (stale > 0) { stale--; return { ok: true, data: { id: 'v1', type: 'verse', name: 'João 3:16' } } }
+        if (stale > 0) { stale--; return { ok: true, data: null } }
         if (other) return { ok: true, data: { id: 'o1', name: 'outra', ...other } }
         if (!showing) return { ok: true, data: null }
         const withSlides = (body as { include_slides?: boolean } | undefined)?.include_slides === true && o.slides !== null
-        return { ok: true, data: { id: 'p1', type: 'song', name: 'Música Teste', song_id: showing, slide_number: 1, total_slides: 16, ...(withSlides ? { slides: o.slides ?? SLIDES } : {}) } }
+        const ids = o.noSongId ? { name: 'Música Teste - Artista Fictício' } : { name: 'Música Teste - Artista Fictício', song_id: showing }
+        return { ok: true, data: { id: 'p1', type: 'song', ...ids, slide_number: 1, total_slides: 16, ...(withSlides ? { slides: o.slides ?? SLIDES } : {}) } }
       }
       case 'GetSlideDescriptions':
         return o.descriptions === 'erro' ? { ok: false, error: 'resposta', detail: 'unauthorized action', unauthorized: ['GetSlideDescriptions'] } : { ok: true, data: o.descriptions ?? [] }
@@ -215,6 +218,23 @@ describe('useHolyricsFollow: as seções', () => {
     for (const s of [0, 9, 29]) await goTo(h2, s)
     expect(old.of('ActionGoToSlideDescription')).toHaveLength(0)
     expect(old.of('ActionGoToIndex')).toHaveLength(0)
+  })
+
+  it('o Holyrics levando até 2,5 s pra trocar a apresentação: lê de novo a cada 250 ms e guarda os slides', async () => {
+    // No Holyrics 2.30 deste Mac, as duas primeiras leituras depois do ShowLyrics ainda vieram sem a letra.
+    const fake = fakeHolyrics({ staleReads: 10 })
+    const h = setup(fake, { isPlaying: true })
+    await flush(3000)
+    await goTo(h, 9)
+    expect(fake.gotos()).toEqual([0, 1])
+  })
+
+  it('sem o song_id na apresentação, vale o nome que começa com o título', async () => {
+    const fake = fakeHolyrics({ noSongId: true })
+    const h = setup(fake, { isPlaying: true })
+    await flush(0)
+    await goTo(h, 9)
+    expect(fake.gotos()).toEqual([1])
   })
 
   it('a apresentação ainda não trocou logo depois do ShowLyrics: lê de novo e guarda os slides da letra aberta', async () => {

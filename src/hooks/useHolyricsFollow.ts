@@ -29,8 +29,10 @@ export interface HolyricsFollowInput {
 
 export const HOLYRICS_LEAD_S = 1
 export const HOLYRICS_POLL_MS = 100
-// Logo depois do ShowLyrics a apresentação pode ainda ser a de antes: lê de novo, até 3 vezes.
-const PRESENTATION_READS = 3
+// Logo depois do ShowLyrics a apresentação pode ainda ser a de antes (no Holyrics 2.30 deste Mac, as
+// duas primeiras leituras vieram sem a letra e a 3ª, 500 ms depois, com ela): lê de novo a cada
+// 250 ms, por até uns 3 s.
+const PRESENTATION_READS = 12
 const PRESENTATION_RETRY_MS = 250
 
 type Call = (a: HolyricsAction, body?: unknown) => Promise<HolyricsResult>
@@ -50,12 +52,16 @@ interface OpenSong {
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const sleep = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms) })
 
-/** A apresentação do Holyrics é a letra que abrimos? (pela id da letra; sem ela, pelo nome). */
+/**
+ * A apresentação do Holyrics é a letra que abrimos? Pela id da letra (`song_id`); sem ela, pelo nome,
+ * que no 2.30 vem com mais coisa depois do título (o nome tem que começar com o título).
+ */
 function isOurs(data: unknown, lyricsId: string, title: string): data is Record<string, unknown> {
   if (!isRecord(data)) return false
   if (typeof data.type === 'string' && data.type !== 'song') return false
   if (data.song_id != null) return String(data.song_id) === lyricsId
-  if (typeof data.name === 'string' && data.name.trim()) return normalizeTitle(data.name) === normalizeTitle(title)
+  const want = normalizeTitle(title)
+  if (typeof data.name === 'string' && data.name.trim()) return want !== '' && normalizeTitle(data.name).startsWith(want)
   return data.type === 'song'
 }
 
