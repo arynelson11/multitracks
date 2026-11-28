@@ -52,6 +52,10 @@ const mem = vi.hoisted(() => ({
   failDetect: false,
   // Apagar que não responde (o disco lento) na chave escolhida, até o teste liberar.
   delGate: null as { key: string; until: Promise<void> } | null,
+  // A gravação do repertório que o teste escolhe fica segurada até ele soltar (a corrida de dois
+  // carregamentos, v1.4.27-fix), e a que o teste escolhe falha (a escrita que não grava).
+  metaHold: null as { when: (value: unknown) => boolean; until: Promise<void> } | null,
+  failMetaWhen: null as ((value: unknown) => boolean) | null,
   // Decodes juntos: o atraso de cada um e o máximo ao mesmo tempo (o "uma por vez" do toque).
   decodeDelay: 0,
   decodeInFlight: 0,
@@ -75,6 +79,8 @@ vi.mock('idb-keyval', () => ({
     return isMetaKey(key) ? structuredClone(mem.db.get(key)) : mem.db.get(key)
   },
   set: async (key: string, value: unknown) => {
+    if (isMetaKey(key) && mem.metaHold?.when(value)) await mem.metaHold.until
+    if (isMetaKey(key) && mem.failMetaWhen?.(value)) throw new DOMException('cota estourada (teste)', 'QuotaExceededError')
     if (mem.failSet?.test(key)) throw new DOMException('cota estourada (teste)', 'QuotaExceededError')
     mem.writes.push(key)
     if (isMetaKey(key)) mem.metaWrites.push(structuredClone(value))
@@ -209,6 +215,8 @@ beforeEach(() => {
   mem.failSet = null
   mem.failDetect = false
   mem.delGate = null
+  mem.metaHold = null
+  mem.failMetaWhen = null
   mem.decodeDelay = 0
   mem.decodeInFlight = 0
   mem.maxDecodeInFlight = 0
@@ -779,6 +787,98 @@ describe('restauração em fila (v1.4.27, item 7)', () => {
     expect(mem.maxDecodeInFlight).toBe(1)
     expect(mem.decoded).toEqual(['p0', 'p1', 'p2', 'q0', 'q1', 'q2'])
     expect(result.current.playlist.map((s) => s.id)).toEqual(['p', 'q'])
+  })
+})
+
+// v1.4.27-fix, item 1 (revisão do motor, I1 e M4): abrir ou importar no meio da restauração montava
+// a lista sobre o repertório ainda vazio e gravava; no fim a restauração trocava a lista inteira, e o
+// palco ficava sem a música nova e o aparelho sem as antigas. Agora todo carregamento entra numa fila
+// única, que só anda depois da restauração e roda um por vez.
+describe('a fila de carregamento espera a restauração (v1.4.27-fix, item 1)', () => {
+  const own = (id: string, n: number): SavedSong => ({
+    id, name: `Música ${id}`, duration: 200, pitch: 0, originalKey: 'D', lyrics: null, lyricsSynced: null, chords: null,
+    channelOrder: 'auto', schemaVersion: REPERTOIRE_SCHEMA_VERSION,
+    channels: Array.from({ length: n }, (_, i) => ({ id: `${id}${i}`, name: `CH${i}`, volume: 1, muted: false, soloed: false, pan: 0, bus: '1/2' as const })),
+  })
+  const audio = (...names: string[]) => names.map((n) => new File([n], `${n}.wav`, { type: 'audio/wav' })) as unknown as FileList
+  /** Abre o app com o repertório salvo e devolve o motor no meio da restauração (antes de ler o aparelho). */
+  async function midRestore(coarse = false) {
+    if (coarse) vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('coarse'), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }))
+    seed(own('p', 2), own('q', 2))
+    mem.decodeDelay = 10
+    const hook = renderHook(() => useAudioEngine('u1'))
+    let release!: () => void
+    mem.metaGate = new Promise<void>((r) => { release = r })
+    let init!: Promise<void>
+    await act(async () => { init = hook.result.current.initEngine() })
+    return { hook, release, init }
+  }
+
+  it('abrir no meio da restauração espera ela: o palco e o registro ficam com as 3, na ordem', async () => {
+    const { hook, release, init } = await midRestore()
+    let load!: Promise<boolean>
+    await act(async () => {
+      load = hook.result.current.loadFiles(audio('n0', 'n1'), 'Nova')
+      release()
+      await Promise.all([init, load])
+    })
+    mem.metaGate = null
+    expect(await load).toBe(true)
+    expect(hook.result.current.playlist.map((s) => s.name)).toEqual(['Música p', 'Música q', 'Nova'])
+    expect(saved().map((s) => s.name)).toEqual(['Música p', 'Música q', 'Nova'])
+    expect(saved().some((s) => s.opening)).toBe(false)
+    for (const song of saved()) for (const ch of song.channels) expect(mem.db.has(stemKey(ch.id))).toBe(true)
+  })
+
+  it('no toque, a restauração e a música aberta no meio dela decodificam uma faixa por vez', async () => {
+    const { hook, release, init } = await midRestore(true)
+    await act(async () => {
+      const load = hook.result.current.loadFiles(audio('n0', 'n1'), 'Nova')
+      release()
+      await Promise.all([init, load])
+    })
+    mem.metaGate = null
+    expect(mem.maxDecodeInFlight).toBe(1)
+    expect(hook.result.current.playlist.map((s) => s.name)).toEqual(['Música p', 'Música q', 'Nova'])
+  })
+
+  it('o metrônomo infinito criado no meio da restauração também espera e entra no fim', async () => {
+    const { hook, release, init } = await midRestore()
+    await act(async () => {
+      const metro = hook.result.current.createEndlessMetronomeSong(120)
+      release()
+      await Promise.all([init, metro])
+    })
+    mem.metaGate = null
+    expect(hook.result.current.playlist.map((s) => s.name)).toEqual(['Música p', 'Música q', 'Metrônomo 120 BPM'])
+    expect(saved().map((s) => s.name)).toEqual(['Música p', 'Música q', 'Metrônomo 120 BPM'])
+  })
+
+  it('dois carregamentos seguidos: o segundo espera o primeiro e não põe a marca de volta nele', async () => {
+    const { result } = await openApp()
+    mem.decodeDelay = 20
+    mem.failDecode = /^RuimB/
+    let release!: () => void
+    // A gravação provisória da segunda só sai depois que a primeira abriu.
+    mem.metaHold = {
+      when: (v) => Array.isArray(v) && v.some((s: SavedSong) => s.name === 'B' && s.opening === true),
+      until: new Promise<void>((r) => { release = r }),
+    }
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let a!: Promise<boolean>
+    let b!: Promise<boolean>
+    await act(async () => {
+      a = result.current.loadFiles(audio('A0'), 'A')
+      b = result.current.loadFiles(audio('RuimB0'), 'B')
+      await a
+      release()
+      await b
+    })
+    errors.mockRestore()
+    expect(await a).toBe(true)
+    expect(await b).toBe(false)
+    expect(saved().map((s) => s.name)).toEqual(['A'])
+    expect('opening' in saved()[0]).toBe(false)
   })
 })
 

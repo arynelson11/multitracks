@@ -839,6 +839,20 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
     // o palco mostra a frase com o nome delas e tira quando ela some.
     const [unfinishedSongs, setUnfinishedSongs] = useState<string[]>([]);
     const dismissUnfinishedSongs = useCallback(() => setUnfinishedSongs([]), []);
+    // A restauração do repertório salvo em curso (v1.4.27-fix, item 1, revisão do motor I1 e M4).
+    // Antes, abrir ou importar no meio dela montava a lista sobre o repertório ainda vazio e gravava;
+    // no fim a restauração trocava a lista inteira, e o palco ficava sem a música nova e o aparelho sem
+    // as antigas. Agora todo carregamento (Biblioteca, IMPORTAR, separação e o metrônomo infinito) entra
+    // numa fila única, que só anda depois da restauração e roda um por vez: no toque, uma decodificação
+    // por vez também entre um carregamento e outro, e um nunca grava por cima do registro do outro.
+    const restoringRef = useRef<Promise<void>>(Promise.resolve());
+    const loadQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+    const enqueueLoad = useCallback(<T,>(job: () => Promise<T>): Promise<T> => {
+        const run = loadQueueRef.current.then(() => restoringRef.current).then(job);
+        // A falha de um carregamento não segura os próximos (quem chamou recebe ela).
+        loadQueueRef.current = run.then(() => undefined, () => undefined);
+        return run;
+    }, []);
     const [shouldAutoPlayNext, setShouldAutoPlayNext] = useState(false);
 
     // === Pulo de seção do palco novo (T28; Arquitetura A) ===
@@ -1982,6 +1996,9 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
             // A restauração aparece desde já, na mesma renderização do motor pronto (sep-1 C1): quem
             // espera `isReady && !isRestoring` (a separação que chega da tela inicial) nunca carrega
             // com a leitura do aparelho no meio. Desliga no fim, também sem nada a restaurar ou com erro.
+            // A fila de carregamento espera esta promessa (v1.4.27-fix, item 1).
+            let restoreDone!: () => void;
+            restoringRef.current = new Promise<void>((resolve) => { restoreDone = resolve; });
             setIsRestoring(true);
             try {
                 // Try Restore. Registro v1 (antes da Parte 1) migra pra v2 aqui; o
@@ -2170,6 +2187,7 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
                 }
             } finally {
                 setIsRestoring(false);
+                restoreDone();
             }
         }
     }, [DB_KEY_META, DB_KEY_FILES, LEGACY_PANS_DONE_KEY, refreshOutputs]);
@@ -2747,7 +2765,7 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
     // `files`: o FileList do seletor ou uma lista (vazia quando as faixas já estão no aparelho, storedStems).
     // `onProgress(feitas, total)` (v1.4.27, item 6): o andamento da decodificação, pra Biblioteca mostrar
     // "Preparando as multitracks (3 de 9)..."; (0 de N) no começo e uma a mais por faixa, também a que falha.
-    const loadFiles = async (files: FileList | readonly File[], overrideSongName?: string, coverImage?: string, songMarkers?: Marker[], overrideOriginalKey?: string | null, overrideBpm?: number, meta?: { artist?: string; lyrics?: string | null; lyricsSynced?: string | null; chords?: string | null; sourceId?: string; timeSignature?: TimeSignature | null; separation?: SeparationLink; channelStates?: readonly (ChannelStartState | undefined)[]; storedStems?: readonly { id: string; name: string }[]; onProgress?: (done: number, total: number) => void }): Promise<boolean> => {
+    const loadFilesNow = async (files: FileList | readonly File[], overrideSongName?: string, coverImage?: string, songMarkers?: Marker[], overrideOriginalKey?: string | null, overrideBpm?: number, meta?: { artist?: string; lyrics?: string | null; lyricsSynced?: string | null; chords?: string | null; sourceId?: string; timeSignature?: TimeSignature | null; separation?: SeparationLink; channelStates?: readonly (ChannelStartState | undefined)[]; storedStems?: readonly { id: string; name: string }[]; onProgress?: (done: number, total: number) => void }): Promise<boolean> => {
         if (!audioCtxRef.current || !masterGainRef.current) return false;
         const timeSignature = sanitizeTimeSignature(meta?.timeSignature) ?? undefined;
         const separation = sanitizeSeparationLink(meta?.separation);
@@ -2835,7 +2853,7 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         if (!songName) {
             const first = filesArray[0];
             const pathParts = first?.webkitRelativePath ? first.webkitRelativePath.split('/') : [];
-            songName = pathParts.length > 1 ? pathParts[0] : (first?.name.split('-')[0] || `Música ${playlist.length + 1}`);
+            songName = pathParts.length > 1 ? pathParts[0] : (first?.name.split('-')[0] || `Música ${playlistRef.current.length + 1}`);
         }
 
         const newSongId = crypto.randomUUID();
@@ -3065,7 +3083,7 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         }
     };
 
-    const createEndlessMetronomeSong = async (bpm: number) => {
+    const createEndlessMetronomeSongNow = async (bpm: number) => {
         if (!audioCtxRef.current || !masterGainRef.current || !graphRef.current || !routeCutsRef.current) return;
         const graph = graphRef.current;
         const cuts = routeCutsRef.current;
@@ -3120,12 +3138,15 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
                 bpm: bpm,
             };
 
-            const newPlaylist = [...playlist, newSong];
-            if (playlist.length === 0) {
+            // Sobre o repertório mais novo (a fila roda depois da restauração, antes de a tela renderizar ela).
+            const current = playlistRef.current;
+            const newPlaylist = [...current, newSong];
+            if (current.length === 0) {
                 setDuration(36000);
                 setActiveSongIndex(0);
                 setCurrentTime(0);
             }
+            playlistRef.current = newPlaylist;
             updatePlaylistAndSave(newPlaylist);
         } catch (e) {
             console.error("Erro ao criar metrônomo infinito", e);
@@ -3133,6 +3154,17 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
             setIsLoading(false);
         }
     };
+
+    // O que vem de fora passa pela fila de carregamento (v1.4.27-fix, item 1), e cada um roda com a
+    // versão mais nova da função (a da renderização de quando ele sai da fila, não a de quando entrou).
+    const loadFilesNowRef = useRef(loadFilesNow);
+    const metronomeNowRef = useRef(createEndlessMetronomeSongNow);
+    useLayoutEffect(() => {
+        loadFilesNowRef.current = loadFilesNow;
+        metronomeNowRef.current = createEndlessMetronomeSongNow;
+    });
+    const loadFiles = (...args: Parameters<typeof loadFilesNow>): Promise<boolean> => enqueueLoad(() => loadFilesNowRef.current(...args));
+    const createEndlessMetronomeSong = (bpm: number): Promise<void> => enqueueLoad(() => metronomeNowRef.current(bpm));
 
     // Canal novo na música que está tocando (causa 9 do relatório; o click gerado da T27 entra
     // do mesmo jeito): ganha uma voz já, na posição daquele instante, sem reiniciar os outros;
