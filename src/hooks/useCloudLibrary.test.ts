@@ -92,6 +92,61 @@ describe('Biblioteca: o andamento do baixar em frases pro usuário (inicio-1 I2)
   })
 })
 
+// v1.4.27, item 1: em vez de lotes fechados de 4 (cada lote esperava a mais lenta e a falha do
+// começo só aparecia no fim), uma fila contínua: até 4 descendo, a próxima começa assim que uma
+// termina, e a primeira falha definitiva para as outras.
+describe('Biblioteca: fila contínua de até 4 faixas (v1.4.27, item 1)', () => {
+  const urls = (calls: unknown[][]) => calls.map((c) => String(c[0]).split('/').pop())
+  /** Cada faixa fica descendo até o teste soltar; o sinal abortado solta com nulo, como o fetch de verdade. */
+  function heldDownloads() {
+    const held = new Map<string, { resolve(f: File | null): void; signal: AbortSignal }>()
+    db.downloadFileAsBlobWithProgress.mockImplementation((url: string, _name: string, _p: unknown, signal: AbortSignal) => new Promise<File | null>((resolve) => {
+      held.set(String(url).split('/').pop()!, { resolve, signal })
+      signal.addEventListener('abort', () => resolve(null))
+    }))
+    return held
+  }
+
+  it('até 4 descendo ao mesmo tempo; a 5ª começa assim que uma termina, sem esperar as outras', async () => {
+    db.fetchStems.mockResolvedValue(['a', 'b', 'c', 'd', 'e', 'f'].map(stem))
+    db.cacheSong.mockResolvedValue(true)
+    const held = heldDownloads()
+    const hook = await mounted()
+    let done!: Promise<unknown>
+    act(() => { done = hook.result.current.downloadSong('s1') })
+    await waitFor(() => expect(held.size).toBe(4))
+    expect(urls(db.downloadFileAsBlobWithProgress.mock.calls)).toEqual(['a.wav', 'b.wav', 'c.wav', 'd.wav'])
+    // A b termina com a, c e d ainda descendo: a e entra na hora.
+    await act(async () => { held.get('b.wav')!.resolve(new File(['b'], 'b.wav')) })
+    await waitFor(() => expect(held.size).toBe(5))
+    expect(urls(db.downloadFileAsBlobWithProgress.mock.calls)[4]).toBe('e.wav')
+    for (const n of ['a', 'c', 'd', 'e']) await act(async () => { held.get(`${n}.wav`)!.resolve(new File([n], `${n}.wav`)) })
+    await waitFor(() => expect(held.size).toBe(6))
+    let result: unknown
+    await act(async () => { held.get('f.wav')!.resolve(new File(['f'], 'f.wav')); result = await done })
+    expect(result).toMatchObject({ cachedSourceId: 's1' })
+    // Na ordem do fetchStems, como antes, mesmo terminando fora de ordem.
+    expect((db.cacheSong.mock.calls[0][2] as File[]).map((f) => f.name)).toEqual(['a.wav', 'b.wav', 'c.wav', 'd.wav', 'e.wav', 'f.wav'])
+  })
+
+  it('na primeira falha definitiva, as que estão descendo param, nenhuma outra começa e a música falha', async () => {
+    db.fetchStems.mockResolvedValue(['a', 'b', 'c', 'd', 'e', 'f'].map(stem))
+    const held = heldDownloads()
+    const hook = await mounted()
+    let done!: Promise<unknown>
+    act(() => { done = hook.result.current.downloadSong('s1') })
+    await waitFor(() => expect(held.size).toBe(4))
+    let result: unknown
+    await act(async () => { held.get('c.wav')!.resolve(null); result = await done })
+    for (const n of ['a', 'b', 'd']) expect(held.get(`${n}.wav`)!.signal.aborted).toBe(true)
+    expect(held.has('e.wav')).toBe(false)
+    expect(held.has('f.wav')).toBe(false)
+    expect(result).toEqual({ refused: 'Não deu pra baixar a música. Confira a internet e tente de novo.' })
+    expect(db.cacheSong).not.toHaveBeenCalled()
+    expect(hook.result.current.downloadingSongId).toBeNull()
+  })
+})
+
 describe('Biblioteca: abrir do aparelho em frases pro usuário (Ruling INICIO-residuais)', () => {
   it('"Abrindo do aparelho..." enquanto lê; sem a música no aparelho e sem internet, a frase diz o que fazer', async () => {
     db.getCachedSongsList.mockResolvedValue([SONG])

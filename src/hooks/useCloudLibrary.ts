@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { fetchSongs, searchSongs, fetchStems, downloadFileAsBlobWithProgress, deleteSongFromCloud, type CloudSong, type CloudStem } from '../lib/supabase';
 import { cacheSongsList, getCachedSongsList, cacheSong, isSongCached, removeCachedSong, getCachedSongIds } from '../lib/offlineCache';
 import { useNetworkStatus } from './useNetworkStatus';
+import { STEM_PARALLEL, runQueue } from '../lib/stemDownload';
 import { type Marker } from '../types';
 import type { TimeSignatureType } from '../lib/AudioAnalyzer';
 import { preciseBpm, sanitizeTimeSignature } from '../lib/cloudBpm';
@@ -204,8 +205,12 @@ export function useCloudLibrary() {
                 setDownloadProgress(LIBRARY_PROGRESS.downloading(totalLoaded, completed, stems.length));
             };
 
-            const downloadTask = async (stem: CloudStem) => {
-                if (controller.signal.aborted) return null;
+            // Fila contínua (v1.4.27, item 1): até 4 descendo, a próxima começa assim que uma termina,
+            // e a primeira falha para as outras (o sinal da fila aborta). Cada faixa no seu lugar, na
+            // ordem do fetchStems, mesmo terminando fora de ordem.
+            const filesResults: (File | null)[] = stems.map(() => null);
+            await runQueue(stems.map((_, i) => i), STEM_PARALLEL, async (i, signal) => {
+                const stem = stems[i];
                 updateGlobalProgress();
                 const ext = stem.file_url.split('.').pop() || 'wav';
                 const file = await downloadFileAsBlobWithProgress(
@@ -215,31 +220,13 @@ export function useCloudLibrary() {
                         loadedBytesPerStem[stem.id] = loaded;
                         updateGlobalProgress();
                     },
-                    controller.signal
+                    signal
                 );
-                if (controller.signal.aborted) return null;
+                if (!file) throw new Error(`Falha ao baixar a faixa ${stem.name}.`);
+                filesResults[i] = file;
                 completed++;
                 updateGlobalProgress();
-                return file;
-            };
-
-            const filesResults: (File | null)[] = [];
-            const BATCH_SIZE = 4;
-            for (let i = 0; i < stems.length; i += BATCH_SIZE) {
-                if (controller.signal.aborted) {
-                    throw new DOMException('Download cancelado pelo usuário.', 'AbortError');
-                }
-                const batch = stems.slice(i, i + BATCH_SIZE);
-                const batchResults = await Promise.all(batch.map(downloadTask));
-                if (controller.signal.aborted) {
-                    throw new DOMException('Download cancelado pelo usuário.', 'AbortError');
-                }
-                filesResults.push(...batchResults);
-            }
-
-            if (filesResults.some((f) => f === null)) {
-                throw new Error('Falha ao baixar um ou mais stems da música.');
-            }
+            }, controller.signal);
 
             const files: File[] = filesResults.filter((f): f is File => f !== null);
 

@@ -225,6 +225,11 @@ Confirmado por prints do produto em produção (2026-07-08):
 
 ## 6. Histórico de mudanças (para saber o que foi feito sem rodar tudo)
 
+### 2026-11-28: O baixar da Biblioteca no celular e no iPad, e os ajustes da revisão da v1.4.26 [NÃO PUBLICADO]
+**Não publicado; vai na v1.4.27.** Branch `fix/v1427-baixar` (a partir da tag `v1.4.26`, `e45cfae`), roteiro `v1427-brief.md` do coordenador, ledger `.superpowers/sdd/v1427-baixar/progress.md`, commits com `[v1427]`. Relato do dono (2026-11-28): na Biblioteca, no celular e no iPad (site no navegador), "fica baixando devagar e às vezes recarrega". A recarga é a aba que morre por falta de memória na hora de preparar as faixas (uma música de 9 faixas de 6,6 min passa de 1,3 GB depois de decodificada). Esta rodada não resolve a memória de vez (isso é um projeto maior no motor, depois): ela deixa o baixar firme, para o laço de recarga, mostra o que está acontecendo e não diz "abriu" quando não abriu. Fora desta rodada: o endereço das faixas (o r2.dev, que depende do dono na Cloudflare) e a memória de vez.
+
+- **Fila contínua (item 1):** as faixas descem até 4 ao mesmo tempo e a próxima começa assim que uma termina (`runQueue` em `src/lib/stemDownload.ts`). Antes eram lotes fechados de 4: cada lote esperava a faixa mais lenta, a 9ª descia sozinha e a falha de uma faixa do começo só aparecia depois de todas. Agora a primeira falha definitiva para as outras na hora e a música falha com a frase de sempre ("Não deu pra baixar a música. Confira a internet e tente de novo.").
+
 ### 2026-11-27: Quatro correções antigas (letra na música certa, login do admin, pads da nuvem, faixas da separação no aparelho) [v1.4.26]
 **Publicado:** v1.4.26 em 2026-11-28 (site + Mac + Windows juntos), com o OK do dono (2026-11-28), a partir do HEAD da `feat/parte3-v1426` (`08e8780`), sem SQL e sem variável nova. Saiu junto com a tela inicial, a Biblioteca e os Planos e o Separador no palco (entradas abaixo), pela junção na branch `feat/parte3-v1426` (2026-11-27). Branch `fix/manutencao-antigos` (a partir de `53f3eca`, a tela inicial, Biblioteca e Planos com tudo da Parte 3), ledger `.superpowers/sdd/manutencao-antigos/progress.md`. Nada de cobrança. Conserta sem tirar nada.
 
