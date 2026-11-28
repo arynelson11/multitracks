@@ -1,8 +1,10 @@
 // O baixar de uma música da Biblioteca na Nuvem direto pro aparelho (v1.4.27, item 3). Antes as 9
 // faixas ficavam na memória até a última descer e só então iam pro aparelho, tudo ou nada: uma falha
 // ou uma recarga no meio jogava fora o que já tinha descido. Agora cada faixa vai pra chave dela
-// assim que chega (na memória fica só a que está descendo), o IMPORTAR seguinte reaproveita o que já
-// está no aparelho, e o índice da música (o que faz ela contar como no aparelho) continua só no fim.
+// assim que chega (na memória ficam só as que estão descendo, até 4 ao mesmo tempo), o IMPORTAR
+// seguinte reaproveita o que já está no aparelho, e o índice da música (o que faz ela contar como no
+// aparelho) continua só no fim. O caminho da memória (o disco que encheu no meio) entrega as faixas pro
+// palco, que ainda grava a cópia própria dele antes de decodificar: sem espaço nem pra ela, não abre.
 import type { CloudSong, CloudStem } from './supabase'
 import { beginPartialSong, dropPartialSong, finishPartialSong, holdPartialSong, putPartialStem, readPartialStem, removeCachedSong } from './offlineCache'
 import { STEM_PARALLEL, abortError, downloadStem, fetchStemOnce, runQueue } from './stemDownload'
