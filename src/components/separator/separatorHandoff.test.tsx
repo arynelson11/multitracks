@@ -24,7 +24,8 @@ vi.mock('../../hooks/useLivre', () => ({
   }),
 }))
 vi.mock('../../lib/r2', () => ({ uploadToR2: vi.fn(async () => ({ url: 'https://r2/temp.mp3' })) }))
-vi.mock('../../lib/supabase', () => ({ getAuthHeaders: async () => ({}) }))
+// Sem o cliente do Supabase: o contador do mês do Livre (fetchMonthlyQuota) lê nulo e a separação segue.
+vi.mock('../../lib/supabase', () => ({ getAuthHeaders: async () => ({}), supabase: null }))
 vi.mock('../GuidedTour', () => ({ GuidedTour: () => null }))
 // Os Planos abertos ficam marcados na página (pra provar que nunca abrem atrás de uma janela), com o fechar deles.
 vi.mock('../PricingModal', () => ({
@@ -407,21 +408,39 @@ describe('Separador: o "Ver os planos" da tela de limite abre os Planos também 
     expect(screen.getByText('Abrindo no palco')).toBeTruthy()
   })
 
-  it('na "Analisando Frequências": os Planos abrem, com o desconto com a música parada', async () => {
+  // Revisão da v1.4.26, M3 (v1.4.27, item 10): antes o teste rodava como admin, e o hideOffer falso vinha
+  // de não ser Livre, não da música parada. Agora monta o Livre de verdade (plano free, sem o papel de
+  // admin, a opção de 4 faixas que o Livre tem) e confere os dois casos.
+  const livreAnalisando = async (stageBusy: { isPlaying: boolean; isCountingIn: boolean }) => {
+    h.livre.isLivre = true
+    h.auth.isAdmin = false
+    h.auth.userPlan = 'free'
     route = async (url: string) => (url.includes('/api/separate-audio') ? new Promise(() => {}) : okAudio(url))
     h.livre.limit = 'download'
-    mount()
+    mount({ stageBusy })
     const input = document.querySelector('input[type="file"]') as HTMLInputElement
     fireEvent.change(input, { target: { files: [new File(['a'], 'Louvor Novo.mp3', { type: 'audio/mpeg' })] } })
-    fireEvent.click(screen.getByRole('button', { name: /Vocais, Instrumental/ }))
+    expect(screen.queryByRole('button', { name: /Vocais, Instrumental/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Vocais, Bateria, Baixo, Outros/ }))
     await flush(5)
     expect(screen.getByText('Analisando Frequências')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Ver os planos' }))
     expect(h.livre.closeLimit).toHaveBeenCalledTimes(1)
     const plans = document.querySelector('[data-pricing-open]')
     expect(plans).toBeTruthy()
-    expect(plans?.getAttribute('data-hide-offer')).toBe('false')
     expect(screen.getByText('Analisando Frequências')).toBeTruthy()
+    return plans?.getAttribute('data-hide-offer')
+  }
+
+  it('na "Analisando Frequências", no Livre: os Planos abrem com o desconto com a música parada', async () => {
+    expect(await livreAnalisando({ isPlaying: false, isCountingIn: false })).toBe('false')
+  })
+
+  it('na "Analisando Frequências", no Livre: sem o desconto com o palco tocando atrás (e na pré-contagem)', async () => {
+    expect(await livreAnalisando({ isPlaying: true, isCountingIn: false })).toBe('true')
+    cleanup()
+    h.livre.closeLimit.mockReset()
+    expect(await livreAnalisando({ isPlaying: false, isCountingIn: true })).toBe('true')
   })
 })
 
