@@ -333,7 +333,7 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
       try { pos = input.position() } catch { /* sem posição */ }
       if (!Number.isFinite(pos)) return null
       const from = sectionStart(ordered(input.markers), pos)
-      const line = lineAt(plan, pos, input.armed ? 0 : HOLYRICS_LEAD_S, from)
+      const line = lineAt(plan, pos, input.armed ? 0 : HOLYRICS_LEAD_S, from - HOLYRICS_LEAD_S)
       st.lastLine = line
       st.sentSection = from
       if (line < 0) return null
@@ -464,7 +464,9 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
       const timePlan = timePlanOf(song)
       if (timePlan) {
         const from = sectionStart(markers, pos)
-        const line = lineAt(timePlan, pos, input.armed ? 0 : HOLYRICS_LEAD_S, from)
+        // A 1ª frase da seção cantada um pouco antes da marca (a anacruse; a seção fica no compasso)
+        // conta: vale a frase que começa até 1 s antes da seção (rodada 2 da v1.4.29).
+        const line = lineAt(timePlan, pos, input.armed ? 0 : HOLYRICS_LEAD_S, from - HOLYRICS_LEAD_S)
         if (line === st.lastLine) return
         if (input.armed && st.lastLine !== undefined && line < st.lastLine) return
         st.lastLine = line

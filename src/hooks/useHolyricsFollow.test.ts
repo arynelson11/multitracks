@@ -45,6 +45,7 @@ function fakeHolyrics(o: FakeOpts = {}) {
   let showing: string | null = null
   let other: { type: string; song_id?: string } | null = null
   let slide = 0
+  let slideType: string | undefined
   let stale = o.staleReads ?? 0
   let hangReads = o.hangReads ?? 0
   const call = vi.fn(async (a: HolyricsAction, body?: unknown): Promise<HolyricsResult> => {
@@ -68,7 +69,7 @@ function fakeHolyrics(o: FakeOpts = {}) {
         if (!showing) return { ok: true, data: null }
         const withSlides = (body as { include_slides?: boolean } | undefined)?.include_slides === true && o.slides !== null
         const ids = o.noSongId ? { name: 'Música Teste - Artista Fictício' } : { name: 'Música Teste - Artista Fictício', song_id: showing }
-        return { ok: true, data: { id: 'p1', type: 'song', ...ids, slide_number: slide + 1, total_slides: 16, ...(withSlides ? { slides: o.slides ?? SLIDES } : {}) } }
+        return { ok: true, data: { id: 'p1', type: 'song', ...ids, slide_number: slide + 1, total_slides: 16, ...(slideType ? { slide_type: slideType } : {}), ...(withSlides ? { slides: o.slides ?? SLIDES } : {}) } }
       }
       case 'GetSlideDescriptions':
         return o.descriptions === 'erro' ? { ok: false, error: 'resposta', detail: 'unauthorized action', unauthorized: ['GetSlideDescriptions'] } : { ok: true, data: o.descriptions ?? [] }
@@ -82,6 +83,10 @@ function fakeHolyrics(o: FakeOpts = {}) {
     showOther: (p: { type: string; song_id?: string }) => { other = p },
     /** O Esc no Holyrics: fecha a apresentação e a tela fica vazia (GetCurrentPresentation com data nulo). */
     esc: () => { showing = null; other = null },
+    /** O operador passando o slide na mão no Holyrics. */
+    setSlide: (n: number) => { slide = n },
+    /** O tipo de tela que o Holyrics informa (F9 = blank, F10 = black); sem ele, o Holyrics antigo. */
+    setSlideType: (t: string | undefined) => { slideType = t },
   }
 }
 
@@ -617,6 +622,32 @@ describe('useHolyricsFollow: pulo e LOOP no modo pelo tempo', () => {
     await goTo(h, 60)
     await flush(1000)
     expect(fake.of('ShowLyrics').map((c) => c.body)).toEqual([{ id: '1795' }, { id: '1795', initial_index: 7 }])
+  })
+
+  // Rodada 2: a 1ª frase com anacruse vem marcada um pouco antes do tempo forte (a seção fica no compasso).
+  const ANACRUSE = [
+    '[00:12.00]linha a1', '[00:20.00]linha a2', '[00:29.80]refrão x', '[00:33.80]refrão y', '[00:46.00]linha b1',
+    '[00:50.00]linha b2', '[00:55.00]linha b3', '[00:59.80]refrão x', '[01:09.80]linha c1', '[01:20.00]linha c2',
+  ].join('\n')
+
+  it('LOOP no Refrão com a 1ª frase em 29,8 s e a seção em 30 s manda o slide do refrão na volta', async () => {
+    const { fake, h } = await abrir({ lyricsSynced: ANACRUSE })
+    for (const s of [11, 19, 29, 40]) await goTo(h, s)
+    expect(fake.gotos()).toEqual([1, 2, 3])
+    // O operador passou na mão pro slide seguinte; o LOOP armado volta pro começo do Refrão.
+    fake.setSlide(4)
+    h.set({ armed: true })
+    await goTo(h, 44.9)
+    await goTo(h, 30)
+    expect(fake.gotos()).toEqual([1, 2, 3, 3])
+  })
+
+  it('pulo pra Ponte com anacruse: a 1ª frase da Ponte vai pra tela na chegada', async () => {
+    const { fake, h } = await abrir({ lyricsSynced: ANACRUSE })
+    for (const s of [11, 19, 29, 45, 49]) await goTo(h, s)
+    expect(fake.gotos()).toEqual([1, 2, 3, 4, 5])
+    await goTo(h, 70)
+    expect(fake.gotos()).toEqual([1, 2, 3, 4, 5, 8])
   })
 
   it('sem seções marcadas, fica como antes (a última frase antes da posição)', async () => {

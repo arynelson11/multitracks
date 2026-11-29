@@ -92,7 +92,8 @@ export function pickSlide(candidates: readonly number[], last: number | null): n
 /**
  * A última frase com slide cujo tempo menos a antecedência já passou; -1 antes dela. Com `from`, o
  * começo da seção em que a música está, a frase de antes dele não conta: depois de um pulo ou LOOP,
- * a última frase da gravação antes da posição é da seção anterior (rodada 1 da v1.4.29).
+ * a última frase da gravação antes da posição é da seção anterior (rodada 1 da v1.4.29). O gancho
+ * passa o começo da seção menos 1 s, pra a 1ª frase com anacruse contar (rodada 2).
  */
 export function lineAt(plan: TimePlan, pos: number, lead: number, from = Number.NEGATIVE_INFINITY): number {
   let at = -1
