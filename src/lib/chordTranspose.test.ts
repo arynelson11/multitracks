@@ -1,7 +1,7 @@
 // A cifra acompanha o TOM do app (v1.4.31): a transposição dos acordes do texto colado, com a letra,
 // a tablatura e o resto intactos. Cifras e letras inventadas (nenhuma cifra real no repositório).
 import { describe, expect, it } from 'vitest'
-import { CHORD_SHEET_KEYS, chordKeyName, chordSheetForStage, chordSheetKey, prefersFlats, setChordSheetKey, transposeChordSheet } from './chordTranspose'
+import { CHORD_SHEET_KEYS, chordKeyName, chordSheetForStage, chordSheetKey, prefersFlats, setChordSheetKey, stageSheetKey, transposeChordSheet } from './chordTranspose'
 
 const t = (text: string, semitones: number, preferFlats = false) => transposeChordSheet(text, semitones, preferFlats)
 
@@ -304,5 +304,24 @@ describe('setChordSheetKey: o editor escreve a linha "Tom:" no topo', () => {
 
   it('o tom que já está lá não muda nada', () => {
     expect(setChordSheetKey('Tom: E\nE  B', 'E')).toBe('Tom: E\nE  B')
+  })
+})
+
+// "O palco toca em X" ao lado do "A cifra está em" (observação da revisão da cifra): o tom que a linha
+// "Tom:" vai mostrar no palco, com o modo da cifra.
+describe('stageSheetKey: o tom em que o palco mostra a cifra', () => {
+  it('o tom original mais o TOM, com o modo e o nome da cifra', () => {
+    expect(stageSheetKey('E  B', 'E', 0)).toBe('E')
+    expect(stageSheetKey('E  B', 'E', 2)).toBe('F#')
+    expect(stageSheetKey('E  B', 'E', 1)).toBe('F')
+    expect(stageSheetKey('Tom: C#m\nC#m  A', 'C#', 1)).toBe('Dm')
+    expect(stageSheetKey('Tom: G\nG  D', 'E', 0)).toBe('E')
+    // Sem cifra ainda: o tom do palco pelo tom original.
+    expect(stageSheetKey('', 'A#', 0)).toBe('Bb')
+  })
+
+  it('sem tom original nem linha "Tom:", nulo; com a linha e sem o original, segue só o TOM', () => {
+    expect(stageSheetKey('E  B', null, 2)).toBeNull()
+    expect(stageSheetKey('Tom: Bb\nBb  F', null, 2)).toBe('C')
   })
 })

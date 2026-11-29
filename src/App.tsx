@@ -2998,6 +2998,8 @@ export default function App() {
           key={lyricsEditorSong.id}
           song={playlist.find((s) => s.id === lyricsEditorSong.id) ?? lyricsEditorSong}
           songInPlaylist={playlist.some((s) => s.id === lyricsEditorSong.id)}
+          // O TOM da música do editor, ao vivo (a banda pode mudar pelo celular com o editor aberto).
+          stagePitch={playlist.find((s) => s.id === lyricsEditorSong.id)?.pitch ?? 0}
           onClose={() => setLyricsEditorSong(null)}
           // Pela id que o editor guardou: o aparelho e a nuvem (só pelo sourceId, nunca pelo nome).
           onSave={(songId, data) => saveSongLyrics(songId, data, { playlist, setLocal: setSongLyrics, fetchCloudSongs, updateSong, updateCachedSong: updateCachedSongLyrics })}

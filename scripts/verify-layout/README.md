@@ -128,7 +128,7 @@ parar, R-25); ali a casca rola de lado (Ruling I2-estreito) e a regra vira
 | `padsnuvem-apagando` | o apagar enviando: o "Apagando..." com o giro |
 | `padsnuvem-apagar-falha` | o apagar recusado pelo servidor: a confirmação aberta com a frase da falha |
 | `letra` | Letra e cifra (faixa C), aba Letra com a versão sincronizada, artista longo |
-| `cifra` | o mesmo, na aba Cifra (linhas longas rolando de lado dentro da área) |
+| `cifra` | o mesmo, na aba Cifra (linhas longas rolando de lado dentro da área); desde a v1.4.31, com "Procurar a cifra", o "A cifra está em" e o "O palco toca em F." (a música do verificador em E, com o TOM em +1) |
 | `letra-fora` | o mesmo, com a música fora do repertório: o aviso em âmbar e o Salvar desligado (manutenção 2026-11-27) |
 | `teleprompter` | Teleprompter (faixa C) no "Refrão Final Estendido" com 4 linhas longas de letra |
 | `teleprompter-vazio` | Teleprompter sem música e sem seções |

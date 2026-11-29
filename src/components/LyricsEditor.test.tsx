@@ -229,7 +229,9 @@ describe('Letra e cifra: o tom da cifra', () => {
     expect(tom().value).toBe('E')
     expect(texto()).toContain('Cole a cifra no tom em que ela está; o app muda pro tom que o palco toca.')
     expect(tom().getAttribute('aria-describedby')).toBeTruthy()
-    expect(document.getElementById(tom().getAttribute('aria-describedby') ?? '')?.textContent).toBe('Cole a cifra no tom em que ela está; o app muda pro tom que o palco toca.')
+    const [ajuda, palco] = (tom().getAttribute('aria-describedby') ?? '').split(' ')
+    expect(document.getElementById(ajuda)?.textContent).toBe('Cole a cifra no tom em que ela está; o app muda pro tom que o palco toca.')
+    expect(document.getElementById(palco)?.textContent).toBe('O palco toca em E.')
   })
 
   it('com a linha "Tom:", vale o tom dela; os 12 maiores e os 12 menores na lista', () => {
@@ -263,6 +265,37 @@ describe('Letra e cifra: o tom da cifra', () => {
     expect(area('Cifra').value).toBe('Tom: D\nE  B\nUma frase inventada')
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Salvar' })) })
     expect((onSave.mock.calls[0][1] as { chords: string }).chords).toBe('Tom: D\nE  B\nUma frase inventada')
+  })
+
+  // Revisão da cifra, M8: com a cifra vazia, o campo fica desligado (não escreve "Tom: X" sozinho).
+  it('com a cifra vazia, o "A cifra está em" fica desligado; com texto, liga', () => {
+    abrirCifra({ originalKey: 'E', chords: '' })
+    expect(tom().disabled).toBe(true)
+    fireEvent.change(area('Cifra'), { target: { value: 'E  B' } })
+    expect(tom().disabled).toBe(false)
+    fireEvent.change(area('Cifra'), { target: { value: '   \n ' } })
+    expect(tom().disabled).toBe(true)
+  })
+
+  // Observação da revisão da cifra: ao lado, o tom que o palco toca (o original mais o TOM), pra conferir.
+  it('ao lado, "O palco toca em X": o tom original mais o TOM, no nome da cifra', () => {
+    render(<LyricsEditor song={{ ...SONG, originalKey: 'E', chords: 'E  B' } as unknown as Song} stagePitch={2} onSave={vi.fn<SaveFn>(async () => true)} onClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Cifra' }))
+    expect(texto()).toContain('O palco toca em F#.')
+    // A cifra em C#m numa música em C#, com o TOM em +1: Dm.
+    cleanup()
+    render(<LyricsEditor song={{ ...SONG, originalKey: 'C#', chords: 'Tom: C#m\nC#m  A' } as unknown as Song} stagePitch={1} onSave={vi.fn<SaveFn>(async () => true)} onClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Cifra' }))
+    expect(texto()).toContain('O palco toca em Dm.')
+    expect(tom().getAttribute('aria-describedby')?.split(' ')).toHaveLength(2)
+  })
+
+  it('sem o TOM do palco, vale o tom original; sem tom nenhum, a frase não aparece', () => {
+    abrirCifra({ originalKey: 'E', chords: 'E  B' })
+    expect(texto()).toContain('O palco toca em E.')
+    cleanup()
+    abrirCifra({ originalKey: undefined, chords: 'E  B' })
+    expect(texto()).not.toContain('O palco toca em')
   })
 
   it('a cifra digitada com outra linha "Tom:" muda o tom mostrado', () => {

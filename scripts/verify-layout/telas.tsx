@@ -60,6 +60,8 @@ window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
 const LYRIC_SONG = {
   ...SONG,
   artist: 'Ministério de Louvor Diante do Trono e Convidados Especiais',
+  // v1.4.31: com o tom original e o TOM em +1, a aba Cifra mostra "O palco toca em F." ao lado do campo.
+  originalKey: 'E',
   lyrics: 'Grande é o Senhor e mui digno de louvor\nNa cidade do nosso Deus, seu santo monte\nAlegria de toda a terra',
   lyricsSynced: '[00:01.00]Grande é o Senhor',
   chords: 'E              B              C#m        A\nGrande é o Senhor e mui digno de louvor na cidade do nosso Deus, seu santo monte',
@@ -178,7 +180,7 @@ export function TelaPage({ estado }: { estado: TelaEstado }) {
   return (
     <div className="min-h-dvh bg-ps-ink font-ps-sans text-ps-bone">
       {estado === 'metronomo' && <MetronomeModal isOpen onClose={noop} playlistCurrentSong={SONG} onAddClick={noop} />}
-      {(estado === 'letra' || estado === 'cifra') && <LyricsEditor song={LYRIC_SONG} onSave={async () => true} onClose={noop} />}
+      {(estado === 'letra' || estado === 'cifra') && <LyricsEditor song={LYRIC_SONG} stagePitch={1} onSave={async () => true} onClose={noop} />}
       {estado === 'letra-fora' && <LyricsEditor song={LYRIC_SONG} songInPlaylist={false} onSave={async () => true} onClose={noop} />}
       {estado === 'teleprompter' && (
         <Teleprompter

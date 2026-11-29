@@ -165,6 +165,23 @@ export const CHORD_SHEET_KEYS: readonly string[] = Object.freeze([
   ...Array.from({ length: 12 }, (_, s) => chordKeyName(s, true)),
 ])
 
+/** O tom em que a cifra está e quantos semitons ela anda até o tom do palco (a regra do chordSheetForStage). */
+function stageShift(text: string, originalKey: string | null | undefined, pitch: number) {
+  const stage = parseKey(originalKey)
+  const sheet = parseKey(chordSheetKey(text)) ?? stage
+  const turn = Number.isFinite(pitch) ? Math.round(pitch) : 0
+  return { sheet, shift: mod12(stage && sheet ? stage.semitone + turn - sheet.semitone : turn) }
+}
+
+/**
+ * O tom em que o palco mostra a cifra (o que a linha "Tom:" vai dizer), com o modo e o nome da cifra:
+ * o "O palco toca em X" do editor. Nulo sem tom nenhum (sem a linha "Tom:" e sem o tom original).
+ */
+export function stageSheetKey(text: string, originalKey: string | null | undefined, pitch: number): string | null {
+  const { sheet, shift } = stageShift(text ?? '', originalKey, pitch)
+  return sheet ? chordKeyName(sheet.semitone + shift, sheet.minor) : null
+}
+
 /**
  * A cifra no tom que o palco toca agora. A cifra está no tom da linha "Tom: X" dela ou, sem a linha,
  * no tom original da música; o palco toca o original mais o TOM do app (`pitch`). Vale a tônica: o tom
@@ -175,10 +192,7 @@ export const CHORD_SHEET_KEYS: readonly string[] = Object.freeze([
  */
 export function chordSheetForStage(text: string, originalKey: string | null | undefined, pitch: number): string {
   if (!text) return text
-  const stage = parseKey(originalKey)
-  const sheet = parseKey(chordSheetKey(text)) ?? stage
-  const turn = Number.isFinite(pitch) ? Math.round(pitch) : 0
-  const shift = mod12(stage && sheet ? stage.semitone + turn - sheet.semitone : turn)
+  const { sheet, shift } = stageShift(text, originalKey, pitch)
   if (shift === 0) return text
   const flats = sheet ? prefersFlats(sheet.semitone + shift, sheet.minor) : false
   return transposeChordSheet(text, shift, flats)

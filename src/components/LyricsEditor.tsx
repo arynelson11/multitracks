@@ -3,7 +3,7 @@ import { Loader2, Save, Search, Sparkles } from 'lucide-react';
 import { searchLyrics } from '../lib/supabase';
 import { lyricsSaveBlocked, lyricsSongOf, type LyricsData, type LyricsSaveResult, type LyricsSong } from '../lib/lyricsSave';
 import { firstSungTime, formatTimeInput, parseTimeInput, shiftLrc } from '../lib/lyricsShift';
-import { CHORD_SHEET_KEYS, chordKeyName, chordSheetKey, setChordSheetKey } from '../lib/chordTranspose';
+import { CHORD_SHEET_KEYS, chordKeyName, chordSheetKey, setChordSheetKey, stageSheetKey } from '../lib/chordTranspose';
 import { chordSearchUrl } from '../lib/chordSearch';
 import { openExternalUrl } from '../lib/desktop';
 import { parseKey } from '../lib/pitchRules';
@@ -24,6 +24,8 @@ interface LyricsEditorProps {
   // nuvem; false: só no aparelho; 'missing': a música saiu do repertório e nada foi gravado.
   onSave: (songId: string, data: LyricsData) => Promise<LyricsSaveResult>;
   onClose: () => void;
+  // O TOM do app na música do editor, ao vivo (o App lê do repertório): pro "O palco toca em X".
+  stagePitch?: number;
 }
 
 const MISSING_TEXT = 'Esta música saiu do repertório, então a letra e a cifra não podem ser salvas nela. O texto continua aqui pra você copiar.';
@@ -38,7 +40,7 @@ function sheetKeyOption(key: string | null | undefined): string {
   return k ? chordKeyName(k.semitone, k.minor) : '';
 }
 
-export function LyricsEditor({ song: songProp, songInPlaylist = true, onSave, onClose }: LyricsEditorProps) {
+export function LyricsEditor({ song: songProp, songInPlaylist = true, onSave, onClose, stagePitch = 0 }: LyricsEditorProps) {
   // A música de quando abriu: a prop pode passar a ser a nova música ativa, o editor não segue.
   // Só o que o editor precisa (revisão M6): a música que saiu do repertório não fica presa aqui com os canais.
   const [song] = useState(() => lyricsSongOf(songProp));
@@ -52,6 +54,10 @@ export function LyricsEditor({ song: songProp, songInPlaylist = true, onSave, on
   // O tom em que a cifra está (v1.4.31): o da linha "Tom:" dela ou, sem ela, o tom original da música.
   // O palco mostra a cifra no tom que ele toca; trocar aqui escreve a linha "Tom:" no topo do texto.
   const sheetKey = sheetKeyOption(chordSheetKey(chords) ?? song.originalKey);
+  // O tom em que o palco mostra a cifra (o original mais o TOM), pra conferir ao lado.
+  const stageKey = stageSheetKey(chords, song.originalKey, stagePitch);
+  const stageKeyId = useId();
+  const hasChords = chords.trim() !== '';
 
   const [searching, setSearching] = useState(false);
   const [searchMsg, setSearchMsg] = useState<string | null>(null);
@@ -250,16 +256,21 @@ export function LyricsEditor({ song: songProp, songInPlaylist = true, onSave, on
                   Cole a cifra (acordes em cima da letra). Dica: copie do Cifra Club e cole aqui, os espaços ficam como estão.
                 </p>
                 <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
+                  {/* Desligado com a cifra vazia: sem texto, não escreve "Tom: X" sozinho (revisão da cifra, M8). */}
                   <Select
-                    label="A cifra está em" className="w-40 max-w-full" value={sheetKey} aria-describedby={sheetKeyHelpId}
+                    label="A cifra está em" className="w-40 max-w-full" value={sheetKey} disabled={!hasChords}
+                    aria-describedby={stageKey ? `${sheetKeyHelpId} ${stageKeyId}` : sheetKeyHelpId}
                     onChange={(e) => { if (e.target.value) setChords(setChordSheetKey(chords, e.target.value)); }}
                   >
                     {!sheetKey && <option value="" disabled>Escolha o tom</option>}
                     {CHORD_SHEET_KEYS.map((k) => <option key={k} value={k}>{k}</option>)}
                   </Select>
-                  <p id={sheetKeyHelpId} className="min-w-48 flex-1 pb-2.5 text-ps-sm leading-snug text-pretty text-ps-mut">
-                    Cole a cifra no tom em que ela está; o app muda pro tom que o palco toca.
-                  </p>
+                  <div className="flex min-w-48 flex-1 flex-col gap-1 pb-2.5">
+                    {stageKey && <p id={stageKeyId} className="text-ps-sm font-bold leading-snug text-ps-bone">O palco toca em {stageKey}.</p>}
+                    <p id={sheetKeyHelpId} className="text-ps-sm leading-snug text-pretty text-ps-mut">
+                      Cole a cifra no tom em que ela está; o app muda pro tom que o palco toca.
+                    </p>
+                  </div>
                 </div>
                 <TextArea
                   label="Cifra" hideLabel rows={12} value={chords} onChange={(e) => setChords(e.target.value)} wrap="off"
