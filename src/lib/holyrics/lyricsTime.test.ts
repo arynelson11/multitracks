@@ -84,6 +84,14 @@ describe('lineAt', () => {
     expect(lineAt(plan, 9, 1)).toBe(2)
     expect(lineAt(plan, 9.5, 0)).toBe(0)
   })
+
+  // Rodada 1 da v1.4.29: depois de um pulo ou LOOP, a frase de antes do começo da seção não conta.
+  it('com o começo da seção, a frase de antes dele não conta; antes da 1ª frase da seção, -1', () => {
+    const plan = timePlanFor(parseLrc('[00:05.00]linha a um\n[00:12.00]linha b um'), SLIDES, TITULO)
+    expect(lineAt(plan, 10.5, 1, 10)).toBe(-1)
+    expect(lineAt(plan, 11, 1, 10)).toBe(1)
+    expect(lineAt(plan, 10.5, 1)).toBe(0)
+  })
 })
 
 describe('lrcNow (o teleprompter)', () => {

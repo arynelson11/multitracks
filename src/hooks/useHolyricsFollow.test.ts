@@ -546,6 +546,70 @@ describe('useHolyricsFollow: a letra no tempo do playback', () => {
   })
 })
 
+// Rodada 1 da v1.4.29 (revisão, Important): depois de um pulo ou LOOP, aparecia o slide da frase de
+// antes do pulo (a última frase da gravação antes da posição, que é da seção anterior).
+describe('useHolyricsFollow: pulo e LOOP no modo pelo tempo', () => {
+  // Seções e frases alinhadas: a voz entra 1 s ou 2 s depois do começo de cada seção.
+  const SECOES = [
+    { time: 10, name: 'Verso' }, { time: 30, name: 'Refrão' }, { time: 45, name: 'Verso 2' }, { time: 60, name: 'Refrão' }, { time: 70, name: 'Ponte' },
+  ]
+  const LRC = [
+    '[00:12.00]linha a1', '[00:20.00]linha a2', '[00:31.00]refrão x', '[00:33.00]refrão y', '[00:46.00]linha b1',
+    '[00:50.00]linha b2', '[00:55.00]linha b3', '[00:61.00]refrão x', '[01:12.00]linha c1', '[01:20.00]linha c2',
+  ].join('\n')
+  const abrir = async (extra: Partial<HolyricsFollowInput> = {}) => {
+    const fake = fakeHolyrics()
+    const h = setup(fake, { isPlaying: true, markers: SECOES, lyricsSynced: LRC, ...extra })
+    await flush(0)
+    return { fake, h }
+  }
+
+  it('reprodução normal, sem pulo: as mesmas trocas de antes', async () => {
+    const { fake, h } = await abrir()
+    for (let s = 0; s <= 85; s++) await goTo(h, s)
+    expect(fake.gotos()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
+  })
+
+  it('LOOP armado no Refrão: na volta, a frase do pré-refrão de antes não vai pra tela', async () => {
+    const { fake, h } = await abrir()
+    for (const s of [11, 19, 30, 32, 40]) await goTo(h, s)
+    expect(fake.gotos()).toEqual([1, 2, 3])
+    h.set({ armed: true })
+    await goTo(h, 44.9)
+    await goTo(h, 30)
+    await goTo(h, 30.5)
+    await goTo(h, 31.2)
+    expect(fake.gotos()).toEqual([1, 2, 3])
+  })
+
+  it('pulo agendado do Verso 2 pra Ponte: na chegada, a frase do 2º refrão não vai pra tela; a 1ª da Ponte vai, 1 s antes', async () => {
+    const { fake, h } = await abrir()
+    for (const s of [11, 19, 30, 45, 49]) await goTo(h, s)
+    expect(fake.gotos()).toEqual([1, 2, 3, 4, 5])
+    await goTo(h, 70)
+    await goTo(h, 70.5)
+    expect(fake.gotos()).toEqual([1, 2, 3, 4, 5])
+    await goTo(h, 71)
+    expect(fake.gotos()).toEqual([1, 2, 3, 4, 5, 8])
+  })
+
+  it('seção que começa antes da 1ª frase: até a voz entrar, a tela fica como estava', async () => {
+    const { fake, h } = await abrir()
+    await goTo(h, 70)
+    await goTo(h, 70.9)
+    expect(fake.gotos()).toEqual([])
+    await goTo(h, 71)
+    expect(fake.gotos()).toEqual([8])
+  })
+
+  it('sem seções marcadas, fica como antes (a última frase antes da posição)', async () => {
+    const { fake, h } = await abrir({ markers: [] })
+    await goTo(h, 70)
+    // O refrão de 61 s, no 1º dos slides iguais (nada foi mandado antes).
+    expect(fake.gotos()).toEqual([3])
+  })
+})
+
 describe('useHolyricsFollow: o Holyrics que falha nunca segura o palco', () => {
   it('pedido que nunca responde não segura o envio seguinte: no prazo, o próximo sai', async () => {
     const fake = fakeHolyrics({ hang: (a, body) => a === 'ActionGoToIndex' && (body as { index: number }).index === 1 })

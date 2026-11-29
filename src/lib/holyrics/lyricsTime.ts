@@ -89,11 +89,15 @@ export function pickSlide(candidates: readonly number[], last: number | null): n
   return candidates.find((c) => c >= last) ?? candidates[0]
 }
 
-/** A última frase com slide cujo tempo menos a antecedência já passou; -1 antes dela. */
-export function lineAt(plan: TimePlan, pos: number, lead: number): number {
+/**
+ * A última frase com slide cujo tempo menos a antecedência já passou; -1 antes dela. Com `from`, o
+ * começo da seção em que a música está, a frase de antes dele não conta: depois de um pulo ou LOOP,
+ * a última frase da gravação antes da posição é da seção anterior (rodada 1 da v1.4.29).
+ */
+export function lineAt(plan: TimePlan, pos: number, lead: number, from = Number.NEGATIVE_INFINITY): number {
   let at = -1
   for (let i = 0; i < plan.lines.length && plan.lines[i].time - lead <= pos; i++) {
-    if (plan.lines[i].slides.length > 0) at = i
+    if (plan.lines[i].slides.length > 0 && plan.lines[i].time >= from) at = i
   }
   return at
 }

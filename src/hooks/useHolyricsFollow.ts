@@ -107,6 +107,16 @@ const descriptionList = (data: unknown): HolyricsDescription[] =>
 const ordered = (markers: readonly Marker[]) =>
   markers.filter((m) => m && Number.isFinite(m.time)).slice().sort((a, b) => a.time - b.time)
 
+/**
+ * O começo da seção em que a posição está (a última marca com tempo até ela), pro modo pelo tempo:
+ * sem marca antes, menos infinito (fica como antes, a última frase antes da posição).
+ */
+function sectionStart(markers: readonly Marker[], pos: number): number {
+  let from = Number.NEGATIVE_INFINITY
+  for (let i = 0; i < markers.length && markers[i].time <= pos; i++) from = markers[i].time
+  return from
+}
+
 /** Toda a lógica, fora do React: o gancho só passa o estado novo e liga o play e o tique. */
 function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
   let latest = initial
@@ -120,6 +130,8 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
     // Modo pelo tempo: a última frase vista e o último slide mandado (pro refrão repetido).
     lastLine: undefined as number | undefined,
     lastSlide: null as number | null,
+    // Depois de uma volta de verdade, a próxima frase manda o slide mesmo sendo o mesmo.
+    forceLine: false,
     descriptions: null as HolyricsDescription[] | null,
     busy: false,
     pending: null as (() => Promise<void>) | null,
@@ -317,7 +329,7 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
       let pos = Number.NaN
       try { pos = input.position() } catch { /* sem posição */ }
       if (!Number.isFinite(pos)) return null
-      const line = lineAt(plan, pos, input.armed ? 0 : HOLYRICS_LEAD_S)
+      const line = lineAt(plan, pos, input.armed ? 0 : HOLYRICS_LEAD_S, sectionStart(ordered(input.markers), pos))
       st.lastLine = line
       if (line < 0) return null
       const slide = pickSlide(plan.lines[line].slides, st.lastSlide)
@@ -431,24 +443,28 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
       if (back) {
         st.lastTarget = undefined
         st.lastLine = undefined
+        st.forceLine = true
       }
       const gen0 = st.gen
       // Modo pelo tempo (a LRC casando com os slides): o slide da última frase cujo tempo menos 1 s já
-      // passou, só quando muda; pulo, LOOP e SALTO recalculam pela posição (2026-11-29).
+      // passou, só quando muda; pulo, LOOP e SALTO recalculam pela posição (2026-11-29). A frase de
+      // antes do começo da seção em que a música está não conta: depois de um pulo ou LOOP, até a 1ª
+      // frase da seção de destino a tela fica como estava (rodada 1 da v1.4.29).
+      const markers = ordered(input.markers)
       const timePlan = timePlanOf(song)
       if (timePlan) {
-        const line = lineAt(timePlan, pos, input.armed ? 0 : HOLYRICS_LEAD_S)
+        const line = lineAt(timePlan, pos, input.armed ? 0 : HOLYRICS_LEAD_S, sectionStart(markers, pos))
         if (line === st.lastLine) return
         if (input.armed && st.lastLine !== undefined && line < st.lastLine) return
         st.lastLine = line
         if (line < 0) return
         const slide = pickSlide(timePlan.lines[line].slides, st.lastSlide)
-        if (slide == null || (slide === st.lastSlide && !back)) return
+        if (slide == null || (slide === st.lastSlide && !st.forceLine)) return
+        st.forceLine = false
         st.lastSlide = slide
         enqueue(() => goToSlide(gen0, song, slide))
         return
       }
-      const markers = ordered(input.markers)
       const lead = input.armed ? 0 : HOLYRICS_LEAD_S
       let target = -1
       for (let i = 0; i < markers.length && markers[i].time - lead <= pos; i++) target = i
