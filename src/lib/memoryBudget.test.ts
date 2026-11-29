@@ -1,0 +1,117 @@
+// A conta do peso da música na memória (T1 do perfil de pouca memória): Float32 decodificado, faixa
+// por faixa e com as famílias juntas, pela classe da saída (lado fixo: grupo de 1 lado; knob: de 2),
+// e os tetos provisórios por classe de aparelho. MB aqui é 1.000.000 de bytes, a conta do levantamento.
+import { describe, expect, it } from 'vitest'
+import { channelFamily, resolveChannelRole, type ChannelIdentity } from './channelNames'
+import type { GroupMember } from './familyGroups'
+import { bytesFor, CEILING_MB, estimateSong, fits, GROUP_SIDES } from './memoryBudget'
+
+const member = (id: string, name: string): GroupMember => {
+  const ch: ChannelIdentity = { id, name }
+  return { id, family: channelFamily(ch), role: resolveChannelRole(ch) }
+}
+
+// A Boa Parte (o iPad 9 do dono trava com ela): 17 faixas, 6:00.
+const A_BOA_PARTE: GroupMember[] = [
+  'Click', 'Guia', 'Bateria', 'Percussao', 'Baixo', 'Synth Bass', 'Violao 1', 'Violao 2', 'Violao 3',
+  'Guitarra 1', 'Guitarra 2', 'Guitarra 3', 'Guitarra 4', 'Teclado 1', 'Teclado 2', 'Teclado 3', 'Piano',
+].map((name, i) => member(`t${i}`, `${name}.wav`))
+
+const SIDE_6MIN_48K = 360 * 48_000 * 4 // 69,12 MB por lado
+
+describe('bytesFor', () => {
+  it('amostras x lados x 4 bytes (Float32)', () => {
+    expect(bytesFor(360, 48_000, 1)).toBe(69_120_000)
+    expect(bytesFor(360, 48_000, 2)).toBe(138_240_000)
+    expect(bytesFor(1, 44_100, 2)).toBe(352_800)
+  })
+
+  it('fração de amostra conta como uma amostra inteira', () => {
+    expect(bytesFor(1.00001, 44_100, 1)).toBe(44_101 * 4)
+  })
+
+  it('duração, taxa ou lados zerados, negativos ou inválidos dão 0', () => {
+    expect(bytesFor(0, 48_000, 2)).toBe(0)
+    expect(bytesFor(360, 0, 2)).toBe(0)
+    expect(bytesFor(360, 48_000, 0)).toBe(0)
+    expect(bytesFor(-1, 48_000, 2)).toBe(0)
+    expect(bytesFor(Number.NaN, 48_000, 2)).toBe(0)
+    expect(bytesFor(Number.POSITIVE_INFINITY, 48_000, 2)).toBe(0)
+  })
+})
+
+describe('GROUP_SIDES e CEILING_MB', () => {
+  it('grupo de 1 lado no lado fixo e de 2 no knob', () => {
+    expect(GROUP_SIDES).toEqual({ fixo: 1, knob: 2 })
+  })
+
+  it('tetos provisórios num lugar só: iPad 1100 MB, celular 700 MB', () => {
+    expect(CEILING_MB).toEqual({ ipad: 1100, celular: 700 })
+  })
+})
+
+describe('fits', () => {
+  it('cabe até o teto da classe, inclusive', () => {
+    expect(fits(1_100_000_000, 'ipad')).toBe(true)
+    expect(fits(1_100_000_001, 'ipad')).toBe(false)
+    expect(fits(700_000_000, 'celular')).toBe(true)
+    expect(fits(700_000_001, 'celular')).toBe(false)
+    expect(fits(0, 'celular')).toBe(true)
+  })
+
+  it('conta inválida nunca cabe', () => {
+    expect(fits(Number.NaN, 'ipad')).toBe(false)
+    expect(fits(Number.POSITIVE_INFINITY, 'ipad')).toBe(false)
+  })
+})
+
+describe('estimateSong', () => {
+  it('A Boa Parte: 2,35 GB faixa por faixa; juntando, 7 canais e cerca de 620 MB no lado fixo', () => {
+    const est = estimateSong(A_BOA_PARTE, 360, 48_000)
+    // 17 faixas x 2 lados.
+    expect(est.perTrack).toBe(17 * 2 * SIDE_6MIN_48K)
+    expect(est.perTrack).toBe(2_350_080_000)
+    expect(est.groupedChannels).toBe(7)
+    // 5 grupos de 1 lado mais Click e Guia com 2 lados cada (antes de saber se são mono): 9 lados.
+    expect(est.grouped.fixo).toBe(9 * SIDE_6MIN_48K)
+    expect(est.grouped.fixo).toBe(622_080_000)
+    // 5 grupos de 2 lados mais Click e Guia: 14 lados.
+    expect(est.grouped.knob).toBe(14 * SIDE_6MIN_48K)
+    expect(est.grouped.knob).toBe(967_680_000)
+  })
+
+  it('A Boa Parte nos tetos: faixa por faixa não cabe em nenhum; juntando cabe no iPad nas duas saídas e no celular só no lado fixo', () => {
+    const est = estimateSong(A_BOA_PARTE, 360, 48_000)
+    expect(fits(est.perTrack, 'ipad')).toBe(false)
+    expect(fits(est.perTrack, 'celular')).toBe(false)
+    expect(fits(est.grouped.fixo, 'ipad')).toBe(true)
+    expect(fits(est.grouped.knob, 'ipad')).toBe(true)
+    expect(fits(est.grouped.fixo, 'celular')).toBe(true)
+    expect(fits(est.grouped.knob, 'celular')).toBe(false)
+  })
+
+  it('sem família com duas faixas, juntar não muda nada: as faixas sozinhas contam 2 lados', () => {
+    const est = estimateSong([member('c', 'Click.wav'), member('g', 'Guia.wav'), member('b', 'Bass.wav'), member('d', 'Drums.wav')], 300, 44_100)
+    expect(est.groupedChannels).toBe(4)
+    expect(est.perTrack).toBe(4 * bytesFor(300, 44_100, 2))
+    expect(est.grouped).toEqual({ fixo: est.perTrack, knob: est.perTrack })
+  })
+
+  it('mistura de grupos e faixas sozinhas', () => {
+    // Bateria (2) vira grupo; Baixo sozinho; Click sozinho.
+    const est = estimateSong([member('c', 'Click.wav'), member('d1', 'Kick.wav'), member('d2', 'Snare.wav'), member('b', 'Bass.wav')], 200, 48_000)
+    const side = bytesFor(200, 48_000, 1)
+    expect(est.groupedChannels).toBe(3)
+    expect(est.perTrack).toBe(4 * 2 * side)
+    expect(est.grouped.fixo).toBe((1 + 2 + 2) * side)
+    expect(est.grouped.knob).toBe((2 + 2 + 2) * side)
+  })
+
+  it('duração 0 (música nova, ainda sem duração no registro) dá 0: quem chama mede a primeira faixa', () => {
+    expect(estimateSong(A_BOA_PARTE, 0, 48_000)).toEqual({ perTrack: 0, grouped: { fixo: 0, knob: 0 }, groupedChannels: 7 })
+  })
+
+  it('música sem faixa nenhuma', () => {
+    expect(estimateSong([], 360, 48_000)).toEqual({ perTrack: 0, grouped: { fixo: 0, knob: 0 }, groupedChannels: 0 })
+  })
+})
