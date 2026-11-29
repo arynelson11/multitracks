@@ -17,8 +17,9 @@ export function openExternalUrl(url: string) {
   if (bridge?.openExternalUrl) {
     bridge.openExternalUrl(url)
   } else {
-    // Fallback no navegador: abre em nova aba
-    window.open(url, '_blank')
+    // Fallback no navegador: abre em nova aba, sem o opener e sem o referrer (a página de fora não
+    // alcança o app; revisão da cifra, M9a).
+    window.open(url, '_blank', 'noopener,noreferrer')
   }
 }
 
