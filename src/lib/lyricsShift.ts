@@ -21,27 +21,18 @@ function tagSeconds(mm: string, ss: string, frac: string | undefined): number {
   return parseInt(mm, 10) * 60 + parseInt(ss, 10) + f
 }
 
-/** A marca de tempo mais cedo da LRC, de qualquer linha (também a vazia e a de só "♪"); nula sem nenhuma. */
-export function earliestLrcTime(lrc: string): number | null {
-  let earliest: number | null = null
-  for (const m of (lrc ?? '').matchAll(TIME_TAG)) {
-    const t = tagSeconds(m[1], m[2], m[3])
-    if (earliest == null || t < earliest) earliest = t
-  }
-  return earliest
-}
-
 /**
  * Soma `deltaS` a todos os tempos das linhas da LRC (também com várias marcas na mesma linha). O
  * texto e as tags de cabeçalho ([ar:], [ti:]...) ficam como estão; o tempo novo sai no formato
- * mm:ss.xx. O deslocamento que levaria alguma marca pra antes de 0:00 é recusado (nulo): antes o
- * tempo negativo virava 0 e juntava as frases em 0:00 (revisão da v1.4.30). Chegar a 0:00 exato pode.
+ * mm:ss.xx. O deslocamento que levaria alguma linha COM TEXTO pra antes de 0:00 é recusado (nulo):
+ * antes o tempo negativo virava 0 e juntava as frases em 0:00 (revisão da v1.4.30). As linhas vazias
+ * ou só com "♪" vão pra 0:00 (Ruling cifra-m6). Chegar a 0:00 exato pode.
  */
 export function shiftLrc(lrc: string, deltaS: number): string | null {
   if (!lrc || !Number.isFinite(deltaS) || deltaS === 0) return lrc
-  const earliest = earliestLrcTime(lrc)
+  const firstSung = firstSungTime(lrc)
   // Em milissegundos inteiros, pra 0,5 - 0,5 dar 0 e não um negativo de arredondamento.
-  if (earliest != null && Math.round((earliest + deltaS) * 1000) < 0) return null
+  if (firstSung != null && Math.round((firstSung + deltaS) * 1000) < 0) return null
   return lrc.replace(TIME_TAG, (_tag, mm: string, ss: string, frac: string | undefined) => lrcTag(tagSeconds(mm, ss, frac) + deltaS))
 }
 

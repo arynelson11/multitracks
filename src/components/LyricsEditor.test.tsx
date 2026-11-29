@@ -2,7 +2,7 @@
 // Letra e cifra na linguagem do palco (Parte 3, faixa C): a janela do palco (tamanho lg) e tudo
 // o que o editor fazia (buscar a letra, abas Letra e Cifra, salvar e dizer onde salvou).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { LyricsEditor } from './LyricsEditor'
 import { searchLyrics } from '../lib/supabase'
 import { openExternalUrl } from '../lib/desktop'
@@ -93,39 +93,47 @@ describe('Letra e cifra: o ajuste do tempo da letra sincronizada', () => {
     expect(await salvo(onSave)).toBe(LRC)
   })
 
-  // Revisão da v1.4.30 (minor): o deslocamento que levaria alguma marca abaixo de 0:00 é recusado, em
-  // vez de juntar as frases em 0:00.
-  it('o tempo que levaria a letra pra antes de 0:00 é recusado: o campo volta, a frase curta aparece e a letra não muda', async () => {
-    const onSave = abrirSync()
-    // A 1ª marca está em 0:01 e a 1ª frase em 0:05: pedir a frase em 0:03 levaria a marca pra antes de 0:00.
-    fireEvent.change(campo(), { target: { value: '0:03' } })
+  // Ruling cifra-m6: a linha vazia (ou só com ♪) vai pra 0:00 e não segura o ajuste; só a linha com
+  // texto não passa de 0:00.
+  it('a linha vazia vai pra 0:00: com [00:00.00] vazia e a 1ª frase em 0:20, pedir 0:15 vale', async () => {
+    const onSave = vi.fn<SaveFn>(async () => true)
+    render(<LyricsEditor song={{ ...SONG, lyricsSynced: '[00:00.00]\n[00:20.00]Primeira frase\n[00:24.00]Segunda frase' } as unknown as Song} onSave={onSave} onClose={vi.fn()} />)
+    fireEvent.change(campo(), { target: { value: '0:15' } })
     fireEvent.blur(campo())
-    expect(campo().value).toBe('0:05')
-    expect(screen.getByRole('status').textContent).toBe('Esse tempo levaria a letra pra antes de 0:00.')
-    // Um ajuste que dá certo tira a frase.
-    fireEvent.click(screen.getByRole('button', { name: '+0,5 s' }))
-    expect(screen.queryByText('Esse tempo levaria a letra pra antes de 0:00.')).toBeNull()
-    expect(await salvo(onSave)).toBe('[ar:Teste]\n[00:01.50]\n[00:05.50]Primeira frase\n[00:10.00]Segunda frase')
+    expect(campo().value).toBe('0:15')
+    expect(await salvo(onSave)).toBe('[00:00.00]\n[00:15.00]Primeira frase\n[00:19.00]Segunda frase')
   })
 
-  it('com a 1ª marca a menos de 0,5 s, o \u22120,5 s fica desligado; com 0,5 s, ligado', () => {
+  it('o \u22120,5 s fica desligado só pela 1ª linha com texto (a menos de 0,5 s); a linha vazia não conta', () => {
     const comMarca = (lrc: string) => {
       cleanup()
       render(<LyricsEditor song={{ ...SONG, lyricsSynced: lrc } as unknown as Song} onSave={vi.fn<SaveFn>(async () => true)} onClose={vi.fn()} />)
       return screen.getByRole('button', { name: '\u22120,5 s' }) as HTMLButtonElement
     }
-    expect(comMarca('[00:00.40]\n[00:05.00]Primeira frase').disabled).toBe(true)
-    expect(comMarca('[00:00.50]\n[00:05.00]Primeira frase').disabled).toBe(false)
+    expect(comMarca('[00:00.00]\n[00:00.40]Primeira frase').disabled).toBe(true)
+    expect(comMarca('[00:00.00]\n[00:00.50]Primeira frase').disabled).toBe(false)
+    expect(comMarca('[00:00.40]\n[00:05.00]Primeira frase').disabled).toBe(false)
     expect(comMarca('[00:00.00]Primeira frase').disabled).toBe(true)
     // O +0,5 s continua ligado.
     expect((screen.getByRole('button', { name: '+0,5 s' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
-  it('o \u22120,5 s que desliga no toque passa o foco pro +0,5 s (o foco não cai na página)', () => {
+  // Revisão da cifra, M9b: a região que fala a recusa fica sempre na página (vazia sem frase), pro
+  // leitor de tela anunciar quando a frase entra.
+  it('a região da frase da recusa fica sempre no quadro, vazia quando não há frase', () => {
     abrirSync()
+    const quadro = document.querySelector<HTMLElement>('[data-lyrics-synced]')!
+    const regiao = within(quadro).getByRole('status')
+    expect(regiao.textContent).toBe('')
+    fireEvent.click(screen.getByRole('button', { name: '+0,5 s' }))
+    expect(within(quadro).getByRole('status')).toBe(regiao)
+  })
+
+  it('o \u22120,5 s que desliga no toque passa o foco pro +0,5 s (o foco não cai na página)', () => {
+    render(<LyricsEditor song={{ ...SONG, lyricsSynced: '[00:01.00]Primeira frase\n[00:05.00]Segunda frase' } as unknown as Song} onSave={vi.fn<SaveFn>(async () => true)} onClose={vi.fn()} />)
     const menos = screen.getByRole('button', { name: '\u22120,5 s' }) as HTMLButtonElement
     const mais = screen.getByRole('button', { name: '+0,5 s' })
-    // A 1ª marca em 0:01: o primeiro toque leva pra 0:00,5 e o botão continua ligado, com o foco.
+    // A 1ª frase em 0:01: o primeiro toque leva pra 0:00,5 e o botão continua ligado, com o foco.
     menos.focus()
     fireEvent.click(menos)
     expect(menos.disabled).toBe(false)

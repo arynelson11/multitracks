@@ -1,7 +1,7 @@
 // O ajuste do tempo da letra sincronizada (2026-11-29, pedido do dono pra "A Boa Parte"): a LRC
 // inteira anda junto. LRC inventada, nunca letra de verdade.
 import { describe, expect, it } from 'vitest'
-import { earliestLrcTime, firstSungTime, formatTimeInput, parseTimeInput, shiftLrc } from './lyricsShift'
+import { firstSungTime, formatTimeInput, parseTimeInput, shiftLrc } from './lyricsShift'
 
 describe('shiftLrc', () => {
   it('soma o deslocamento em todos os tempos, também com várias marcas na linha, no formato mm:ss.xx', () => {
@@ -9,18 +9,26 @@ describe('shiftLrc', () => {
     expect(shiftLrc(lrc, 10)).toBe('[ar:Artista Teste]\n[ti:Música Teste]\n[00:15.20] Linha um\n[01:09.90]Linha dois\n[01:12.12][01:40.00] Repete')
   })
 
-  // Revisão da v1.4.30 (minor): antes o tempo negativo virava 0 e juntava as frases em 0:00. Agora o
-  // deslocamento que levaria alguma marca abaixo de 0 é recusado (nulo) e a letra fica como estava.
-  it('o deslocamento que levaria alguma marca abaixo de 0 é recusado (nulo)', () => {
+  // Revisão da v1.4.30 (minor): antes o tempo negativo virava 0 e juntava as frases em 0:00. Ruling
+  // cifra-m6: o deslocamento que levaria alguma linha COM TEXTO pra antes de 0:00 é recusado (nulo);
+  // as linhas vazias ou só com "♪" vão pra 0.
+  it('o deslocamento que levaria alguma linha com texto pra antes de 0:00 é recusado (nulo)', () => {
     expect(shiftLrc('[00:02.00]Um\n[00:10.50]Dois', -5)).toBeNull()
-    expect(shiftLrc('[00:00.49]\n[00:05.00]Um', -0.5)).toBeNull()
-    // A marca mais cedo não precisa ser a primeira linha.
+    // A linha com texto mais cedo não precisa ser a primeira linha.
     expect(shiftLrc('[00:05.00]Um\n[00:01.00]Antes', -2)).toBeNull()
+    // Várias marcas na mesma linha: conta a mais cedo.
+    expect(shiftLrc('[00:08.00][00:01.00]Repete', -2)).toBeNull()
+  })
+
+  it('a linha vazia ou só com ♪ vai pra 0:00 e não segura o deslocamento', () => {
+    expect(shiftLrc('[00:00.00]\n[00:20.00]Primeira frase', -5)).toBe('[00:00.00]\n[00:15.00]Primeira frase')
+    expect(shiftLrc('[00:03.00]\u266a\n[00:10.00]Um', -5)).toBe('[00:00.00]\u266a\n[00:05.00]Um')
+    expect(shiftLrc('[00:00.49]\n[00:05.00]Um', -0.5)).toBe('[00:00.00]\n[00:04.50]Um')
   })
 
   it('chegar a 0:00 exato pode', () => {
     expect(shiftLrc('[00:02.00]Um\n[00:10.50]Dois', -2)).toBe('[00:00.00]Um\n[00:08.50]Dois')
-    expect(shiftLrc('[00:00.50]\n[00:05.00]Um', -0.5)).toBe('[00:00.00]\n[00:04.50]Um')
+    expect(shiftLrc('[00:00.50]Um\n[00:05.00]Dois', -0.5)).toBe('[00:00.00]Um\n[00:04.50]Dois')
   })
 
   it('marca sem fração e com milésimos sai em centésimos; linha sem texto e sem marca fica igual', () => {
@@ -30,18 +38,6 @@ describe('shiftLrc', () => {
   it('deslocamento zero ou LRC vazia não mudam nada', () => {
     expect(shiftLrc('[00:05.20]Um', 0)).toBe('[00:05.20]Um')
     expect(shiftLrc('', 3)).toBe('')
-  })
-})
-
-describe('earliestLrcTime', () => {
-  it('a marca mais cedo da LRC, de qualquer linha (também a vazia e a de várias marcas)', () => {
-    expect(earliestLrcTime('[ti:Teste]\n[00:03.00]♪\n[00:40.00][00:01.20]Repete\nsem marca')).toBe(1.2)
-    expect(earliestLrcTime('[00:00.40]\n[00:05.00]Primeira frase')).toBe(0.4)
-  })
-
-  it('sem nenhuma marca, nulo', () => {
-    expect(earliestLrcTime('[ar:Artista]\nsem marca')).toBeNull()
-    expect(earliestLrcTime('')).toBeNull()
   })
 })
 

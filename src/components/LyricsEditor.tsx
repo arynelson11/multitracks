@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Loader2, Save, Search, Sparkles } from 'lucide-react';
 import { searchLyrics } from '../lib/supabase';
 import { lyricsSaveBlocked, lyricsSongOf, type LyricsData, type LyricsSaveResult, type LyricsSong } from '../lib/lyricsSave';
-import { earliestLrcTime, firstSungTime, formatTimeInput, parseTimeInput, shiftLrc } from '../lib/lyricsShift';
+import { firstSungTime, formatTimeInput, parseTimeInput, shiftLrc } from '../lib/lyricsShift';
 import { CHORD_SHEET_KEYS, chordKeyName, chordSheetKey, setChordSheetKey } from '../lib/chordTranspose';
 import { chordSearchUrl } from '../lib/chordSearch';
 import { openExternalUrl } from '../lib/desktop';
@@ -71,9 +71,9 @@ export function LyricsEditor({ song: songProp, songInPlaylist = true, onSave, on
   // multitrack pode começar antes ou depois. O campo mostra quando a 1ª frase é cantada; escrever outro
   // tempo (ao sair do campo ou no Enter) ou tocar nos botões desloca a letra inteira, e o Salvar grava.
   const firstSung = lyricsSynced ? firstSungTime(lyricsSynced) : null;
-  // O −0,5 s fica desligado com a 1ª marca a menos de 0,5 s (iria pra antes de 0:00).
-  const earliest = lyricsSynced ? earliestLrcTime(lyricsSynced) : null;
-  const canNudgeBack = earliest == null || Math.round((earliest - NUDGE_S) * 1000) >= 0;
+  // O −0,5 s fica desligado com a 1ª linha com texto a menos de 0,5 s (iria pra antes de 0:00); as
+  // linhas vazias ou só com ♪ não contam, vão pra 0:00 (Ruling cifra-m6).
+  const canNudgeBack = firstSung == null || Math.round((firstSung - NUDGE_S) * 1000) >= 0;
   const [timeDraft, setTimeDraft] = useState<string | null>(null);
   const [shiftMsg, setShiftMsg] = useState<string | null>(null);
   const shiftSynced = (delta: number) => {
@@ -84,10 +84,10 @@ export function LyricsEditor({ song: songProp, songInPlaylist = true, onSave, on
     setShiftMsg(null);
     setLyricsSynced(shifted);
   };
-  // O toque que leva a 1ª marca a menos de 0,5 s desliga o −0,5 s: o foco vai antes pro +0,5 s, pra não
-  // cair na página (a regra dos botões que desligam, revisão das telas I1).
+  // O toque que leva a 1ª linha com texto a menos de 0,5 s desliga o −0,5 s: o foco vai antes pro
+  // +0,5 s, pra não cair na página (a regra dos botões que desligam, revisão das telas I1).
   const nudgeBack = () => {
-    const willDisable = earliest != null && Math.round((earliest - 2 * NUDGE_S) * 1000) < 0;
+    const willDisable = firstSung != null && Math.round((firstSung - 2 * NUDGE_S) * 1000) < 0;
     shiftSynced(-NUDGE_S);
     if (willDisable) contentRef.current?.querySelector<HTMLButtonElement>('[data-nudge="forward"]')?.focus({ preventScroll: true });
   };
@@ -222,7 +222,9 @@ export function LyricsEditor({ song: songProp, songInPlaylist = true, onSave, on
                           <Button data-nudge="back" disabled={!canNudgeBack} onClick={nudgeBack}>{'\u22120,5 s'}</Button>
                           <Button data-nudge="forward" onClick={() => shiftSynced(NUDGE_S)}>+0,5 s</Button>
                         </div>
-                        {shiftMsg && <p role="status" className="text-ps-sm font-semibold leading-snug text-pretty text-ps-alert">{shiftMsg}</p>}
+                        {/* A região fica sempre aqui (vazia sem frase), pro leitor de tela anunciar quando a frase
+                            entra (revisão da cifra, M9b); vazia, o empty:-mt-2 desfaz o vão do gap-2. */}
+                        <p role="status" className="text-ps-sm font-semibold leading-snug text-pretty text-ps-alert empty:-mt-2">{shiftMsg}</p>
                         <p className="text-ps-sm leading-snug text-pretty text-ps-mut">
                           Letra adiantada ou atrasada? Aqui fica o tempo da 1ª linha da letra: veja no TEMPO do palco quando a voz canta essa linha e escreva aqui.
                         </p>
