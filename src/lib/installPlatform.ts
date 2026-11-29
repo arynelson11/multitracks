@@ -4,14 +4,19 @@
 
 export type InstallPlatform = 'ios' | 'android' | 'desktop'
 
-export function detectInstallPlatform(): InstallPlatform {
-  if (typeof navigator === 'undefined') return 'desktop'
-  const ua = navigator.userAgent
+// A regra pura, pelo user agent e pelos pontos de toque da tela. Também é a base do perfil de pouca
+// memória (src/lib/memoryProfile.ts), pra o teste do iPad ficar num lugar só.
+export function installPlatformFrom(ua: string, maxTouchPoints: number): InstallPlatform {
   // iPadOS no Safari se apresenta como Mac; a diferença é ter tela de toque.
-  const isIPadOS = /Macintosh/.test(ua) && navigator.maxTouchPoints > 1
+  const isIPadOS = /Macintosh/.test(ua) && maxTouchPoints > 1
   if (/iPhone|iPad|iPod/.test(ua) || isIPadOS) return 'ios'
   if (/Android/.test(ua)) return 'android'
   return 'desktop'
+}
+
+export function detectInstallPlatform(): InstallPlatform {
+  if (typeof navigator === 'undefined') return 'desktop'
+  return installPlatformFrom(navigator.userAgent, navigator.maxTouchPoints)
 }
 
 export function isRunningInstalled(): boolean {
