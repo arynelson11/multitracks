@@ -11,6 +11,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.4.30',
+    date: '2026-11-29',
+    title: 'Letra no tempo da sua multitrack',
+    items: [
+      'Na Letra e cifra, a letra sincronizada ganhou o ajuste de tempo: escreva quando a voz começa a 1ª frase, ou use os botões de meio segundo.',
+      'O ajuste vale pro celular da banda, pro teleprompter e pro Holyrics.',
+    ],
+  },
+  {
     version: '1.4.29',
     date: '2026-11-29',
     title: 'O Holyrics no tempo do playback',
