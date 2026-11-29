@@ -11,6 +11,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.4.29',
+    date: '2026-11-29',
+    title: 'O Holyrics no tempo do playback',
+    items: [
+      'O Holyrics troca o slide na hora em que cada frase é cantada, guiado pela letra sincronizada da música.',
+      'Se a letra for fechada no Holyrics, ela volta no próximo PLAY, sem tirar da tela um versículo ou aviso.',
+      'Sem letra sincronizada, o Holyrics segue pelas seções da música, como antes.',
+      'O teleprompter mostra a frase que está sendo cantada e a próxima, pela letra sincronizada da música.',
+    ],
+  },
+  {
     version: '1.4.28',
     date: '2026-11-28',
     title: 'Integração com o Holyrics',
