@@ -3,7 +3,7 @@
 // família de uma faixa só sem grupo. A tabela tem de bater com as classes de cor do mixer.
 import { describe, expect, it } from 'vitest'
 import { channelFamily, FAMILY_COLOR, resolveChannelRole, type ChannelFamily, type ChannelIdentity } from './channelNames'
-import { GROUPS, groupKeyFor, planGroups, type GroupKey, type GroupMember } from './familyGroups'
+import { GROUPS, groupChannelId, groupKeyFor, isGroupChannelId, planGroups, type GroupKey, type GroupMember } from './familyGroups'
 
 // Como a montagem vai ler cada faixa: a família e o papel pelas regras do mixer.
 const member = (ch: ChannelIdentity): GroupMember => ({ id: ch.id, family: channelFamily(ch), role: resolveChannelRole(ch) })
@@ -179,5 +179,31 @@ describe('planGroups', () => {
 
   it('lista vazia não dá grupo nenhum', () => {
     expect(planGroups([])).toEqual({ groupOf: {}, alone: [] })
+  })
+})
+
+// O id do canal do grupo (T2): a gravação reconhece o grupo pelo id e nunca grava ele no registro nem
+// no .zip. Forma `<id da música>:grupo:<chave>`, uma por chave do GROUPS.
+describe('id do grupo', () => {
+  it('é <id da música>:grupo:<chave>, um por chave, e todos são reconhecidos', () => {
+    expect(groupChannelId('s1', 'bateria')).toBe('s1:grupo:bateria')
+    const songId = '6f1c2e9a-0b7d-4c3e-9f20-1a2b3c4d5e6f'
+    const ids = (Object.keys(GROUPS) as GroupKey[]).map((key) => groupChannelId(songId, key))
+    expect(ids).toEqual(['bateria', 'baixo', 'violoes', 'guitarras', 'teclados', 'vozes', 'outros'].map((k) => `${songId}:grupo:${k}`))
+    expect(new Set(ids).size).toBe(7)
+    expect(ids.every(isGroupChannelId)).toBe(true)
+  })
+
+  it('o id de faixa de verdade (uuid, faixa da separação, id antigo) nunca é de grupo', () => {
+    for (const id of ['a', 'vb', '6f1c2e9a-0b7d-4c3e-9f20-1a2b3c4d5e6f', 'sep_1:0', 'grupo', 'bateria', 's1:grupobateria', '']) {
+      expect(isGroupChannelId(id)).toBe(false)
+    }
+  })
+
+  it('qualquer id com a marca :grupo: conta como grupo (na dúvida, não grava)', () => {
+    expect(isGroupChannelId('s1:grupo:qualquer')).toBe(true)
+    expect(isGroupChannelId(':grupo:')).toBe(true)
+    // Do registro pode vir qualquer coisa: o que não é texto não é grupo.
+    for (const v of [undefined, null, 42, {}]) expect(isGroupChannelId(v as unknown as string)).toBe(false)
   })
 })

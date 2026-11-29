@@ -74,3 +74,18 @@ export function planGroups(channels: readonly GroupMember[]): GroupPlan {
   })
   return { groupOf, alone }
 }
+
+// O canal do grupo tem um id próprio, `<id da música>:grupo:<chave>`, que nunca é de faixa de
+// verdade (as faixas têm uuid). A gravação (repertoireSchema.ts) reconhece o grupo por ele: o
+// registro e o .zip só levam as faixas originais, nunca o grupo.
+const GROUP_ID_MARK = ':grupo:'
+
+/** O id do canal do grupo da chave nesta música. */
+export function groupChannelId(songId: string, key: GroupKey): string {
+  return `${songId}${GROUP_ID_MARK}${key}`
+}
+
+/** É canal de grupo: qualquer id com a marca `:grupo:` (na dúvida, não grava). O que não é texto não é. */
+export function isGroupChannelId(id: string): boolean {
+  return typeof id === 'string' && id.includes(GROUP_ID_MARK)
+}
