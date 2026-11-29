@@ -671,6 +671,61 @@ describe('useHolyricsFollow: pulo e LOOP no modo pelo tempo', () => {
   })
 })
 
+// Ruling holyrics-f9 (rodada 2 da v1.4.29): com o F9 (tela vazia, slide_type "blank"), o F10 (tela
+// preta, "black") ou o fundo ("wallpaper"), o app não troca o slide; a próxima troca tenta de novo.
+describe('useHolyricsFollow: F9, F10 e o fundo no Holyrics', () => {
+  const LRC = ['[00:12.00]linha a1', '[00:20.00]linha a2', '[00:31.00]refrão x', '[00:46.00]linha b1'].join('\n')
+  const SECOES = [{ time: 10, name: 'Verso' }, { time: 30, name: 'Refrão' }, { time: 45, name: 'Verso 2' }]
+  const reads = (fake: ReturnType<typeof fakeHolyrics>) => fake.of('GetCurrentPresentation').length
+
+  it('modo pelo tempo com a tela vazia do F9: a troca não manda nada e não repete a leitura no tique seguinte', async () => {
+    const fake = fakeHolyrics()
+    const h = setup(fake, { isPlaying: true, markers: SECOES, lyricsSynced: LRC })
+    await flush(0)
+    await goTo(h, 11)
+    expect(fake.gotos()).toEqual([1])
+    fake.setSlideType('blank')
+    await goTo(h, 19)
+    const depois = reads(fake)
+    for (const s of [19.5, 20, 25]) await goTo(h, s)
+    expect(reads(fake)).toBe(depois)
+    await goTo(h, 30)
+    expect(reads(fake)).toBe(depois + 1)
+    expect(fake.gotos()).toEqual([1])
+    fake.setSlideType('default')
+    await goTo(h, 45)
+    expect(fake.gotos()).toEqual([1, 4])
+  })
+
+  it('com default ou sem slide_type (Holyrics antigo), manda como antes', async () => {
+    for (const tipo of ['default', undefined]) {
+      const fake = fakeHolyrics()
+      fake.setSlideType(tipo)
+      const h = setup(fake, { isPlaying: true, markers: SECOES, lyricsSynced: LRC })
+      await flush(0)
+      for (const s of [11, 19, 30, 45]) await goTo(h, s)
+      expect(fake.gotos()).toEqual([1, 2, 3, 4])
+    }
+  })
+
+  it('modo pelas seções com a tela preta do F10 ou o fundo: a seção nova não manda o slide', async () => {
+    for (const tipo of ['black', 'wallpaper']) {
+      const fake = fakeHolyrics()
+      const h = setup(fake, { isPlaying: true })
+      await flush(0)
+      await goTo(h, 9)
+      fake.setSlideType(tipo)
+      await goTo(h, 29)
+      const depois = reads(fake)
+      await goTo(h, 35)
+      expect(reads(fake)).toBe(depois)
+      fake.setSlideType(undefined)
+      await goTo(h, 49)
+      expect(fake.gotos()).toEqual([1, 4])
+    }
+  })
+})
+
 describe('useHolyricsFollow: o Holyrics que falha nunca segura o palco', () => {
   it('pedido que nunca responde não segura o envio seguinte: no prazo, o próximo sai', async () => {
     const fake = fakeHolyrics({ hang: (a, body) => a === 'ActionGoToIndex' && (body as { index: number }).index === 1 })

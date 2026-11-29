@@ -84,6 +84,14 @@ function isOurs(data: unknown, lyricsId: string, title: string): data is Record<
   return data.type === 'song'
 }
 
+/**
+ * O Holyrics com a tela limpa pelo operador: F9 (tela vazia, "blank"), F10 (tela preta, "black") ou o
+ * fundo ("wallpaper"), no `slide_type` da apresentação (2.20 ou mais novo). Aí o app não troca o
+ * slide (Ruling holyrics-f9, rodada 2 da v1.4.29); sem o campo (Holyrics antigo), manda como antes.
+ */
+const CLEAR_SCREENS = new Set(['wallpaper', 'blank', 'black'])
+const isClearScreen = (data: Record<string, unknown>) => typeof data.slide_type === 'string' && CLEAR_SCREENS.has(data.slide_type)
+
 function slidesOf(data: Record<string, unknown>): HolyricsSlide[] | null {
   if (!Array.isArray(data.slides) || data.slides.length === 0) return null
   return data.slides.map((s, i) => {
@@ -239,6 +247,8 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
     // Tela vazia (o Esc no meio da música): a seção nova reabre a letra no slide dela (2026-11-29).
     if (now.data === null) return reshow(gen, song, () => planOf(song, markers)[target], () => byDescription(target, markers))
     if (!song.lyricsId || !isOurs(now.data, song.lyricsId, song.title)) return
+    // Tela limpa pelo F9, F10 ou o fundo: a seção conta como mandada e a próxima troca tenta de novo.
+    if (isClearScreen(now.data)) return
     if (askSlides) {
       const slides = slidesOf(now.data)
       if (slides) {
@@ -355,6 +365,8 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
     if (!live(gen) || !now.ok) return
     if (now.data === null) return reopen ? reshow(gen, song, () => slide) : undefined
     if (!song.lyricsId || !isOurs(now.data, song.lyricsId, song.title)) return
+    // Tela limpa pelo F9, F10 ou o fundo: a frase conta como mandada e a próxima troca tenta de novo.
+    if (isClearScreen(now.data)) return
     if (now.data.slide_number === slide + 1) return
     await send('ActionGoToIndex', { index: slide })
   }
