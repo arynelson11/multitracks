@@ -4,13 +4,16 @@
 // embaixo, pelo tempo da música. Com a cifra (v1.4.31), a escolha "Letra | Cifra", lembrada no
 // aparelho: a cifra no tom que o palco toca, em fonte mono e no maior tamanho em que a linha mais
 // comprida cabe. Não trata tecla nenhuma: Espaço, setas e Esc continuam com o palco por baixo
-// (tocar, pular, cancelar o pulo); as abas ficam com as setas e o Espaço delas (Ruling T18-atalho).
+// (tocar, pular, cancelar o pulo). Como na casca do palco (Ruling T18-foco), o toque ou o clique nas
+// abas e no X não deixa o foco neles: o Espaço e a seta seguintes continuam com o palco; só com o
+// foco vindo do Tab a aba fica com as setas e o Espaço dela (Ruling T18-atalho).
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type React from 'react'
 import { X } from 'lucide-react'
 import { IconButton, ProgressBar, TabPanel, Tabs } from './ui'
 import { lrcNow, parseLrc } from '../lib/holyrics/lyricsTime'
 import { chordSheetForStage } from '../lib/chordTranspose'
+import { keepPointerFocusOff } from './stage/pointerFocus'
 
 export interface TeleprompterProps {
   /** Nome da música aberta (nulo sem música). */
@@ -136,7 +139,7 @@ export function Teleprompter({ songName, hasMarkers, marker, lyricsSynced, chord
   ) : null
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-ps-ink-0 font-ps-sans text-ps-bone">
+    <div className="fixed inset-0 z-50 flex flex-col bg-ps-ink-0 font-ps-sans text-ps-bone" onMouseDownCapture={keepPointerFocusOff}>
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-ps-line px-ps-gutter py-2">
         <h2 className="ps-label">Teleprompter</h2>
         {hasChords && <Tabs id={tabsId} aria-label="Letra ou cifra" tabs={VIEW_TABS} value={view} onChange={choose} />}

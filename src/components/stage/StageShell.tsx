@@ -10,6 +10,7 @@ import { Led, cx } from '../ui'
 import { MeterEditor } from './MeterEditor'
 import { MidStrip } from './MidStrip'
 import { PadPanel } from './PadPanel'
+import { keepPointerFocusOff } from './pointerFocus'
 import type { PadPanelProps } from './PadPanel'
 import { usePanelDismiss } from './panelDismiss'
 import { SectionEditBar } from './SectionEditBar'
@@ -81,31 +82,6 @@ function outputAlertText(warning: OutputWarning | null, plan: OutputPlan): strin
   if (warning === null) return null
   const text = OUTPUT_WARNING_TEXT[warning]
   return warning === 'poucos-canais' ? `${text} Agora: ${outputSummary(plan)}.` : text
-}
-
-/**
- * Controles do palco que não pegam foco com toque ou clique (Ruling T18-foco): o foco só chega
- * pelo Tab. Campo de texto continua pegando (é onde se digita).
- */
-const POINTER_NO_FOCUS =
-  'button, summary, [role="button"], [role="tab"], [role="radio"], [role="slider"], [role="switch"], [role="checkbox"], [role="option"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]'
-const TEXT_FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])'
-
-/**
- * Toque ou clique num botão ou controle do palco: segura o mousedown (o navegador não põe o foco
- * nele) e tira o foco de quem estava com ele. Assim o Espaço seguinte sempre toca ou pausa e nunca
- * reaperta o botão tocado (reapertar a seção armada cancelaria o pulo), e a seta do pedal troca de
- * seção em vez de mexer no fader que acabou de ser arrastado. O click, o arrasto (eventos de
- * ponteiro) e o duplo clique seguem normais; pelo Tab, Espaço e Enter continuam no botão.
- */
-function keepPointerFocusOff(e: React.MouseEvent): void {
-  const el = e.target instanceof Element ? e.target : null
-  if (!el || el.closest(TEXT_FIELD)) return
-  const control = el.closest(POINTER_NO_FOCUS)
-  if (!control) return
-  e.preventDefault()
-  const active = document.activeElement
-  if (active instanceof HTMLElement && active !== document.body && !control.contains(active)) active.blur()
 }
 
 /** Vão entre o selo ONLINE e o aviso de saídas, e do aviso até o menu (o gap-3 da barra). */

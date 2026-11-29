@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Teleprompter, type TeleprompterProps } from './Teleprompter'
 import { oldLanguageClasses } from '../test/psLanguage'
+import { stageKeyAction } from './stage/stageKeys'
 
 afterEach(cleanup)
 
@@ -262,6 +263,65 @@ describe('Teleprompter: a cifra', () => {
     abrir({ chords: CIFRA })
     fireEvent.click(aba('Cifra'))
     expect(oldLanguageClasses(document.body)).toEqual([])
+  })
+})
+
+// Ruling T18-foco também no teleprompter (revisão da cifra, I1): ele é desenhado pelo App, fora da casca
+// do palco, então segura o mousedown dos botões e das abas do mesmo jeito. Tocar em CIFRA não deixa o
+// foco na aba: o Espaço continua tocando ou pausando e a seta do pedal continua armando a seção.
+describe('Teleprompter: o toque não deixa o foco nas abas', () => {
+  const CIFRA = 'Tom: E\nE  B\nUma frase inventada'
+  /** O atalho do palco (a mesma regra do useStageShortcuts), escutando a janela na bolha. */
+  function palco() {
+    const acoes: string[] = []
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target instanceof Element ? e.target : null
+      const action = stageKeyAction({
+        code: e.code, key: e.key, shiftKey: e.shiftKey, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, repeat: e.repeat,
+        defaultPrevented: e.defaultPrevented, targetTag: target?.tagName, targetEditable: false, targetRole: target?.getAttribute('role') ?? undefined,
+      }, { editMode: false, sectionCount: 4 })
+      if (action) { acoes.push(action.kind); e.preventDefault() }
+    }
+    window.addEventListener('keydown', onKey)
+    return { acoes, sair: () => window.removeEventListener('keydown', onKey) }
+  }
+  const tocar = (el: Element) => {
+    const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true, detail: 1 })
+    el.dispatchEvent(down)
+    fireEvent.click(el)
+    return down
+  }
+  const tecla = (el: Element, code: string, key: string) => fireEvent.keyDown(el, { code, key })
+
+  beforeEach(() => localStorage.clear())
+
+  it('o mousedown na aba fica segurado, o foco que o Tab tinha deixado sai, e o Espaço e a seta continuam com o palco', () => {
+    const p = palco()
+    abrir({ chords: CIFRA })
+    const letra = screen.getByRole('tab', { name: 'Letra' })
+    const cifraTab = screen.getByRole('tab', { name: 'Cifra' })
+    letra.focus() // como o Tab
+    expect(tocar(cifraTab).defaultPrevented).toBe(true)
+    expect(cifraTab.getAttribute('aria-selected')).toBe('true')
+    expect(document.activeElement).toBe(document.body)
+    tecla(document.activeElement!, 'Space', ' ')
+    tecla(document.activeElement!, 'ArrowRight', 'ArrowRight')
+    expect(p.acoes).toEqual(['togglePlay', 'stepSection'])
+    // A seta não trocou a aba.
+    expect(cifraTab.getAttribute('aria-selected')).toBe('true')
+    p.sair()
+  })
+
+  it('o X também não pega o foco no toque; pelo Tab, a aba fica com o Espaço e as setas dela', () => {
+    const p = palco()
+    abrir({ chords: CIFRA })
+    expect(tocar(screen.getByRole('button', { name: 'Fechar o teleprompter' })).defaultPrevented).toBe(true)
+    const letra = screen.getByRole('tab', { name: 'Letra' })
+    letra.focus()
+    tecla(letra, 'ArrowRight', 'ArrowRight')
+    expect(screen.getByRole('tab', { name: 'Cifra' }).getAttribute('aria-selected')).toBe('true')
+    expect(p.acoes).toEqual([])
+    p.sair()
   })
 })
 
