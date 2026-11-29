@@ -18,6 +18,8 @@ import { keepPointerFocusOff } from './stage/pointerFocus'
 export interface TeleprompterProps {
   /** Nome da música aberta (nulo sem música). */
   songName: string | null
+  /** A id da música aberta: com outra música, a cifra volta pro começo (revisão da cifra, M2). */
+  songId?: string | null
   /** A música tem seções marcadas. */
   hasMarkers: boolean
   /** Seção em que a música está agora (nula antes da primeira). */
@@ -70,12 +72,21 @@ const CHORDS_MAX_PX = 48
  * agora; mede de novo quando a cifra muda, quando a caixa muda de LARGURA e quando a fonte carrega. A
  * altura da caixa muda com o próprio tamanho (e com a barra de rolagem de lado), e medir de novo por
  * ela poderia fazer o tamanho ir e voltar; por isso o aviso com a mesma largura não conta. Abaixo do
- * mínimo, a caixa rola de lado (só ela, nunca a página).
+ * mínimo, a caixa rola de lado (só ela, nunca a página). A caixa não encolhe na coluna (shrink-0): quem
+ * rola de cima pra baixo é o painel, que guarda o lugar da barra (revisão da cifra, M1). Cada música
+ * monta uma caixa nova (key pela música) e o painel volta pro começo; mudar o tom só troca o texto e
+ * mantém a rolagem (M2).
  */
 function ChordSheet({ text }: { text: string }) {
   const boxRef = useRef<HTMLDivElement>(null)
   const preRef = useRef<HTMLPreElement>(null)
   const [fontPx, setFontPx] = useState(CHORDS_MAX_PX)
+
+  // Ao montar (outra música, ou a aba Cifra aberta agora): o painel que rola volta pro começo.
+  useLayoutEffect(() => {
+    const panel = boxRef.current?.parentElement
+    if (panel) panel.scrollTop = 0
+  }, [])
 
   useLayoutEffect(() => {
     const box = boxRef.current
@@ -106,7 +117,7 @@ function ChordSheet({ text }: { text: string }) {
 
   return (
     // data-scroll-reach: o que passa da borda chega rolando de lado, dentro da caixa (verificador de layout).
-    <div ref={boxRef} data-teleprompter-chords="" data-scroll-reach="" className="my-auto w-full min-w-0 max-w-full overflow-x-auto">
+    <div ref={boxRef} data-teleprompter-chords="" data-scroll-reach="" className="my-auto w-full min-w-0 max-w-full shrink-0 overflow-x-auto">
       <pre ref={preRef} className="mx-auto w-max whitespace-pre font-ps-mono leading-relaxed text-ps-bone" style={{ fontSize: `${fontPx}px` }}>
         {text}
       </pre>
@@ -114,7 +125,7 @@ function ChordSheet({ text }: { text: string }) {
   )
 }
 
-export function Teleprompter({ songName, hasMarkers, marker, lyricsSynced, chords, originalKey, pitch = 0, currentTime, duration, onClose }: TeleprompterProps) {
+export function Teleprompter({ songName, songId, hasMarkers, marker, lyricsSynced, chords, originalKey, pitch = 0, currentTime, duration, onClose }: TeleprompterProps) {
   const progress = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0
   const tabsId = useId()
   const hasChords = !!chords?.trim()
@@ -149,7 +160,7 @@ export function Teleprompter({ songName, hasMarkers, marker, lyricsSynced, chord
       {/* my-auto no filho centraliza sem passar do começo da rolagem quando a letra não cabe. */}
       <TeleprompterBody tabsId={hasChords ? tabsId : null} view={view}>
         {view === 'chords' ? (
-          <ChordSheet text={sheet} />
+          <ChordSheet key={songId ?? songName ?? ''} text={sheet} />
         ) : synced ? (
           <div data-teleprompter-synced="" className="my-auto flex w-full max-w-5xl flex-col items-center gap-6 text-center lg:gap-8">
             {badge}

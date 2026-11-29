@@ -3021,7 +3021,7 @@ export default function App() {
       )}
 
       {/* ═══ TELEPROMPTER OVERLAY ═══ */}
-      {isTeleprompterMode && <Teleprompter songName={playlist[activeSongIndex]?.name ?? null} hasMarkers={(playlist[activeSongIndex]?.markers?.length ?? 0) > 0} marker={currentMarker ?? null} lyricsSynced={playlist[activeSongIndex]?.lyricsSynced ?? null} chords={playlist[activeSongIndex]?.chords ?? null} originalKey={activeOriginalKey} pitch={activePitch} currentTime={currentTime} duration={duration} onClose={() => setIsTeleprompterMode(false)} />}
+      {isTeleprompterMode && <Teleprompter songName={playlist[activeSongIndex]?.name ?? null} songId={playlist[activeSongIndex]?.id ?? null} hasMarkers={(playlist[activeSongIndex]?.markers?.length ?? 0) > 0} marker={currentMarker ?? null} lyricsSynced={playlist[activeSongIndex]?.lyricsSynced ?? null} chords={playlist[activeSongIndex]?.chords ?? null} originalKey={activeOriginalKey} pitch={activePitch} currentTime={currentTime} duration={duration} onClose={() => setIsTeleprompterMode(false)} />}
 
       {isMetronomeModalOpen && playlist[activeSongIndex] && (
         <MetronomeModal 

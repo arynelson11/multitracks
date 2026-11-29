@@ -259,6 +259,31 @@ describe('Teleprompter: a cifra', () => {
     expect(screen.getByRole('tabpanel').className).toContain('[scrollbar-gutter:stable]')
   })
 
+  // Revisão da cifra, M1: a caixa da cifra não encolhe na coluna (sem o shrink-0, o overflow-x deixava
+  // ela rolar por dentro e o lugar da barra guardado no painel não valia). A rolagem de cima pra baixo
+  // é a do painel.
+  it('a caixa da cifra não encolhe: quem rola de cima pra baixo é o painel', () => {
+    abrir({ chords: CIFRA })
+    fireEvent.click(aba('Cifra'))
+    expect(caixa()?.className).toContain('shrink-0')
+    expect(screen.getByRole('tabpanel').className).toContain('overflow-y-auto')
+  })
+
+  // Revisão da cifra, M2: a cifra da próxima música abre no começo; mudar o tom mantém a rolagem.
+  it('mudar o TOM mantém a rolagem; outra música volta pro começo', () => {
+    const props = { songName: 'Canção A', hasMarkers: false, marker: null, currentTime: 0, duration: 100, onClose: () => {} }
+    const view = render(<Teleprompter {...props} songId="a" chords={CIFRA} originalKey="E" pitch={0} />)
+    fireEvent.click(aba('Cifra'))
+    const painel = () => screen.getByRole('tabpanel')
+    painel().scrollTop = 300
+    view.rerender(<Teleprompter {...props} songId="a" chords={CIFRA} originalKey="E" pitch={2} />)
+    expect(cifra()?.textContent?.startsWith('Tom: F#')).toBe(true)
+    expect(painel().scrollTop).toBe(300)
+    view.rerender(<Teleprompter {...props} songName="Canção B" songId="b" chords={'Tom: G\nG  D\nOutra frase inventada'} originalKey="G" pitch={0} />)
+    expect(cifra()?.textContent).toBe('Tom: G\nG  D\nOutra frase inventada')
+    expect(painel().scrollTop).toBe(0)
+  })
+
   it('só classes da linguagem nova, também na cifra', () => {
     abrir({ chords: CIFRA })
     fireEvent.click(aba('Cifra'))
