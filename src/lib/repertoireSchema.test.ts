@@ -4,16 +4,24 @@ import {
   inferChannelOrder,
   migrateManifestSong,
   migrateSavedSong,
+  sanitizeFamilyMix,
   sanitizeSeparationLink,
+  savedChannelsOf,
   toManifestSong,
   toSavedSong,
+  type ChannelLike,
+  type SavedChannel,
   type SavedSong,
   type SongLike,
 } from './repertoireSchema'
 import { CUSTOM_NAME_MAX, applyChannelMetaPatch } from './channelRoles'
 import { resolveChannelRole, type ChannelIdentity } from './channelNames'
+import { sanitizeTimeSignature } from './cloudBpm'
+import { groupChannelId, isGroupChannelId, type GroupKey } from './familyGroups'
+import { GENERATED_CLICK_NAME } from './generatedChannels'
 import { keepManualMeter, sanitizeGrid, withMeter } from './songGrid'
 import type { SongGrid } from './stageContracts'
+import type { FamilyAssembly } from '../types'
 
 const v1: SavedSong = {
   id: 's1', name: 'Ministério - Grande és Tu', bpm: 72, coverImage: 'data:image/png;base64,AAA', duration: 312.5,
@@ -297,5 +305,196 @@ describe('a marca de quem não terminou de abrir (v1.4.27, item 8)', () => {
 
   it('a marca nunca entra pelo ZIP', () => {
     expect('opening' in migrateManifestSong({ ...manifestAntigo, opening: true })).toBe(false)
+  })
+})
+
+// Faixas juntas por família no celular e no iPad (T2 do plano de 2026-11-29): a gravação sai sempre
+// das faixas originais, guardadas no campo de execução `familyAssembly`, e o grupo nunca vai pro
+// registro nem pro .zip. A mistura dos grupos vai em `familyMix`, que o computador nunca escreve.
+describe('gravação pelas faixas originais (juntar por família, T2)', () => {
+  // Cópia congelada do toSavedSong e do toManifestSong de antes da T2 (061f010, v1.4.31): sem
+  // `familyAssembly` a saída tem de ser esta, chave por chave e na mesma ordem.
+  const hojeCanal = (ch: ChannelLike): SavedChannel => ({
+    id: ch.id, name: ch.name, volume: ch.volume, muted: ch.muted, soloed: ch.soloed, pan: ch.pan, bus: ch.bus || '1/2',
+    srcId: ch.srcId, srcIdx: ch.srcIdx, customName: ch.customName, role: ch.role,
+  })
+  const hojeSalvo = (song: SongLike): SavedSong => {
+    const link = sanitizeSeparationLink(song.separation)
+    return {
+      id: song.id, sourceId: song.sourceId, name: song.name, coverImage: song.coverImage, duration: song.duration,
+      channels: song.channels.map(hojeCanal),
+      pitch: song.pitch || 0, originalKey: song.originalKey || null, bpm: song.bpm, artist: song.artist, markers: song.markers,
+      lyrics: song.lyrics ?? null, lyricsSynced: song.lyricsSynced ?? null, chords: song.chords ?? null,
+      channelOrder: song.channelOrder ?? 'auto',
+      grid: sanitizeGrid(song.grid) ?? undefined,
+      timeSignature: sanitizeTimeSignature(song.timeSignature) ?? undefined,
+      downbeatAssumed: song.downbeatAssumed === true && sanitizeGrid(song.grid)?.source === 'click' ? true : undefined,
+      clickRemoved: song.clickRemoved === true ? true : undefined,
+      ...(link ? { separation: link } : {}),
+      schemaVersion: REPERTOIRE_SCHEMA_VERSION,
+    }
+  }
+  const hojeManifest = (song: SongLike) => ({
+    id: song.id, name: song.name, coverImage: song.coverImage, duration: song.duration, channelOrder: song.channelOrder ?? 'auto',
+    channels: song.channels.map((ch) => ({
+      id: ch.id, name: ch.name, volume: ch.volume, muted: ch.muted, soloed: ch.soloed, pan: ch.pan, bus: ch.bus || '1/2',
+      customName: ch.customName, role: ch.role,
+    })),
+  })
+  // Canal vivo do palco: com áudio e nós, que nunca podem ir pro registro.
+  const vivo = (ch: SavedChannel) => ({ ...ch, buffer: {}, gainNode: {}, pannerNode: {}, sourceNode: null, file: {} })
+  const comoVivo = (s: SavedSong) => ({ ...s, channels: s.channels.map(vivo) }) as unknown as SongLike
+
+  it('sem familyAssembly, o registro e o manifest saem iguais aos de hoje, com registros reais', () => {
+    const reais: SongLike[] = [
+      comoVivo(v1), comoVivo(v2), comoVivo(migrateSavedSong(v1)),
+      comoVivo({ ...v1, channels: v1.channels.map((c) => ({ ...c, bus: '' as unknown as '1' })) }),
+      { ...comoVivo(v2), grid: withMeter(clickGrid, '6/8', 3), timeSignature: '4/4', downbeatAssumed: true, clickRemoved: true },
+      { ...comoVivo(v1), separation: { id: 'sep_1', createdAt: 1_700_000_000_000 }, sourceId: 'cloud-1' },
+      { ...comoVivo(v1), channels: [], pitch: undefined, originalKey: undefined, lyrics: undefined },
+    ]
+    for (const song of reais) {
+      expect(toSavedSong(song)).toStrictEqual(hojeSalvo(song))
+      expect(JSON.stringify(toSavedSong(song))).toBe(JSON.stringify(hojeSalvo(song)))
+      expect(toManifestSong(song)).toStrictEqual(hojeManifest(song))
+      expect(JSON.stringify(toManifestSong(song))).toBe(JSON.stringify(hojeManifest(song)))
+      expect(savedChannelsOf(song)).toStrictEqual(song.channels.map(hojeCanal))
+      expect('familyMix' in toSavedSong(song)).toBe(false)
+    }
+  })
+
+  // A música do jeito que a montagem da T3 vai deixar: Click, Guia e Baixo sozinhos (o Baixo é
+  // família de uma faixa só), Bateria com a Percussão e as duas Guitarras juntas. As originais são o
+  // registro como estava (toda chave presente, como o structured clone guarda).
+  const SONG_ID = 'abp'
+  const gid = (key: GroupKey) => groupChannelId(SONG_ID, key)
+  const orig = (id: string, name: string, extra: Partial<SavedChannel> = {}): SavedChannel => ({
+    id, name, volume: 1, muted: false, soloed: false, pan: 0, bus: '1/2', srcId: 'cloud-abp', srcIdx: 0,
+    customName: undefined, role: undefined, ...extra,
+  })
+  const originals: SavedChannel[] = [
+    orig('k', 'Click', { srcIdx: 0, volume: 0.7, bus: '1' }),
+    orig('gu', 'Guia', { srcIdx: 1, volume: 0.9, customName: 'Guia do Zé' }),
+    orig('d1', 'Bateria', { srcIdx: 2, volume: 0.8, pan: -0.2 }),
+    orig('d2', 'Percussao', { srcIdx: 3, muted: true, soloed: true }),
+    orig('bx', 'Baixo', { srcIdx: 4, volume: 1.1 }),
+    orig('g1', 'Guitarra 1', { srcIdx: 5, pan: 0.5, role: 'normal' }),
+    orig('g2', 'Guitarra 2', { srcIdx: 6, volume: 0.4, customName: 'Solo' }),
+  ]
+  const registro: SavedSong = { ...v2, id: SONG_ID, channels: originals, channelOrder: 'auto', schemaVersion: REPERTOIRE_SCHEMA_VERSION }
+  const grupo = (key: GroupKey, name: string, extra: Partial<SavedChannel> = {}) =>
+    vivo({ id: gid(key), name, volume: 1, muted: false, soloed: false, pan: 0, bus: '1/2', role: 'normal', ...extra })
+  const assembly = (): FamilyAssembly => ({
+    originals: structuredClone(originals),
+    groupOf: { d1: gid('bateria'), d2: gid('bateria'), g1: gid('guitarras'), g2: gid('guitarras') },
+    panClass: 'fixo',
+  })
+  const byId = (id: string) => originals.find((c) => c.id === id)!
+  // Os canais do palco depois da montagem: as sozinhas com o estado salvo e um canal por grupo.
+  const montada = (over: { channels?: SongLike['channels']; familyAssembly?: FamilyAssembly } = {}): SongLike => ({
+    ...comoVivo(registro),
+    channels: over.channels ?? [vivo(byId('k')), vivo(byId('gu')), grupo('bateria', 'Bateria'), vivo(byId('bx')), grupo('guitarras', 'Guitarras')],
+    familyAssembly: over.familyAssembly ?? assembly(),
+  })
+  const semGrupo = (ids: readonly string[]) => expect(ids.some(isGroupChannelId)).toBe(false)
+
+  it('com grupos e nada mexido, o registro sai com as originais como estavam e a mistura dos grupos à parte', () => {
+    const salvo = toSavedSong(montada())
+    expect(salvo.channels).toStrictEqual(originals)
+    expect(salvo).toStrictEqual({ ...hojeSalvo(comoVivo(registro)), familyMix: { bateria: { volume: 1, muted: false }, guitarras: { volume: 1, muted: false } } })
+    semGrupo(salvo.channels.map((c) => c.id))
+    expect('familyAssembly' in salvo).toBe(false)
+    // O manifest do .zip sai das mesmas originais, sem a mistura dos grupos.
+    const manifest = toManifestSong(montada())
+    expect(manifest).toStrictEqual(hojeManifest(comoVivo(registro)))
+    semGrupo(manifest.channels.map((c) => c.id))
+    expect(Object.keys(manifest).sort()).toEqual(['channelOrder', 'channels', 'coverImage', 'duration', 'id', 'name'])
+    expect(savedChannelsOf(montada())).toStrictEqual(originals)
+  })
+
+  it('a faixa sozinha editada sai editada; o membro do grupo sai como estava, com o grupo mexido', () => {
+    const k = { ...vivo(byId('k')), volume: 0.3, muted: true, pan: 0.4, customName: 'Click do Zé', role: 'click' as const }
+    const song = montada({ channels: [k, vivo(byId('gu')), grupo('bateria', 'Bateria', { volume: 0.5, muted: true, soloed: true }), vivo(byId('bx')), grupo('guitarras', 'Guitarras', { pan: -0.6 })] })
+    const salvo = toSavedSong(song)
+    expect(salvo.channels.find((c) => c.id === 'k')).toStrictEqual({ ...byId('k'), volume: 0.3, muted: true, pan: 0.4, customName: 'Click do Zé', role: 'click' })
+    for (const id of ['d1', 'd2', 'g1', 'g2']) expect(salvo.channels.find((c) => c.id === id)).toStrictEqual(byId(id))
+    // O Solo do grupo não vai pra mistura (a faixa também não guarda o dela pela mistura do grupo).
+    expect(salvo.familyMix).toStrictEqual({ bateria: { volume: 0.5, muted: true }, guitarras: { volume: 1, muted: false, pan: -0.6 } })
+    expect(toManifestSong(song).channels.find((c) => c.id === 'k')).toMatchObject({ volume: 0.3, muted: true, pan: 0.4, customName: 'Click do Zé', role: 'click' })
+  })
+
+  it('o canal novo que não é grupo (o click gerado) entra no fim, e a faixa sozinha apagada sai', () => {
+    const gerado = vivo({ id: 'gen-1', name: GENERATED_CLICK_NAME, volume: 1, muted: true, soloed: false, pan: 0, bus: '1/2', srcId: undefined, srcIdx: undefined, customName: undefined, role: undefined })
+    // O Baixo sozinho saiu pela lixeira; o click gerado entrou (na ordem padrão, logo no começo).
+    const song = montada({ channels: [vivo(byId('k')), gerado, vivo(byId('gu')), grupo('bateria', 'Bateria'), grupo('guitarras', 'Guitarras')] })
+    const salvo = toSavedSong(song)
+    expect(salvo.channels.map((c) => c.id)).toEqual(['k', 'gu', 'd1', 'd2', 'g1', 'g2', 'gen-1'])
+    expect(salvo.channels.at(-1)).toStrictEqual({ id: 'gen-1', name: GENERATED_CLICK_NAME, volume: 1, muted: true, soloed: false, pan: 0, bus: '1/2', srcId: undefined, srcIdx: undefined, customName: undefined, role: undefined })
+    expect(toManifestSong(song).channels.map((c) => c.id)).toEqual(['k', 'gu', 'd1', 'd2', 'g1', 'g2', 'gen-1'])
+    expect(savedChannelsOf(song).map((c) => c.id)).toEqual(['k', 'gu', 'd1', 'd2', 'g1', 'g2', 'gen-1'])
+  })
+
+  it('nenhum id de grupo chega ao registro nem ao manifest, nem com o grupo sem membro ou fora do campo', () => {
+    // Grupo a mais no palco sem ninguém apontando pra ele, e um id de grupo nas originais.
+    const torto: FamilyAssembly = { ...assembly(), originals: [...structuredClone(originals), orig(gid('vozes'), 'Vozes')] }
+    const song = montada({ familyAssembly: torto, channels: [...montada().channels, grupo('outros', 'Outros')] })
+    for (const ids of [toSavedSong(song).channels.map((c) => c.id), toManifestSong(song).channels.map((c) => c.id), savedChannelsOf(song).map((c) => c.id)]) {
+      semGrupo(ids)
+      expect(ids).toEqual(['k', 'gu', 'd1', 'd2', 'bx', 'g1', 'g2'])
+    }
+    // Canal de grupo sem o campo de execução (nunca deveria existir): também não é gravado.
+    const solto = { ...comoVivo(registro), channels: [vivo(byId('k')), grupo('bateria', 'Bateria')] } as SongLike
+    expect(toSavedSong(solto).channels.map((c) => c.id)).toEqual(['k'])
+    expect(toManifestSong(solto).channels.map((c) => c.id)).toEqual(['k'])
+    expect('familyMix' in toSavedSong(solto)).toBe(false)
+  })
+
+  it('o familyMix sai só quando existe grupo no palco, e o ZIP nunca leva ele', () => {
+    // Com o campo e sem grupo nenhum (tudo sozinho): sem a chave.
+    const soSozinhas = montada({ channels: originals.map(vivo), familyAssembly: { originals: structuredClone(originals), groupOf: {}, panClass: 'knob' } })
+    expect('familyMix' in toSavedSong(soSozinhas)).toBe(false)
+    expect(toSavedSong(soSozinhas).channels).toStrictEqual(originals)
+    // O pan do grupo só entra fora do centro.
+    expect(toSavedSong(montada({ channels: [grupo('bateria', 'Bateria', { pan: 0.25 }), grupo('guitarras', 'Guitarras')] })).familyMix)
+      .toStrictEqual({ bateria: { volume: 1, muted: false, pan: 0.25 }, guitarras: { volume: 1, muted: false } })
+    expect('familyMix' in toManifestSong(montada())).toBe(false)
+    const doZip = migrateManifestSong({ ...registro, familyMix: { bateria: { volume: 0.5, muted: false } } })
+    expect('familyMix' in doZip).toBe(false)
+  })
+
+  it('ida e volta pela restauração: o registro com grupos abre com as originais e a montagem de novo dá o mesmo registro', () => {
+    const salvo = toSavedSong(montada({ channels: [vivo(byId('k')), vivo(byId('gu')), grupo('bateria', 'Bateria', { volume: 0.6 }), vivo(byId('bx')), grupo('guitarras', 'Guitarras', { muted: true, pan: 0.3 })] }))
+    const reaberto = migrateSavedSong(noAparelho(salvo))
+    // Igual ao gravado (a migração só tira as chaves que o toSavedSong deixa vazias, como sempre).
+    expect(reaberto).toEqual(salvo)
+    expect(reaberto.familyMix).toStrictEqual({ bateria: { volume: 0.6, muted: false }, guitarras: { volume: 1, muted: true, pan: 0.3 } })
+    expect(migrateSavedSong(reaberto)).toStrictEqual(reaberto)
+    expect(reaberto.channels).toStrictEqual(originals)
+    // Sem a montagem (o computador, ou a música que cabe): as originais, sem a mistura dos grupos.
+    const semMontar = toSavedSong(comoVivo(reaberto))
+    expect(semMontar.channels).toStrictEqual(originals)
+    expect('familyMix' in semMontar).toBe(false)
+    // Montando de novo com a mistura salva: o mesmo registro (ponto fixo).
+    const mix = reaberto.familyMix!
+    const remontada = montada({ channels: [
+      vivo(byId('k')), vivo(byId('gu')), grupo('bateria', 'Bateria', { ...mix.bateria }), vivo(byId('bx')), grupo('guitarras', 'Guitarras', { ...mix.guitarras }),
+    ] })
+    expect(toSavedSong(remontada)).toEqual(reaberto)
+    expect(migrateSavedSong(noAparelho(toSavedSong(remontada)))).toStrictEqual(reaberto)
+  })
+
+  it('a mistura dos grupos que vem do aparelho passa pela regra: chave e valor estranhos saem', () => {
+    expect(sanitizeFamilyMix({ bateria: { volume: 0.5, muted: true, pan: -0.5 }, vozes: { volume: 0, muted: false } }))
+      .toStrictEqual({ bateria: { volume: 0.5, muted: true, pan: -0.5 }, vozes: { volume: 0, muted: false } })
+    expect(sanitizeFamilyMix({
+      bateria: { volume: NaN, muted: false }, baixo: { volume: -1, muted: false }, violoes: { volume: 1, muted: 'sim' },
+      guitarras: null, teclados: 'alto', click: { volume: 1, muted: false }, outros: { volume: 1, muted: false, pan: NaN, extra: 1 },
+    })).toStrictEqual({ outros: { volume: 1, muted: false } })
+    for (const ruim of [undefined, null, 'mix', 42, [], {}, { bateria: null }]) expect(sanitizeFamilyMix(ruim)).toBeUndefined()
+    // No registro: a mistura estragada sai inteira, a boa fica, e o resto do registro não muda.
+    expect('familyMix' in migrateSavedSong(noAparelho({ ...registro, familyMix: { click: { volume: 1, muted: false } } } as unknown as SavedSong))).toBe(false)
+    expect(migrateSavedSong(noAparelho({ ...registro, familyMix: { bateria: { volume: 0.5, muted: false, pan: Infinity } } })))
+      .toStrictEqual({ ...registro, familyMix: { bateria: { volume: 0.5, muted: false } } })
+    expect(migrateSavedSong(noAparelho(registro))).toStrictEqual(registro)
   })
 })

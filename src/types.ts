@@ -1,5 +1,7 @@
 import type { SongGrid, TimeSignature } from './lib/stageContracts'
 import type { HolyricsAction, HolyricsResult } from './lib/holyrics/request'
+import type { SavedChannel } from './lib/repertoireSchema'
+import type { PanClass } from './lib/memoryBudget'
 
 // Papel do canal no palco. Click e Guia continuam tocando com outro canal em
 // Solo e ficam fora da troca de tom. Campo ausente no canal quer dizer
@@ -70,6 +72,22 @@ export interface Song {
     // A música veio de uma separação do Separador (Parte 3): a conta do Livre usa a mesma chave
     // do Separador e o painel SEPARAÇÃO lê as ferramentas dela. Vale só na conta (não vai pro .zip).
     separation?: SeparationLink;
+    // Faixas juntas por família no celular e no iPad (plano de 2026-11-29): só de execução, nunca
+    // gravado. Ausente quer dizer faixa por faixa, como sempre (o computador nunca tem).
+    familyAssembly?: FamilyAssembly;
+}
+
+/**
+ * A música aberta com as faixas somadas por família. O registro e o .zip saem das `originals`
+ * (savedChannelsOf, repertoireSchema.ts), nunca dos canais do grupo.
+ */
+export interface FamilyAssembly {
+    // As faixas como estavam no registro quando a música foi montada, na ordem dele.
+    originals: SavedChannel[];
+    // Id da faixa que entrou num grupo, pro id do canal do grupo (groupChannelId).
+    groupOf: Record<string, string>;
+    // Classe da saída com que a música foi montada: grupo de 1 lado (fixo) ou de 2 lados (knob).
+    panClass: PanClass;
 }
 
 /** De qual separação a música do palco veio: a id e a data dela (a data nunca muda). */

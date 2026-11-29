@@ -1,6 +1,7 @@
 import type { Channel, ChannelOrderMode, ChannelRole, Marker, Song, SeparationLink } from '../types'
 import { normalizeCustomName } from './channelRoles'
 import { sanitizeTimeSignature } from './cloudBpm'
+import { GROUPS, groupChannelId, isGroupChannelId, type GroupKey } from './familyGroups'
 import { sanitizeGrid } from './songGrid'
 import type { SongGrid, TimeSignature } from './stageContracts'
 
@@ -11,6 +12,8 @@ import type { SongGrid, TimeSignature } from './stageContracts'
 // v3: ganha a grade da música (lida no click, com o compasso manual do EDITAR), o compasso
 //     salvo na nuvem e, junto da grade de click, a marca do 1 não provado (downbeatAssumed,
 //     Ruling T27-campo). Todos opcionais: registro sem eles abre como antes (sem aviso).
+// Sem versão nova: a mistura dos grupos (`familyMix`, faixas juntas por família no celular e no
+// iPad) é opcional, e o registro sem ela abre como antes.
 export const REPERTOIRE_SCHEMA_VERSION = 3
 
 export interface SavedChannel {
@@ -66,8 +69,20 @@ export interface SavedSong {
   // dela não grava a marca) ou quando o loadFiles desfaz. Com ela na restauração, a aba morreu no meio
   // da decodificação: a música não volta sozinha (unfinishedSong.ts). Só `true`; não vai pro ZIP.
   opening?: true
+  // Faixas juntas por família no celular e no iPad (plano de 2026-11-29): o fader, o mute e o pan
+  // de cada grupo, por chave. As faixas originais e a mistura delas ficam em `channels`, intactas.
+  // Só o aparelho que juntou escreve; o computador nunca. Não vai pro ZIP.
+  familyMix?: FamilyMix
   schemaVersion?: number
 }
+
+/** Mistura de um grupo: o fader e o mute dele, e o pan do knob quando sai do centro. */
+export interface FamilyMixEntry {
+  volume: number
+  muted: boolean
+  pan?: number
+}
+export type FamilyMix = Partial<Record<GroupKey, FamilyMixEntry>>
 
 // Só os campos persistidos do canal: aceita o Channel vivo (com buffer e nós de
 // áudio) sem que nada disso entre no registro salvo.
@@ -91,6 +106,33 @@ export function toSavedChannel(ch: ChannelLike): SavedChannel {
   }
 }
 
+/**
+ * As faixas que vão pro registro e pro .zip. Sem `familyAssembly` (o computador, a música que cabe),
+ * os canais do palco, como sempre. Com ela, as faixas originais, na ordem do registro: a faixa que
+ * entrou num grupo sai como estava salva; a faixa sozinha (Click, Guia, família de uma faixa só) sai
+ * com o estado de agora, ou sai do registro se foi apagada; o canal novo que não é grupo (o click
+ * gerado, a voz guia) entra no fim. O canal de grupo nunca sai, nem fora da montagem.
+ */
+export function savedChannelsOf(song: SongLike): SavedChannel[] {
+  const live = song.channels.filter((ch) => !isGroupChannelId(ch.id))
+  const assembly = song.familyAssembly
+  if (!assembly) return live.map(toSavedChannel)
+  const liveById = new Map(live.map((ch) => [ch.id, ch]))
+  const out: SavedChannel[] = []
+  for (const original of assembly.originals) {
+    if (isGroupChannelId(original.id)) continue
+    if (Object.prototype.hasOwnProperty.call(assembly.groupOf, original.id)) {
+      out.push({ ...original })
+      continue
+    }
+    const now = liveById.get(original.id)
+    if (now) out.push(toSavedChannel(now))
+  }
+  const originalIds = new Set(assembly.originals.map((ch) => ch.id))
+  for (const ch of live) if (!originalIds.has(ch.id)) out.push(toSavedChannel(ch))
+  return out
+}
+
 export function toSavedSong(song: SongLike): SavedSong {
   return {
     id: song.id,
@@ -98,7 +140,7 @@ export function toSavedSong(song: SongLike): SavedSong {
     name: song.name,
     coverImage: song.coverImage,
     duration: song.duration,
-    channels: song.channels.map(toSavedChannel),
+    channels: savedChannelsOf(song),
     pitch: song.pitch || 0,
     originalKey: song.originalKey || null,
     bpm: song.bpm,
@@ -113,6 +155,7 @@ export function toSavedSong(song: SongLike): SavedSong {
     downbeatAssumed: oneAssumedWith(song.grid, song.downbeatAssumed),
     clickRemoved: song.clickRemoved === true ? true : undefined,
     ...separationField(song.separation),
+    ...liveFamilyMixField(song),
     schemaVersion: REPERTOIRE_SCHEMA_VERSION,
   }
 }
@@ -121,6 +164,44 @@ export function toSavedSong(song: SongLike): SavedSong {
 function separationField(v: unknown): Pick<SavedSong, 'separation'> {
   const link = sanitizeSeparationLink(v)
   return link ? { separation: link } : {}
+}
+
+const GROUP_KEYS = Object.keys(GROUPS) as GroupKey[]
+const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+
+// A mistura dos grupos que estão no palco, só com a montagem. Sem grupo, nenhuma chave: o registro
+// de quem não juntou (o computador) fica igual ao de antes. O Solo do grupo não é guardado.
+function liveFamilyMixField(song: SongLike): Pick<SavedSong, 'familyMix'> {
+  if (!song.familyAssembly) return {}
+  const mix: Record<string, unknown> = {}
+  for (const ch of song.channels) {
+    const key = GROUP_KEYS.find((k) => groupChannelId(song.id, k) === ch.id)
+    if (key) mix[key] = { volume: ch.volume, muted: ch.muted, ...(isFiniteNumber(ch.pan) && ch.pan !== 0 ? { pan: ch.pan } : {}) }
+  }
+  return familyMixField(mix)
+}
+
+function familyMixField(v: unknown): Pick<SavedSong, 'familyMix'> {
+  const mix = sanitizeFamilyMix(v)
+  return mix ? { familyMix: mix } : {}
+}
+
+/**
+ * Mistura dos grupos que pode entrar no aparelho: só as chaves do GROUPS, fader em número finito e
+ * não negativo, mute em sim ou não e o pan, quando vem, em número finito (fora disso ele sai e o
+ * grupo fica no centro). Grupo estragado sai; sem nenhum bom, nada.
+ */
+export function sanitizeFamilyMix(v: unknown): FamilyMix | undefined {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined
+  const out: FamilyMix = {}
+  for (const key of GROUP_KEYS) {
+    const entry = (v as Record<string, unknown>)[key]
+    if (!entry || typeof entry !== 'object') continue
+    const { volume, muted, pan } = entry as { volume?: unknown; muted?: unknown; pan?: unknown }
+    if (!isFiniteNumber(volume) || volume < 0 || typeof muted !== 'boolean') continue
+    out[key] = isFiniteNumber(pan) ? { volume, muted, pan } : { volume, muted }
+  }
+  return Object.keys(out).length > 0 ? out : undefined
 }
 
 /** Ligação com a separação que pode entrar no aparelho: id em texto não vazio e data em número finito. */
@@ -167,16 +248,18 @@ export function inferChannelOrder(channels: readonly SavedChannel[]): ChannelOrd
 // v2 → v3: grade e compasso passam pela regra do palco também no registro v3, porque o
 // aparelho guarda o que vier (inclusive NaN). Idempotente.
 export function migrateSavedSong(saved: SavedSong): SavedSong {
-  const { grid, timeSignature, downbeatAssumed, separation, opening, ...rest } = saved
+  const { grid, timeSignature, downbeatAssumed, separation, opening, familyMix, ...rest } = saved
   const isV1 = typeof saved.schemaVersion !== 'number' || saved.schemaVersion < 2
   // A ligação com a separação (Parte 3) passa pela mesma regra: estragada, a música abre sem ela.
-  // A marca de quem não terminou de abrir (v1.4.27) fica só como `true`.
+  // A marca de quem não terminou de abrir (v1.4.27) fica só como `true`. A mistura dos grupos
+  // (juntar por família) também: a estragada sai, e as faixas originais ficam como estão.
   return {
     ...rest,
     ...(isV1 ? { channelOrder: saved.channelOrder ?? inferChannelOrder(saved.channels) } : {}),
     ...savedMeter(grid, timeSignature, downbeatAssumed),
     ...separationField(separation),
     ...(opening === true ? { opening: true as const } : {}),
+    ...familyMixField(familyMix),
     schemaVersion: REPERTOIRE_SCHEMA_VERSION,
   }
 }
@@ -213,6 +296,8 @@ export function migrateManifestSong(entry: SavedSong): SavedSong {
   delete out.separation
   // Nem a marca de quem não terminou de abrir (v1.4.27): só o loadFiles grava ela.
   delete out.opening
+  // Nem a mistura dos grupos: ela fica só no aparelho que juntou (o .zip leva as faixas originais).
+  delete out.familyMix
   return { ...out, ...savedMeter(null, entry.timeSignature, undefined) }
 }
 
@@ -238,7 +323,8 @@ export interface ManifestSong {
 }
 
 // Entrada do manifest.json do ZIP de repertório. Sem srcId/srcIdx: o áudio vai
-// dentro do ZIP, e o ponteiro pro cache offline só vale no aparelho que exportou.
+// dentro do ZIP, e o ponteiro pro cache offline só vale no aparelho que exportou. Os canais
+// são os do registro (savedChannelsOf): com as faixas juntas por família, as originais.
 export function toManifestSong(song: SongLike): ManifestSong {
   return {
     id: song.id,
@@ -246,7 +332,7 @@ export function toManifestSong(song: SongLike): ManifestSong {
     coverImage: song.coverImage,
     duration: song.duration,
     channelOrder: song.channelOrder ?? 'auto',
-    channels: song.channels.map((ch) => ({
+    channels: savedChannelsOf(song).map((ch) => ({
       id: ch.id,
       name: ch.name,
       volume: ch.volume,
