@@ -64,8 +64,10 @@ const CHORDS_MAX_PX = 48
 /**
  * A cifra no maior tamanho em que a linha mais comprida cabe na largura da caixa, entre o mínimo e o
  * máximo. A largura do texto mono cresce junto com a fonte, então a conta sai da medida no tamanho de
- * agora; mede de novo quando a cifra muda, quando a caixa muda de largura e quando a fonte carrega.
- * Abaixo do mínimo, a caixa rola de lado (só ela, nunca a página).
+ * agora; mede de novo quando a cifra muda, quando a caixa muda de LARGURA e quando a fonte carrega. A
+ * altura da caixa muda com o próprio tamanho (e com a barra de rolagem de lado), e medir de novo por
+ * ela poderia fazer o tamanho ir e voltar; por isso o aviso com a mesma largura não conta. Abaixo do
+ * mínimo, a caixa rola de lado (só ela, nunca a página).
  */
 function ChordSheet({ text }: { text: string }) {
   const boxRef = useRef<HTMLDivElement>(null)
@@ -76,20 +78,23 @@ function ChordSheet({ text }: { text: string }) {
     const box = boxRef.current
     const pre = preRef.current
     if (!box || !pre) return
-    const fit = () => {
+    let measuredRoom = -1
+    const fit = (force: boolean) => {
+      const room = box.clientWidth
+      if (!force && room === measuredRoom) return
+      measuredRoom = room
       // A largura de agora sai no tamanho de agora (o da própria caixa da cifra).
       const current = parseFloat(pre.style.fontSize) || CHORDS_MAX_PX
-      const room = box.clientWidth
       const natural = pre.scrollWidth
       if (room <= 0 || natural <= 0) return
       const next = Math.min(CHORDS_MAX_PX, Math.max(CHORDS_MIN_PX, Math.floor((room * current) / natural)))
       setFontPx((prev) => (prev === next ? prev : next))
     }
-    fit()
-    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit)
+    fit(true)
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => fit(false))
     resize?.observe(box)
     let alive = true
-    void document.fonts?.ready.then(() => { if (alive) fit() })
+    void document.fonts?.ready.then(() => { if (alive) fit(true) })
     return () => {
       alive = false
       resize?.disconnect()
@@ -173,9 +178,12 @@ export function Teleprompter({ songName, hasMarkers, marker, lyricsSynced, chord
 }
 
 const BODY = 'flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-ps-gutter py-8 lg:px-16'
+// Na cifra, o lugar da barra de rolagem fica guardado: no Windows, a barra que aparece e some
+// mudaria a largura da caixa e, com ela, o tamanho da cifra (que mudaria a altura e a barra de novo).
+const BODY_CHORDS = `${BODY} [scrollbar-gutter:stable]`
 
 /** A área que rola: com as abas, é o painel delas; sem cifra, a mesma área de antes. */
 function TeleprompterBody({ tabsId, view, children }: { tabsId: string | null; view: TeleprompterView; children: React.ReactNode }) {
   if (tabsId == null) return <div className={BODY}>{children}</div>
-  return <TabPanel tabsId={tabsId} value={view} className={BODY}>{children}</TabPanel>
+  return <TabPanel tabsId={tabsId} value={view} className={view === 'chords' ? BODY_CHORDS : BODY}>{children}</TabPanel>
 }

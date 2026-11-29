@@ -2,7 +2,7 @@
 // Teleprompter na linguagem do palco (Parte 3, faixa C). Saiu de dentro do App.tsx sem mudar o que
 // mostra: sem seções, esperando a seção, a seção atual com a letra, o progresso e o nome da música.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Teleprompter, type TeleprompterProps } from './Teleprompter'
 import { oldLanguageClasses } from '../test/psLanguage'
 
@@ -125,6 +125,7 @@ describe('Teleprompter: a cifra', () => {
   beforeEach(() => localStorage.clear())
   afterEach(() => {
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
     Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth')
     Reflect.deleteProperty(HTMLElement.prototype, 'scrollWidth')
   })
@@ -214,6 +215,47 @@ describe('Teleprompter: a cifra', () => {
     largura = 4000
     abrir({ chords: CIFRA })
     expect(tamanho()).toBe(48)
+  })
+
+  it('mede de novo só quando a largura muda: a altura que muda (a fonte, a barra de rolagem de lado) não mexe no tamanho', () => {
+    let largura = 600
+    const longest = Math.max(...CIFRA.split('\n').map((l) => l.length))
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true, get(this: HTMLElement) { return this.hasAttribute('data-teleprompter-chords') ? largura : 0 },
+    })
+    // Uma medida que não é exatamente linear (como a fonte de verdade pode ser): sem a guarda, mudar
+    // de tamanho a cada aviso de altura faria o tamanho ir e voltar.
+    let extra = 0
+    Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {
+      configurable: true, get(this: HTMLElement) { return this.tagName === 'PRE' ? parseFloat(this.style.fontSize) * 0.6 * longest + extra : 0 },
+    })
+    const avisos: Array<() => void> = []
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: () => void) { avisos.push(cb) }
+      observe() {}
+      disconnect() {}
+    })
+    const tamanho = () => parseFloat(cifra()?.style.fontSize ?? '0')
+    abrir({ chords: CIFRA })
+    fireEvent.click(aba('Cifra'))
+    const antes = tamanho()
+    expect(antes).toBeGreaterThan(18)
+    // A altura mudou (o aviso chega com a mesma largura), e a medida do texto deu 1 px a mais: nada muda.
+    extra = 30
+    act(() => { avisos.forEach((cb) => cb()) })
+    expect(tamanho()).toBe(antes)
+    // A largura mudou: mede de novo.
+    extra = 0
+    largura = 300
+    act(() => { avisos.forEach((cb) => cb()) })
+    expect(tamanho()).toBeLessThan(antes)
+  })
+
+  it('na cifra, a área que rola guarda o lugar da barra de rolagem (a largura não muda quando ela aparece)', () => {
+    abrir({ chords: CIFRA })
+    expect(screen.getByRole('tabpanel').className).not.toContain('[scrollbar-gutter:stable]')
+    fireEvent.click(aba('Cifra'))
+    expect(screen.getByRole('tabpanel').className).toContain('[scrollbar-gutter:stable]')
   })
 
   it('só classes da linguagem nova, também na cifra', () => {
