@@ -8,7 +8,7 @@ nova: usa o Vite, o React e o Tailwind do repo e o Google Chrome da máquina.
 
 ```bash
 source ~/.nvm/nvm.sh && nvm use 24
-node scripts/verify-layout/run.mjs                                    # rodada inteira (466 combinações, abaixo)
+node scripts/verify-layout/run.mjs                                    # rodada inteira (489 combinações, abaixo)
 node scripts/verify-layout/run.mjs --only 1280x800 --estado quebrado  # prova: tem de sair com 1
 node scripts/verify-layout/run.mjs --only 390x844 --estado quebrado   # prova da moldura do celular: tem de sair com 1
 node scripts/verify-layout/run.mjs --estado tom,compasso --only 1024x768
@@ -21,20 +21,20 @@ node scripts/verify-layout/run.mjs --estado tom,compasso --only 1024x768
 | `--jobs N` | quantos Chrome ao mesmo tempo (padrão 3) |
 | `--no-build` | usa a página já montada em `.build/` |
 
-Sem opção, a rodada mede 466 combinações:
+Sem opção, a rodada mede 489 combinações:
 
 | Grupo | Estados | Tamanhos | Combinações |
 |---|---|---|---|
 | Palco e Configurações da T19 (`normal` a `compasso` e `config`) | 11 | os 8 | 88 |
 | Gaveta SEPARAÇÃO do palco (faixa D: `separacao`, `separacao-voz`, `separacao-bpm`, `separacao-publicar`) | 4 | os 8 | 32 |
 | Tela inicial (`inicio` e `inicio-anuncio`) | 2 | os 8, 390x844 e 844x390 | 20 |
-| Telas da faixa C (sem o `download-celular`; com os 5 da manutenção) | 23 | os 8 | 184 |
-| Telas da faixa C que abrem no celular (sem os três do Modo Ao Vivo do host, que só existe no computador) | 20 | 390x844 | 20 |
+| Telas da faixa C (sem o `download-celular`; com os 5 da manutenção, o `teleprompter-letra` e o `teleprompter-cifra`) | 25 | os 8 | 200 |
+| Telas da faixa C que abrem no celular (sem os três do Modo Ao Vivo do host, que só existe no computador) | 22 | 390x844 | 22 |
 | `download-celular` (só existe no celular) | 1 | 390x844 | 1 |
 | Páginas do Separador (faixa D) | 3 | 5 (`PAGINAS_SEPARADOR_SIZES`) | 15 |
 | Janelas do Separador de reserva | 3 | 390x844 e 1024x740 | 6 |
 | Biblioteca e Planos (partes 3 a 5: `biblioteca`, `biblioteca-editar`, `biblioteca-excluir`, `biblioteca-carregando`, `biblioteca-vazia`, `planos`, `planos-oferta`, `planos-troca`) | 8 | 5 (`JANELAS_INICIO_SIZES`) | 40 |
-| Telas da faixa B (login e Configurações) | 10 | 5 (`TELAS_B_SIZES`) | 50 |
+| Telas da faixa B (login e Configurações, com o `config-holyrics`) | 11 | 5 (`TELAS_B_SIZES`) | 55 |
 | Aviso do palco (v1.4.27: `aviso-nao-abriu`, `AVISOS_PALCO` no `run.mjs`) | 1 | os 8, 390x844 e 844x390 | 10 |
 
 Histórico: 307 até a faixa C; 360 com a faixa D; 389 com as partes 3 a 5 da Parte 3; 411
@@ -42,7 +42,7 @@ com a revisão macro delas (a lixeira, a lista carregando e vazia da Biblioteca,
 plano?" com o pé cheio e a tela inicial em 844x390); 429 com a manutenção de 2026-11-27 (`letra-fora`
 e `padsnuvem-falha`); 456 com a onda de correção dela (`padsnuvem-salvando`, `padsnuvem-apagando` e
 `padsnuvem-apagar-falha`); 466 com a v1.4.27 (`aviso-nao-abriu`; a `biblioteca` passou a ter 9 músicas,
-com a preparando e a linha da tela acesa, sem combinação nova). A prova da moldura
+com a preparando e a linha da tela acesa, sem combinação nova); 471 com o `config-holyrics` da v1.4.28, 480 com o `teleprompter-letra` da v1.4.29 e 489 com o `teleprompter-cifra` da v1.4.31 (as duas primeiras não tinham entrado nesta conta). A prova da moldura
 (`--only 390x844 --estado quebrado`) tem de sair com 1: mostra que a página no
 iframe do celular também acusa falha.
 
@@ -133,6 +133,7 @@ parar, R-25); ali a casca rola de lado (Ruling I2-estreito) e a regra vira
 | `teleprompter` | Teleprompter (faixa C) no "Refrão Final Estendido" com 4 linhas longas de letra |
 | `teleprompter-vazio` | Teleprompter sem música e sem seções |
 | `teleprompter-letra` | Teleprompter com a letra sincronizada (2026-11-29): o selo da seção, a frase de agora e a próxima, as duas bem compridas (textos sintéticos) |
+| `teleprompter-cifra` | Teleprompter na aba Cifra (v1.4.31): uma cifra longa e inventada (39 linhas, a mais comprida com 64 letras, rótulos, tablatura e a linha "Tom:") em E com o TOM em +1, no tamanho em que a linha mais comprida cabe; abaixo do mínimo, a caixa da cifra rola de lado (`data-scroll-reach`, como a casca estreita: o que fica na borda chega rolando) e a página não |
 | `novidades` | Novidades (faixa C) com a entrada mais nova do changelog de verdade |
 | `atualizacao` | Aviso de atualização (faixa C) do app de computador no Mac ("Versão 1.4.30 já saiu", Baixar) |
 | `atualizacao-web` | o aviso do site (service worker com a versão nova esperando, simulado): o texto mais longo (66 caracteres) e o botão Atualizar; é o único que aparece no celular (revisão macro BC, BC3-4) |

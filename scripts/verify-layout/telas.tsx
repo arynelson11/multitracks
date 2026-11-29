@@ -130,6 +130,50 @@ const TELEPROMPTER_LRC = [
   '[00:16.00]E a próxima frase também bem comprida, com palavras longas como extraordinariamente e incomparavelmente',
 ].join('\n')
 
+// Uma cifra longa e inventada pro teleprompter (v1.4.31): muitas linhas (rola de cima pra baixo), a
+// linha mais comprida com 64 letras, rótulos, um trecho de tablatura e a linha "Tom:". Em E, com o TOM
+// em +1: sai em F, com os acordes maiores (Bb, Db/F).
+const TELEPROMPTER_CIFRA = [
+  'Tom: E',
+  '',
+  '[Intro] E  B/D#  C#m7  A9   E  B/D#  A9  B4',
+  '',
+  '[Primeira Parte]',
+  '',
+  'E                 B/D#',
+  'Uma frase inventada que abre o verso',
+  'C#m7              A9',
+  'E a segunda frase segue o mesmo caminho',
+  'E                 B/D#',
+  'Mais uma linha só pra encher a cifra longa',
+  'C#m7        A9          B4    B',
+  'E a quarta fecha a primeira parte aqui',
+  '',
+  '[Pré-Refrão]',
+  '',
+  'A9              B/A',
+  'Uma subida que prepara o refrão',
+  'G#m7            C#m7',
+  'Com mais palavras pra linha ficar comprida de verdade',
+  'F#m7        A/B',
+  'E respira',
+  '',
+  '[Refrão]',
+  '',
+  'E           B/D#           C#m7           A9',
+  'O refrão inventado com a linha mais comprida da cifra inteira',
+  'E           B/D#           A9    B4   B',
+  'E a resposta do refrão também bem longa pra testar',
+  '',
+  '[Solo] E  B/D#  C#m7  A9',
+  '',
+  'Parte 1 de 2',
+  'E|-----------------0-----------------|',
+  'B|-------0h2---2-------2---0---------|',
+  '',
+  '[Final] A9  B4  E',
+].join('\n')
+
 export function TelaPage({ estado }: { estado: TelaEstado }) {
   return (
     <div className="min-h-dvh bg-ps-ink font-ps-sans text-ps-bone">
@@ -148,6 +192,13 @@ export function TelaPage({ estado }: { estado: TelaEstado }) {
           songName={SONG.name} hasMarkers currentTime={12} duration={300} onClose={noop}
           marker={{ label: 'Refrão Final Estendido', color: '#FF6B35' }}
           lyricsSynced={TELEPROMPTER_LRC}
+        />
+      )}
+      {estado === 'teleprompter-cifra' && (
+        <Teleprompter
+          songName={SONG.name} hasMarkers currentTime={12} duration={300} onClose={noop}
+          marker={{ label: 'Refrão Final Estendido', color: '#FF6B35' }}
+          lyricsSynced={TELEPROMPTER_LRC} chords={TELEPROMPTER_CIFRA} originalKey="E" pitch={1}
         />
       )}
       {estado === 'novidades' && <WhatsNewModal onClose={noop} />}

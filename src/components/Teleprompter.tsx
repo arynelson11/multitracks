@@ -1,12 +1,16 @@
 // Teleprompter: a letra da seção atual em tela cheia, pra quem canta ler de longe (botão LETRA do
 // palco). Saiu de dentro do App.tsx na Parte 3 (faixa C) sem mudar o que mostra. Com a letra
 // sincronizada da música (2026-11-29), mostra a frase cantada agora, grande, e a próxima menor
-// embaixo, pelo tempo da música. Não trata tecla nenhuma: Espaço, setas e Esc continuam com o palco
-// por baixo (tocar, pular, cancelar o pulo).
-import { useMemo } from 'react'
+// embaixo, pelo tempo da música. Com a cifra (v1.4.31), a escolha "Letra | Cifra", lembrada no
+// aparelho: a cifra no tom que o palco toca, em fonte mono e no maior tamanho em que a linha mais
+// comprida cabe. Não trata tecla nenhuma: Espaço, setas e Esc continuam com o palco por baixo
+// (tocar, pular, cancelar o pulo); as abas ficam com as setas e o Espaço delas (Ruling T18-atalho).
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type React from 'react'
 import { X } from 'lucide-react'
-import { IconButton, ProgressBar } from './ui'
+import { IconButton, ProgressBar, TabPanel, Tabs } from './ui'
 import { lrcNow, parseLrc } from '../lib/holyrics/lyricsTime'
+import { chordSheetForStage } from '../lib/chordTranspose'
 
 export interface TeleprompterProps {
   /** Nome da música aberta (nulo sem música). */
@@ -17,6 +21,11 @@ export interface TeleprompterProps {
   marker: { label: string; color?: string; lyrics?: string } | null
   /** A letra sincronizada da música (LRC); com frase de texto, ela vale no lugar da letra da seção. */
   lyricsSynced?: string | null
+  /** A cifra da música como foi colada; com ela, o teleprompter ganha a escolha Letra | Cifra. */
+  chords?: string | null
+  /** O tom original da música e o TOM do app: a cifra sai no tom que o palco toca. */
+  originalKey?: string | null
+  pitch?: number
   currentTime: number
   duration: number
   onClose(): void
@@ -27,8 +36,87 @@ const DEFAULT_SECTION_COLOR = '#10b981'
 
 const LYRIC_NOW = 'w-full whitespace-pre-wrap break-words text-4xl leading-tight font-black text-ps-bone sm:text-5xl md:text-6xl lg:text-7xl xl:text-8xl'
 
-export function Teleprompter({ songName, hasMarkers, marker, lyricsSynced, currentTime, duration, onClose }: TeleprompterProps) {
+type TeleprompterView = 'lyrics' | 'chords'
+const VIEW_TABS: { value: TeleprompterView; label: string }[] = [{ value: 'lyrics', label: 'Letra' }, { value: 'chords', label: 'Cifra' }]
+/** A escolha Letra | Cifra, por aparelho. */
+const VIEW_KEY = 'ps-teleprompter-view'
+
+function readView(): TeleprompterView {
+  try {
+    return localStorage.getItem(VIEW_KEY) === 'chords' ? 'chords' : 'lyrics'
+  } catch {
+    return 'lyrics'
+  }
+}
+
+function saveView(view: TeleprompterView): void {
+  try {
+    localStorage.setItem(VIEW_KEY, view)
+  } catch {
+    // Sem armazenamento (modo privado, cota): a escolha vale só enquanto o teleprompter está aberto.
+  }
+}
+
+/** O tamanho da cifra: o menor ainda legível de longe e o maior (a linha curta não vira cartaz). */
+const CHORDS_MIN_PX = 18
+const CHORDS_MAX_PX = 48
+
+/**
+ * A cifra no maior tamanho em que a linha mais comprida cabe na largura da caixa, entre o mínimo e o
+ * máximo. A largura do texto mono cresce junto com a fonte, então a conta sai da medida no tamanho de
+ * agora; mede de novo quando a cifra muda, quando a caixa muda de largura e quando a fonte carrega.
+ * Abaixo do mínimo, a caixa rola de lado (só ela, nunca a página).
+ */
+function ChordSheet({ text }: { text: string }) {
+  const boxRef = useRef<HTMLDivElement>(null)
+  const preRef = useRef<HTMLPreElement>(null)
+  const [fontPx, setFontPx] = useState(CHORDS_MAX_PX)
+
+  useLayoutEffect(() => {
+    const box = boxRef.current
+    const pre = preRef.current
+    if (!box || !pre) return
+    const fit = () => {
+      // A largura de agora sai no tamanho de agora (o da própria caixa da cifra).
+      const current = parseFloat(pre.style.fontSize) || CHORDS_MAX_PX
+      const room = box.clientWidth
+      const natural = pre.scrollWidth
+      if (room <= 0 || natural <= 0) return
+      const next = Math.min(CHORDS_MAX_PX, Math.max(CHORDS_MIN_PX, Math.floor((room * current) / natural)))
+      setFontPx((prev) => (prev === next ? prev : next))
+    }
+    fit()
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit)
+    resize?.observe(box)
+    let alive = true
+    void document.fonts?.ready.then(() => { if (alive) fit() })
+    return () => {
+      alive = false
+      resize?.disconnect()
+    }
+  }, [text])
+
+  return (
+    // data-scroll-reach: o que passa da borda chega rolando de lado, dentro da caixa (verificador de layout).
+    <div ref={boxRef} data-teleprompter-chords="" data-scroll-reach="" className="my-auto w-full min-w-0 max-w-full overflow-x-auto">
+      <pre ref={preRef} className="mx-auto w-max whitespace-pre font-ps-mono leading-relaxed text-ps-bone" style={{ fontSize: `${fontPx}px` }}>
+        {text}
+      </pre>
+    </div>
+  )
+}
+
+export function Teleprompter({ songName, hasMarkers, marker, lyricsSynced, chords, originalKey, pitch = 0, currentTime, duration, onClose }: TeleprompterProps) {
   const progress = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0
+  const tabsId = useId()
+  const hasChords = !!chords?.trim()
+  const [chosen, setChosen] = useState<TeleprompterView>(readView)
+  const view: TeleprompterView = hasChords ? chosen : 'lyrics'
+  const choose = (next: TeleprompterView) => {
+    setChosen(next)
+    saveView(next)
+  }
+  const sheet = useMemo(() => (chords ? chordSheetForStage(chords, originalKey ?? null, pitch) : ''), [chords, originalKey, pitch])
   const color = marker?.color || DEFAULT_SECTION_COLOR
   const lines = useMemo(() => (lyricsSynced ? parseLrc(lyricsSynced) : []), [lyricsSynced])
   const synced = lines.some((l) => l.text.trim()) ? lrcNow(lines, currentTime) : null
@@ -46,12 +134,15 @@ export function Teleprompter({ songName, hasMarkers, marker, lyricsSynced, curre
     <div className="fixed inset-0 z-50 flex flex-col bg-ps-ink-0 font-ps-sans text-ps-bone">
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-ps-line px-ps-gutter py-2">
         <h2 className="ps-label">Teleprompter</h2>
+        {hasChords && <Tabs id={tabsId} aria-label="Letra ou cifra" tabs={VIEW_TABS} value={view} onChange={choose} />}
         <IconButton tone="ghost" aria-label="Fechar o teleprompter" icon={<X size={22} />} onClick={onClose} />
       </div>
 
       {/* my-auto no filho centraliza sem passar do começo da rolagem quando a letra não cabe. */}
-      <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-ps-gutter py-8 lg:px-16">
-        {synced ? (
+      <TeleprompterBody tabsId={hasChords ? tabsId : null} view={view}>
+        {view === 'chords' ? (
+          <ChordSheet text={sheet} />
+        ) : synced ? (
           <div data-teleprompter-synced="" className="my-auto flex w-full max-w-5xl flex-col items-center gap-6 text-center lg:gap-8">
             {badge}
             <h1 className={LYRIC_NOW}>{synced.current ?? '…'}</h1>
@@ -71,7 +162,7 @@ export function Teleprompter({ songName, hasMarkers, marker, lyricsSynced, curre
         ) : (
           <p className="my-auto animate-ps-blink text-center text-3xl font-bold text-ps-dim motion-reduce:animate-none">Esperando a próxima seção...</p>
         )}
-      </div>
+      </TeleprompterBody>
 
       <div className="flex shrink-0 flex-col items-center gap-2 px-ps-gutter pb-8 pt-2">
         <ProgressBar label="Posição na música" hideLabel value={progress} className="w-full max-w-md" />
@@ -79,4 +170,12 @@ export function Teleprompter({ songName, hasMarkers, marker, lyricsSynced, curre
       </div>
     </div>
   )
+}
+
+const BODY = 'flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-ps-gutter py-8 lg:px-16'
+
+/** A área que rola: com as abas, é o painel delas; sem cifra, a mesma área de antes. */
+function TeleprompterBody({ tabsId, view, children }: { tabsId: string | null; view: TeleprompterView; children: React.ReactNode }) {
+  if (tabsId == null) return <div className={BODY}>{children}</div>
+  return <TabPanel tabsId={tabsId} value={view} className={BODY}>{children}</TabPanel>
 }

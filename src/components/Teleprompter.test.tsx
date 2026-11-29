@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Teleprompter na linguagem do palco (Parte 3, faixa C). Saiu de dentro do App.tsx sem mudar o que
 // mostra: sem seções, esperando a seção, a seção atual com a letra, o progresso e o nome da música.
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Teleprompter, type TeleprompterProps } from './Teleprompter'
 import { oldLanguageClasses } from '../test/psLanguage'
@@ -109,6 +109,117 @@ describe('Teleprompter: a letra sincronizada', () => {
       expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Grande é o Senhor\ne mui digno de louvor')
       expect(document.querySelector('[data-teleprompter-next]')).toBeNull()
     }
+  })
+})
+
+// A cifra no teleprompter (v1.4.31): com cifra, a escolha "Letra | Cifra" (o kit de abas do palco),
+// lembrada por aparelho; a cifra em fonte mono, com os espaços como estão, no tom que o palco toca e no
+// maior tamanho em que a linha mais comprida cabe na largura. Cifra inventada.
+describe('Teleprompter: a cifra', () => {
+  const CIFRA = 'Tom: E\n\n[Intro] E  B  C#m  A\n\nE              B\nUma frase inventada pro teste da cifra'
+  const KEY = 'ps-teleprompter-view'
+  const caixa = () => document.querySelector<HTMLElement>('[data-teleprompter-chords]')
+  const cifra = () => caixa()?.querySelector('pre') ?? null
+  const aba = (nome: 'Letra' | 'Cifra') => screen.getByRole('tab', { name: nome })
+
+  beforeEach(() => localStorage.clear())
+  afterEach(() => {
+    vi.restoreAllMocks()
+    Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth')
+    Reflect.deleteProperty(HTMLElement.prototype, 'scrollWidth')
+  })
+
+  it('sem cifra nada muda: sem abas, a letra de sempre', () => {
+    for (const chords of [undefined, null, '', '   \n ']) {
+      cleanup()
+      abrir({ chords })
+      expect(screen.queryByRole('tablist')).toBeNull()
+      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Grande é o Senhor\ne mui digno de louvor')
+    }
+  })
+
+  it('com cifra: as abas Letra e Cifra, abrindo na Letra; a Cifra mostra a cifra em mono, com os espaços', () => {
+    abrir({ chords: CIFRA, originalKey: 'E', pitch: 0 })
+    expect(screen.getByRole('tablist', { name: 'Letra ou cifra' })).toBeTruthy()
+    expect(aba('Letra').getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Grande é o Senhor\ne mui digno de louvor')
+    expect(caixa()).toBeNull()
+    fireEvent.click(aba('Cifra'))
+    expect(aba('Cifra').getAttribute('aria-selected')).toBe('true')
+    expect(cifra()?.textContent).toBe(CIFRA)
+    expect(cifra()?.className).toContain('whitespace-pre')
+    expect(cifra()?.className).toContain('font-ps-mono')
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull()
+    // A rolagem de lado fica só na caixa da cifra.
+    expect(caixa()?.className).toContain('overflow-x-auto')
+    fireEvent.click(aba('Letra'))
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Grande é o Senhor\ne mui digno de louvor')
+  })
+
+  it('a cifra sai no tom que o palco toca, e a linha "Tom:" mostra esse tom', () => {
+    abrir({ chords: CIFRA, originalKey: 'E', pitch: 3 })
+    fireEvent.click(aba('Cifra'))
+    expect(cifra()?.textContent).toBe('Tom: G\n\n[Intro] G  D  Em   C\n\nG              D\nUma frase inventada pro teste da cifra')
+  })
+
+  it('a escolha fica lembrada no aparelho', () => {
+    abrir({ chords: CIFRA })
+    fireEvent.click(aba('Cifra'))
+    expect(localStorage.getItem(KEY)).toBe('chords')
+    cleanup()
+    abrir({ chords: CIFRA })
+    expect(aba('Cifra').getAttribute('aria-selected')).toBe('true')
+    expect(cifra()).toBeTruthy()
+    // Música sem cifra: a letra, sem trocar a escolha guardada.
+    cleanup()
+    abrir({ chords: null })
+    expect(screen.getByRole('heading', { level: 1 })).toBeTruthy()
+    expect(localStorage.getItem(KEY)).toBe('chords')
+  })
+
+  it('o armazenamento que falha não quebra: abre na Letra e troca assim mesmo', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('bloqueado') })
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('bloqueado') })
+    abrir({ chords: CIFRA })
+    expect(aba('Letra').getAttribute('aria-selected')).toBe('true')
+    fireEvent.click(aba('Cifra'))
+    expect(cifra()?.textContent).toBe(CIFRA)
+  })
+
+  it('o tamanho encolhe até a linha mais comprida caber na largura, entre o mínimo e o máximo', () => {
+    // Medida falsa: a caixa com a largura do teste e o texto mono com 0,6 em por letra.
+    let largura = 600
+    const longest = Math.max(...CIFRA.split('\n').map((l) => l.length))
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true, get(this: HTMLElement) { return this.hasAttribute('data-teleprompter-chords') ? largura : 0 },
+    })
+    Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {
+      configurable: true, get(this: HTMLElement) { return this.tagName === 'PRE' ? parseFloat(this.style.fontSize) * 0.6 * longest : 0 },
+    })
+    const tamanho = () => parseFloat(cifra()?.style.fontSize ?? '0')
+    const cabe = () => tamanho() * 0.6 * longest <= largura
+    abrir({ chords: CIFRA })
+    fireEvent.click(aba('Cifra'))
+    expect(cabe()).toBe(true)
+    expect(tamanho()).toBeGreaterThan(18)
+    expect(tamanho()).toBeLessThan(48)
+    expect((tamanho() + 1) * 0.6 * longest).toBeGreaterThan(largura)
+    // Caixa estreita: o mínimo legível (e a rolagem de lado na caixa).
+    cleanup()
+    largura = 200
+    abrir({ chords: CIFRA })
+    expect(tamanho()).toBe(18)
+    // Caixa larga: o máximo.
+    cleanup()
+    largura = 4000
+    abrir({ chords: CIFRA })
+    expect(tamanho()).toBe(48)
+  })
+
+  it('só classes da linguagem nova, também na cifra', () => {
+    abrir({ chords: CIFRA })
+    fireEvent.click(aba('Cifra'))
+    expect(oldLanguageClasses(document.body)).toEqual([])
   })
 })
 
