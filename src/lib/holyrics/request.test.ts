@@ -170,6 +170,14 @@ describe('callHolyrics', () => {
     expect(settled).toMatchObject({ ok: false, error: 'sem-resposta' })
   })
 
+  // Revisão, achado 11: código com um pedaço de caractere solto fazia o encodeURIComponent lançar no main.
+  it('código que não dá pra codificar não lança: dá codigo, sem chamar o fetch', async () => {
+    const spy = vi.fn(json(200, { status: 'ok' }))
+    const r = await callHolyrics({ address: '127.0.0.1:8091', token: 'abc\uD800', action: 'GetTokenInfo', fetchImpl: spy as unknown as typeof fetch })
+    expect(r).toMatchObject({ ok: false, error: 'codigo' })
+    expect(spy).not.toHaveBeenCalled()
+  })
+
   it('o código nunca aparece no resultado, nem quando o erro ou a resposta repetem ele', async () => {
     const casos: Array<() => Promise<Response>> = [
       async () => { throw new TypeError(`Failed to fetch http://127.0.0.1:8091/api/GetTokenInfo?token=${TOKEN}`) },

@@ -34,6 +34,8 @@ interface FakeOpts {
   staleReads?: number
   /** Holyrics que não manda o song_id: a apresentação traz o nome com o artista (no 2.30 o nome vem assim). */
   noSongId?: boolean
+  /** As primeiras leituras com include_slides que nunca respondem (o prazo estoura). */
+  hangReads?: number
 }
 
 function fakeHolyrics(o: FakeOpts = {}) {
@@ -41,6 +43,7 @@ function fakeHolyrics(o: FakeOpts = {}) {
   let showing: string | null = null
   let other: { type: string; song_id?: string } | null = null
   let stale = o.staleReads ?? 0
+  let hangReads = o.hangReads ?? 0
   const call = vi.fn(async (a: HolyricsAction, body?: unknown): Promise<HolyricsResult> => {
     calls.push({ a, body })
     if (o.throwOn === a) throw new Error('canal caiu')
@@ -49,6 +52,7 @@ function fakeHolyrics(o: FakeOpts = {}) {
       case 'SearchLyrics': return { ok: true, data: o.results ?? RESULTS }
       case 'ShowLyrics': showing = String((body as { id: string }).id); other = null; return { ok: true, data: undefined }
       case 'GetCurrentPresentation': {
+        if (hangReads > 0 && (body as { include_slides?: boolean } | undefined)?.include_slides) { hangReads--; return new Promise<HolyricsResult>(() => {}) }
         if (stale > 0) { stale--; return { ok: true, data: null } }
         if (other) return { ok: true, data: { id: 'o1', name: 'outra', ...other } }
         if (!showing) return { ok: true, data: null }
@@ -295,6 +299,65 @@ describe('useHolyricsFollow: as seções', () => {
     expect(fake.of('GetCurrentPresentation').filter((c) => (c.body as { include_slides?: boolean }).include_slides)).toHaveLength(2)
     await goTo(h, 9)
     expect(fake.gotos()).toEqual([0, 1])
+  })
+})
+
+// Revisão, achado 8: a leitura que estourava o prazo levava todo Verso pro primeiro slide de verso.
+describe('useHolyricsFollow: sem os slides na abertura', () => {
+  const descriptions = [{ name: 'Estrofe', aliases: ['Verse'] }, { name: 'Coro', aliases: [] }]
+
+  it('a leitura depois do ShowLyrics que estoura o prazo é lida de novo, e as seções vão pelo índice', async () => {
+    const fake = fakeHolyrics({ hangReads: 1, descriptions })
+    const h = setup(fake, { isPlaying: true })
+    await flush(2000)
+    await goTo(h, 9)
+    await goTo(h, 49)
+    expect(fake.gotos()).toEqual([0, 1, 4])
+    expect(fake.of('ActionGoToSlideDescription')).toHaveLength(0)
+  })
+
+  it('sem slides na abertura, a conferência da seção pede os slides e, vindo, vai pelo índice', async () => {
+    const fake = fakeHolyrics({ staleReads: 12, descriptions })
+    const h = setup(fake, { isPlaying: true })
+    await flush(3500)
+    await goTo(h, 9)
+    expect(fake.gotos()).toEqual([0, 1])
+    expect(fake.of('ActionGoToSlideDescription')).toHaveLength(0)
+  })
+
+  it('no caminho pelo nome da descrição, só a 1ª vez de cada tipo manda', async () => {
+    const fake = fakeHolyrics({ slides: null, descriptions })
+    const h = setup(fake, { isPlaying: true })
+    await flush(0)
+    for (const s of [9, 29, 49, 69]) await goTo(h, s)
+    expect(fake.of('ActionGoToSlideDescription').map((c) => c.body)).toEqual([{ name: 'Estrofe' }, { name: 'Coro' }])
+  })
+})
+
+// Revisão, achado 9: digitar o código com a música tocando gastava a abertura com o código pela metade.
+describe('useHolyricsFollow: endereço, código ou a chave mudando', () => {
+  it('outro endereço ou código (outro canal) abre a letra de novo com ele', async () => {
+    const half = fakeHolyrics()
+    half.call.mockImplementation(async (a: HolyricsAction) => { half.calls.push({ a, body: undefined }); return { ok: false, error: 'codigo' } })
+    const full = fakeHolyrics()
+    const input: HolyricsFollowInput = { enabled: true, songId: 'a', songName: 'Música Teste', isPlaying: true, position: () => 0, markers: MARKERS }
+    const hook = renderHook((p: { call: typeof half.call }) => useHolyricsFollow(input, p.call), { initialProps: { call: half.call } })
+    await flush(0)
+    expect(half.of('SearchLyrics')).toHaveLength(1)
+    hook.rerender({ call: full.call })
+    await flush(0)
+    expect(full.of('ShowLyrics').map((c) => c.body)).toEqual([{ id: '1795' }])
+  })
+
+  it('desligar e ligar de novo com a música tocando abre a letra de novo', async () => {
+    const fake = fakeHolyrics()
+    const h = setup(fake, { isPlaying: true })
+    await flush(0)
+    h.set({ enabled: false })
+    await flush(300)
+    h.set({ enabled: true })
+    await flush(0)
+    expect(fake.of('SearchLyrics')).toHaveLength(2)
   })
 })
 

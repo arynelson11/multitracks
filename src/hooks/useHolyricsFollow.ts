@@ -184,7 +184,8 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
       }
       const pres = await send('GetCurrentPresentation', { include_slides: true })
       if (!live(gen)) return stop()
-      if (!pres.ok) break
+      // Leitura que falhou ou estourou o prazo: lê de novo (revisão, achado 8).
+      if (!pres.ok) continue
       if (isOurs(pres.data, id, title)) {
         slides = slidesOf(pres.data)
         break
@@ -198,12 +199,38 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
     done(id, slides)
   }
 
-  // O slide só vai se a apresentação ainda for a letra aberta (o operador pode ter aberto outra coisa).
-  async function goTo(gen: number, song: OpenSong, action: HolyricsAction, body: unknown) {
+  // O slide da seção só vai se a apresentação ainda for a letra aberta (o operador pode ter aberto
+  // outra coisa). Sem os slides da abertura, a conferência pede eles (Holyrics 2.21 ou mais novo; o
+  // mais antigo ignora o pedido) e, vindo, a seção vai pelo índice (revisão, achado 8).
+  async function section(gen: number, song: OpenSong, target: number, markers: readonly Marker[]) {
     if (!live(gen) || !song.lyricsId) return
-    const now = await send('GetCurrentPresentation', {})
+    const askSlides = !song.slides
+    const now = await send('GetCurrentPresentation', askSlides ? { include_slides: true } : {})
     if (!live(gen) || !now.ok || !isOurs(now.data, song.lyricsId, song.title)) return
-    await send(action, body)
+    if (askSlides) {
+      const slides = slidesOf(now.data)
+      if (slides) {
+        song.slides = slides
+        song.planKey = null
+      }
+    }
+    if (song.slides) {
+      const index = planOf(song, markers)[target]
+      if (index != null) await send('ActionGoToIndex', { index })
+      return
+    }
+    // Pelo nome da descrição o Holyrics vai sempre pro 1º bloco dela: só a 1ª vez de cada tipo manda.
+    const kind = sectionKindOf(markers[target].name)
+    if (!kind || markers.slice(0, target).some((m) => sectionKindOf(m.name) === kind)) return
+    const name = descriptionNameFor(kind, st.descriptions ?? undefined)
+    if (name) await send('ActionGoToSlideDescription', { name })
+  }
+
+  function stopAll() {
+    st.gen++
+    st.pending = null
+    st.openedFor = null
+    st.song = null
   }
 
   function planOf(song: OpenSong, markers: readonly Marker[]): (number | null)[] {
@@ -217,8 +244,16 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
   }
 
   return {
-    /** O estado da renderização mais nova (o tique e os pedidos leem daqui). */
-    update(next: { input: HolyricsFollowInput; call: Call }) { latest = next },
+    /**
+     * O estado da renderização mais nova (o tique e os pedidos leem daqui). Outro canal (endereço ou
+     * código novos) ou a chave desligando param tudo: tocando, a letra abre de novo com o canal novo
+     * (revisão, achado 9; senão o código digitado pela metade gastava a abertura da música).
+     */
+    update(next: { input: HolyricsFollowInput; call: Call }) {
+      const reset = next.call !== latest.call || (latest.input.enabled && !next.input.enabled)
+      latest = next
+      if (reset) stopAll()
+    },
     /** A música tocando: abre a letra na primeira vez dela (pausar e voltar não reabre). */
     play(songId: string, title: string, artist: string | null) {
       if (songId === st.openedFor) return
@@ -255,21 +290,11 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
       st.lastTarget = target
       if (target < 0) return
       const gen = st.gen
-      if (song.slides) {
-        const index = planOf(song, markers)[target]
-        if (index != null) enqueue(() => goTo(gen, song, 'ActionGoToIndex', { index }))
-        return
-      }
-      const kind = sectionKindOf(markers[target].name)
-      const name = kind ? descriptionNameFor(kind, st.descriptions ?? undefined) : null
-      if (name) enqueue(() => goTo(gen, song, 'ActionGoToSlideDescription', { name }))
+      // Com os slides, a seção sem slide no plano nem pede nada.
+      if (song.slides && planOf(song, markers)[target] == null) return
+      enqueue(() => section(gen, song, target, markers))
     },
-    stop() {
-      st.gen++
-      st.pending = null
-      st.openedFor = null
-      st.song = null
-    },
+    stop: () => stopAll(),
   }
 }
 
@@ -293,9 +318,10 @@ export function useHolyricsFollow(input: HolyricsFollowInput, call: Call): void 
   useLayoutEffect(() => { follower.update({ input, call }) })
   const { enabled, isPlaying, songId, songName, songArtist } = input
 
+  // O `call` entra pra abrir de novo com o canal novo (o update do layout já parou o antigo).
   useEffect(() => {
     if (enabled && isPlaying && songId) follower.play(songId, songName ?? '', songArtist ?? null)
-  }, [follower, enabled, isPlaying, songId, songName, songArtist])
+  }, [follower, enabled, isPlaying, songId, songName, songArtist, call])
 
   useEffect(() => {
     if (!enabled || !isPlaying) return

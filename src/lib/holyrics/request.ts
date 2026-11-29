@@ -59,8 +59,10 @@ export function parseHolyricsAddress(raw: string): { host: string; port: number 
 
 /** Tira o código de acesso (cru e codificado) de qualquer texto que vá pro resultado. */
 function redact(text: string, token: string): string {
+  let encoded = ''
+  try { encoded = encodeURIComponent(token) } catch { /* código que não dá pra codificar: tira só o cru */ }
   let out = text
-  for (const t of new Set([token, encodeURIComponent(token)])) {
+  for (const t of new Set([token, encoded])) {
     if (t) out = out.split(t).join('***')
   }
   return out.slice(0, 200)
@@ -119,7 +121,13 @@ export async function callHolyrics(i: {
   let payload: string
   try { payload = JSON.stringify(i.body ?? {}) } catch { return { ok: false, error: 'acao', detail: 'corpo inválido' } }
   const fetchImpl = i.fetchImpl ?? fetch
-  const url = `http://${addr.host}:${addr.port}/api/${action}?token=${encodeURIComponent(token)}`
+  // Código com um pedaço de caractere solto não vira URL (o encodeURIComponent lança): é código recusado (revisão, achado 11).
+  let url: string
+  try {
+    url = `http://${addr.host}:${addr.port}/api/${action}?token=${encodeURIComponent(token)}`
+  } catch {
+    return { ok: false, error: 'codigo', detail: 'código que não vira URL' }
+  }
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
   const deadline = new Promise<HolyricsResult>((resolve) => {
