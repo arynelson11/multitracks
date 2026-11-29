@@ -4,6 +4,7 @@
 // Linha de acordes: todas as palavras são acordes (ou os sinais soltos |, (, ), x2, / e -), com um
 // rótulo entre colchetes opcional no começo ("[Intro] E  B  C#m  A"). Qualquer outra linha fica como
 // está. Cada acorde fica na coluna em que estava sempre que der, com pelo menos 1 espaço entre eles.
+import { parseKey } from './pitchRules'
 
 const NOTE_SEMITONE: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }
 const SHARP_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
@@ -110,4 +111,58 @@ export function chordSheetKey(text: string): string | null {
     if (m) return `${m[2]}${m[3]}${m[4]}`
   }
   return null
+}
+
+// ── O tom da cifra e o tom do palco (v1.4.31) ──
+// Tom de destino com bemol: F, Bb, Eb, Ab, Db e Gb, e os menores Dm, Gm, Cm, Fm, Bbm e Ebm; os outros,
+// com sustenido (pelo semitom da tônica).
+const FLAT_MAJORS = new Set([5, 10, 3, 8, 1, 6])
+const FLAT_MINORS = new Set([2, 7, 0, 5, 10, 3])
+
+/** O tom de destino (tônica em semitom e se é menor) pede bemol? */
+export function prefersFlats(semitone: number, minor: boolean): boolean {
+  return (minor ? FLAT_MINORS : FLAT_MAJORS).has(mod12(semitone))
+}
+
+/** O nome do tom na cifra: "Db", "E", "C#m", "Ebm" (bemol ou sustenido pela mesma regra dos acordes). */
+export function chordKeyName(semitone: number, minor: boolean): string {
+  return noteName(semitone, prefersFlats(semitone, minor)) + (minor ? 'm' : '')
+}
+
+/** Os tons do "A cifra está em" do editor: os 12 maiores e os 12 menores, de C a B. */
+export const CHORD_SHEET_KEYS: readonly string[] = Object.freeze([
+  ...Array.from({ length: 12 }, (_, s) => chordKeyName(s, false)),
+  ...Array.from({ length: 12 }, (_, s) => chordKeyName(s, true)),
+])
+
+/** A tônica do maior relativo: menor e maior relativos (C#m e E) são o mesmo tom pra cifra. */
+const relativeMajor = (k: { semitone: number; minor: boolean }) => mod12(k.semitone + (k.minor ? 3 : 0))
+
+/**
+ * A cifra no tom que o palco toca agora. A cifra está no tom da linha "Tom: X" dela ou, sem a linha,
+ * no tom original da música; o palco toca o original mais o TOM do app (`pitch`). Menor e maior
+ * relativos contam como o mesmo tom. Sem o tom original, segue só o TOM (a cifra no tom original).
+ * Com o TOM em ORIG e a cifra no tom original, o texto volta igual.
+ */
+export function chordSheetForStage(text: string, originalKey: string | null | undefined, pitch: number): string {
+  if (!text) return text
+  const stage = parseKey(originalKey)
+  const sheet = parseKey(chordSheetKey(text)) ?? stage
+  const turn = Number.isFinite(pitch) ? Math.round(pitch) : 0
+  const shift = mod12(stage && sheet ? relativeMajor(stage) + turn - relativeMajor(sheet) : turn)
+  if (shift === 0) return text
+  const flats = sheet ? prefersFlats(sheet.semitone + shift, sheet.minor) : false
+  return transposeChordSheet(text, shift, flats)
+}
+
+/**
+ * O editor escolhe o tom em que a cifra está: troca o tom da linha "Tom:" (a primeira) ou, sem ela,
+ * põe "Tom: X" no topo do texto.
+ */
+export function setChordSheetKey(text: string, key: string): string {
+  const lines = (text ?? '').split('\n')
+  const i = lines.findIndex((l) => KEY_LINE.test(l))
+  if (i < 0) return `Tom: ${key}\n${text ?? ''}`
+  lines[i] = lines[i].replace(KEY_LINE, (_w, prefix: string) => `${prefix}${key}`)
+  return lines.join('\n')
 }

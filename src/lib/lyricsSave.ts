@@ -10,13 +10,14 @@ export type LyricsData = { lyrics: string | null; lyricsSynced: string | null; c
 
 /**
  * O que o editor precisa da música (revisão das telas, M6): a id, o nome e o artista e a duração da
- * busca, e os três textos. Nunca a música inteira, que segura os canais (o áudio decodificado, os nós
- * do som e os arquivos) enquanto o editor está aberto.
+ * busca, os três textos e o tom original (o tom em que a cifra está quando ela não tem a linha "Tom:",
+ * v1.4.31). Nunca a música inteira, que segura os canais (o áudio decodificado, os nós do som e os
+ * arquivos) enquanto o editor está aberto.
  */
-export type LyricsSong = Pick<Song, 'id' | 'name' | 'artist' | 'duration' | 'lyrics' | 'lyricsSynced' | 'chords'>
+export type LyricsSong = Pick<Song, 'id' | 'name' | 'artist' | 'duration' | 'lyrics' | 'lyricsSynced' | 'chords' | 'originalKey'>
 
 export function lyricsSongOf(song: LyricsSong): LyricsSong {
-  return { id: song.id, name: song.name, artist: song.artist, duration: song.duration, lyrics: song.lyrics, lyricsSynced: song.lyricsSynced, chords: song.chords }
+  return { id: song.id, name: song.name, artist: song.artist, duration: song.duration, lyrics: song.lyrics, lyricsSynced: song.lyricsSynced, chords: song.chords, originalKey: song.originalKey }
 }
 
 /** true: na nuvem e no aparelho; false: só no aparelho; 'missing': a música saiu do repertório, nada gravado. */

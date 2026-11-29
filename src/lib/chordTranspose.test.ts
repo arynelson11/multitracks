@@ -1,7 +1,7 @@
 // A cifra acompanha o TOM do app (v1.4.31): a transposição dos acordes do texto colado, com a letra,
 // a tablatura e o resto intactos. Cifras e letras inventadas (nenhuma cifra real no repositório).
 import { describe, expect, it } from 'vitest'
-import { chordSheetKey, transposeChordSheet } from './chordTranspose'
+import { CHORD_SHEET_KEYS, chordKeyName, chordSheetForStage, chordSheetKey, prefersFlats, setChordSheetKey, transposeChordSheet } from './chordTranspose'
 
 const t = (text: string, semitones: number, preferFlats = false) => transposeChordSheet(text, semitones, preferFlats)
 
@@ -141,5 +141,97 @@ describe('A linha "Tom:"', () => {
     expect(t('Tom: E\nE  B', 2)).toBe('Tom: F#\nF# C#')
     expect(t('Tom: C#m\nC#m  A', 2, true)).toBe('Tom: Ebm\nEbm  B')
     expect(t('Tom: Bb (forma dos acordes no tom de G)', 2)).toBe('Tom: C (forma dos acordes no tom de G)')
+  })
+})
+
+// O tom em que a cifra está (a linha "Tom:" ou, sem ela, o tom original da música) e o tom que o palco
+// toca (o original mais o TOM do app): o celular da banda e o teleprompter mostram a cifra nele.
+describe('chordSheetForStage: a cifra no tom que o palco toca', () => {
+  const CIFRA = 'Tom: E\n\n[Intro] E  B  C#m  A\n\nE              B\nUma frase inventada'
+
+  it('TOM em ORIG e a cifra no tom original: o texto de hoje', () => {
+    expect(chordSheetForStage(CIFRA, 'E', 0)).toBe(CIFRA)
+    expect(chordSheetForStage('E  B\nUma frase', 'E', 0)).toBe('E  B\nUma frase')
+  })
+
+  it('com o TOM mexido, a cifra sai no tom do palco e a linha "Tom:" mostra esse tom', () => {
+    // E + 3 = G: sustenido.
+    expect(chordSheetForStage(CIFRA, 'E', 3)).toBe('Tom: G\n\n[Intro] G  D  Em   C\n\nG              D\nUma frase inventada')
+    // E + 1 = F: bemol.
+    expect(chordSheetForStage(CIFRA, 'E', 1)).toBe('Tom: F\n\n[Intro] F  C  Dm   Bb\n\nF              C\nUma frase inventada')
+    // E + 2 cai no tom de Gb, que o roteiro põe com bemol (o B fica B, sem Cb).
+    expect(chordSheetForStage(CIFRA, 'E', 2)).toBe('Tom: Gb\n\n[Intro] Gb Db Ebm  B\n\nGb             Db\nUma frase inventada')
+  })
+
+  it('sem a linha "Tom:", a cifra está no tom original da música', () => {
+    expect(chordSheetForStage('E  B\nUma frase', 'E', -2)).toBe('D  A\nUma frase')
+  })
+
+  it('a cifra colada em outro tom vai pro tom do palco', () => {
+    // A cifra em G, a música em E: o palco toca E.
+    expect(chordSheetForStage('Tom: G\nG  D  Em  C', 'E', 0)).toBe('Tom: E\nE  B  C#m A')
+    // E com o TOM em +1: F.
+    expect(chordSheetForStage('Tom: G\nG  D  Em  C', 'E', 1)).toBe('Tom: F\nF  C  Dm  Bb')
+  })
+
+  it('menor e maior relativos são o mesmo tom (a cifra em C#m, a música em E)', () => {
+    expect(chordSheetForStage('Tom: C#m\nC#m  A  E', 'E', 0)).toBe('Tom: C#m\nC#m  A  E')
+    expect(chordSheetForStage('Tom: C#m\nC#m  A  E', 'E', 1)).toBe('Tom: Dm\nDm   Bb F')
+    expect(chordSheetForStage('Tom: C\nC  G', 'Am', 2)).toBe('Tom: D\nD  A')
+  })
+
+  it('o tom original escrito de outro jeito (bemol, solfejo) também vale', () => {
+    expect(chordSheetForStage('Tom: Bb\nBb  F', 'A#', 0)).toBe('Tom: Bb\nBb  F')
+    expect(chordSheetForStage('E  B', 'Mi', 3)).toBe('G  D')
+  })
+
+  it('sem o tom original, segue só o TOM do app (a cifra no tom original)', () => {
+    expect(chordSheetForStage('E  B', null, 0)).toBe('E  B')
+    expect(chordSheetForStage('E  B', null, 2)).toBe('F# C#')
+    expect(chordSheetForStage('Tom: Bb\nBb  F', null, 2)).toBe('Tom: C\nC   G')
+  })
+
+  it('texto vazio ou sem acordes fica como está', () => {
+    expect(chordSheetForStage('', 'E', 2)).toBe('')
+    expect(chordSheetForStage('Só uma frase', 'E', 2)).toBe('Só uma frase')
+  })
+})
+
+describe('Os nomes dos tons da cifra', () => {
+  it('bemol nos tons F, Bb, Eb, Ab, Db e Gb e nos menores Dm, Gm, Cm, Fm, Bbm e Ebm; o resto, sustenido', () => {
+    const flatMajors = [5, 10, 3, 8, 1, 6]
+    const flatMinors = [2, 7, 0, 5, 10, 3]
+    for (let s = 0; s < 12; s++) {
+      expect(prefersFlats(s, false)).toBe(flatMajors.includes(s))
+      expect(prefersFlats(s, true)).toBe(flatMinors.includes(s))
+    }
+    expect(chordKeyName(1, false)).toBe('Db')
+    expect(chordKeyName(6, false)).toBe('Gb')
+    expect(chordKeyName(4, false)).toBe('E')
+    expect(chordKeyName(1, true)).toBe('C#m')
+    expect(chordKeyName(3, true)).toBe('Ebm')
+    expect(chordKeyName(10, true)).toBe('Bbm')
+  })
+
+  it('a lista do editor: os 12 maiores e os 12 menores', () => {
+    expect(CHORD_SHEET_KEYS).toEqual([
+      'C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B',
+      'Cm', 'C#m', 'Dm', 'Ebm', 'Em', 'Fm', 'F#m', 'Gm', 'G#m', 'Am', 'Bbm', 'Bm',
+    ])
+  })
+})
+
+describe('setChordSheetKey: o editor escreve a linha "Tom:" no topo', () => {
+  it('sem a linha, entra no topo', () => {
+    expect(setChordSheetKey('E  B\nUma frase', 'E')).toBe('Tom: E\nE  B\nUma frase')
+  })
+
+  it('com a linha, troca só o tom dela', () => {
+    expect(setChordSheetKey('Tom: E\n\nE  B', 'G')).toBe('Tom: G\n\nE  B')
+    expect(setChordSheetKey('Uma linha\ntom: C#m (forma dos acordes no tom de Am)\nC#m', 'Dm')).toBe('Uma linha\ntom: Dm (forma dos acordes no tom de Am)\nC#m')
+  })
+
+  it('o tom que já está lá não muda nada', () => {
+    expect(setChordSheetKey('Tom: E\nE  B', 'E')).toBe('Tom: E\nE  B')
   })
 })

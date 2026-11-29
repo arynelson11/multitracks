@@ -3,6 +3,7 @@ import { Wifi, WifiOff, FastForward, Music, FileText, Music2, Eye, EyeOff, Play,
 import type { FollowerState } from '../hooks/useLiveSync';
 import type { LiveArmed } from '../types';
 import { FADER_MAX_GAIN } from '../lib/faderScale';
+import { chordSheetForStage } from '../lib/chordTranspose';
 
 interface SyncedLine { time: number; text: string }
 
@@ -121,7 +122,12 @@ export function FollowerView({ state, isConnected, sendCommand }: FollowerViewPr
   const PAD_NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
   // Se a aba escolhida não tiver conteúdo, mostra a que tiver.
   const effective = view === 'chords' ? (hasChords ? 'chords' : 'lyrics') : (hasLyrics ? 'lyrics' : 'chords');
-  const content = effective === 'chords' ? state.chords : state.lyrics;
+  // A cifra no tom que o palco toca (v1.4.31): o host manda a cifra como foi colada, o tom original e o TOM.
+  const chordsShown = useMemo(
+    () => (state.chords ? chordSheetForStage(state.chords, state.originalKey, state.pitch) : state.chords),
+    [state.chords, state.originalKey, state.pitch],
+  );
+  const content = effective === 'chords' ? chordsShown : state.lyrics;
   const hasAny = hasLyrics || hasChords;
 
   // Auto-scroll sincronizado: só na aba Letra e quando há LRC com timestamps.

@@ -3,7 +3,9 @@ import { Loader2, Save, Sparkles } from 'lucide-react';
 import { searchLyrics } from '../lib/supabase';
 import { lyricsSaveBlocked, lyricsSongOf, type LyricsData, type LyricsSaveResult, type LyricsSong } from '../lib/lyricsSave';
 import { firstSungTime, formatTimeInput, parseTimeInput, shiftLrc } from '../lib/lyricsShift';
-import { Button, Notice, TabPanel, Tabs, TextArea, TextField } from './ui';
+import { CHORD_SHEET_KEYS, chordKeyName, chordSheetKey, setChordSheetKey } from '../lib/chordTranspose';
+import { parseKey } from '../lib/pitchRules';
+import { Button, Notice, Select, TabPanel, Tabs, TextArea, TextField } from './ui';
 import { StageDialog } from './stage/StageDialog';
 import { dialogOf, useBusyFocus } from './stage/useBusyFocus';
 
@@ -26,6 +28,12 @@ const MISSING_TEXT = 'Esta música saiu do repertório, então a letra e a cifra
 // O passo dos botões do ajuste do tempo da letra sincronizada, em segundos.
 const NUDGE_S = 0.5;
 
+/** O tom escrito ("A#", "Lá m", "C#m") pelo nome da lista do "A cifra está em"; vazio se não der pra ler. */
+function sheetKeyOption(key: string | null | undefined): string {
+  const k = parseKey(key);
+  return k ? chordKeyName(k.semitone, k.minor) : '';
+}
+
 export function LyricsEditor({ song: songProp, songInPlaylist = true, onSave, onClose }: LyricsEditorProps) {
   // A música de quando abriu: a prop pode passar a ser a nova música ativa, o editor não segue.
   // Só o que o editor precisa (revisão M6): a música que saiu do repertório não fica presa aqui com os canais.
@@ -36,6 +44,10 @@ export function LyricsEditor({ song: songProp, songInPlaylist = true, onSave, on
   const [chords, setChords] = useState(song.chords || '');
   const [tab, setTab] = useState<EditorTab>('lyrics');
   const tabsId = useId();
+  const sheetKeyHelpId = useId();
+  // O tom em que a cifra está (v1.4.31): o da linha "Tom:" dela ou, sem ela, o tom original da música.
+  // O palco mostra a cifra no tom que ele toca; trocar aqui escreve a linha "Tom:" no topo do texto.
+  const sheetKey = sheetKeyOption(chordSheetKey(chords) ?? song.originalKey);
 
   const [searching, setSearching] = useState(false);
   const [searchMsg, setSearchMsg] = useState<string | null>(null);
@@ -207,6 +219,18 @@ export function LyricsEditor({ song: songProp, songInPlaylist = true, onSave, on
                 <p className="text-ps-sm text-ps-mut">
                   Cole a cifra (acordes em cima da letra). Dica: copie do Cifra Club e cole aqui, os espaços ficam como estão.
                 </p>
+                <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
+                  <Select
+                    label="A cifra está em" className="w-40 max-w-full" value={sheetKey} aria-describedby={sheetKeyHelpId}
+                    onChange={(e) => { if (e.target.value) setChords(setChordSheetKey(chords, e.target.value)); }}
+                  >
+                    {!sheetKey && <option value="" disabled>Escolha o tom</option>}
+                    {CHORD_SHEET_KEYS.map((k) => <option key={k} value={k}>{k}</option>)}
+                  </Select>
+                  <p id={sheetKeyHelpId} className="min-w-48 flex-1 pb-2.5 text-ps-sm leading-snug text-pretty text-ps-mut">
+                    Cole a cifra no tom em que ela está; o app muda pro tom que o palco toca.
+                  </p>
+                </div>
                 <TextArea
                   label="Cifra" hideLabel rows={12} value={chords} onChange={(e) => setChords(e.target.value)} wrap="off"
                   placeholder={'E              B\nGrande é o Senhor\nC#m       A\ne mui digno de louvor'}

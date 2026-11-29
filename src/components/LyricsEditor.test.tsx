@@ -161,6 +161,62 @@ describe('Letra e cifra: nada some', () => {
   })
 })
 
+// A cifra acompanha o TOM do app (v1.4.31): o editor diz em que tom a cifra está (a linha "Tom:" dela
+// ou, sem ela, o tom original da música), e trocar escreve a linha "Tom:" no topo. Cifra inventada.
+describe('Letra e cifra: o tom da cifra', () => {
+  const abrirCifra = (song: Partial<Song>, onSave = vi.fn<SaveFn>(async () => true)) => {
+    render(<LyricsEditor song={{ ...SONG, ...song } as unknown as Song} onSave={onSave} onClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Cifra' }))
+    return onSave
+  }
+  const tom = () => screen.getByRole('combobox', { name: 'A cifra está em' }) as HTMLSelectElement
+
+  it('sem a linha "Tom:", mostra o tom original da música, com a ajuda', () => {
+    abrirCifra({ originalKey: 'E', chords: 'E  B\nUma frase inventada' })
+    expect(tom().value).toBe('E')
+    expect(texto()).toContain('Cole a cifra no tom em que ela está; o app muda pro tom que o palco toca.')
+    expect(tom().getAttribute('aria-describedby')).toBeTruthy()
+    expect(document.getElementById(tom().getAttribute('aria-describedby') ?? '')?.textContent).toBe('Cole a cifra no tom em que ela está; o app muda pro tom que o palco toca.')
+  })
+
+  it('com a linha "Tom:", vale o tom dela; os 12 maiores e os 12 menores na lista', () => {
+    abrirCifra({ originalKey: 'E', chords: 'Tom: C#m\n\nC#m  A\nUma frase inventada' })
+    expect(tom().value).toBe('C#m')
+    const opcoes = [...tom().options].map((o) => o.value)
+    expect(opcoes).toContain('Db')
+    expect(opcoes).toContain('Bbm')
+    expect(opcoes).toHaveLength(24)
+  })
+
+  it('o tom escrito de outro jeito aparece pelo nome da lista (A# vira Bb)', () => {
+    abrirCifra({ originalKey: 'A#', chords: 'Bb  F' })
+    expect(tom().value).toBe('Bb')
+  })
+
+  it('sem tom nenhum, a lista pede pra escolher', () => {
+    abrirCifra({ originalKey: undefined, chords: 'E  B' })
+    expect(tom().value).toBe('')
+    expect(tom().options[0].textContent).toBe('Escolha o tom')
+  })
+
+  it('trocar põe a linha "Tom:" no topo, ou troca a que já existe, e o Salvar grava', async () => {
+    const onSave = abrirCifra({ originalKey: 'E', chords: 'E  B\nUma frase inventada' })
+    fireEvent.change(tom(), { target: { value: 'G' } })
+    expect(area('Cifra').value).toBe('Tom: G\nE  B\nUma frase inventada')
+    expect(tom().value).toBe('G')
+    fireEvent.change(tom(), { target: { value: 'D' } })
+    expect(area('Cifra').value).toBe('Tom: D\nE  B\nUma frase inventada')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Salvar' })) })
+    expect((onSave.mock.calls[0][1] as { chords: string }).chords).toBe('Tom: D\nE  B\nUma frase inventada')
+  })
+
+  it('a cifra digitada com outra linha "Tom:" muda o tom mostrado', () => {
+    abrirCifra({ originalKey: 'E', chords: '' })
+    fireEvent.change(area('Cifra'), { target: { value: 'Tom: F\nF  C' } })
+    expect(tom().value).toBe('F')
+  })
+})
+
 // Revisão macro BC (BC2-I1, BC2-M8): o Esc e o toque fora não jogam fora o que foi digitado e não salvo.
 describe('Letra e cifra: Esc e toque fora com texto não salvo', () => {
   const esc = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape', code: 'Escape' })
