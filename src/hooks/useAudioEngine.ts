@@ -25,7 +25,7 @@ import { getCachedStem, getCachedStemNames, isSongCached } from '../lib/offlineC
 import { discardStagedStems as discardStaged, putStagedStem as putStaged, releaseStagedStems, sweepStagedStems } from '../lib/stagedStems';
 import { applyChannelMetaToList, autoPanFor, channelGain, findClickChannel, isPitchExempt, pickMainChannel, pitchChangeAction, wantsFormantCompensation, type ChannelMetaPatch } from '../lib/channelRoles';
 import { arrangeChannels, resolveChannelRole, type ChannelIdentity } from '../lib/channelNames';
-import { REPERTOIRE_SCHEMA_VERSION, migrateManifestSong, migrateSavedSong, sanitizeSeparationLink, toManifestSong, toSavedSong, type SavedSong } from '../lib/repertoireSchema';
+import { REPERTOIRE_SCHEMA_VERSION, migrateManifestSong, migrateSavedSong, sanitizeSeparationLink, savedChannelsOf, toManifestSong, toSavedSong, type SavedSong } from '../lib/repertoireSchema';
 import { isTouchDevice } from '../lib/touchDevice';
 import { ownChannelIds, splitUnfinished } from '../lib/unfinishedSong';
 import { createOutputGraph, type OutputGraph } from '../audio/outputGraph';
@@ -4390,9 +4390,10 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         // antes e os ±1 dele são do pan automático antigo.
         zip.file('manifest.json', JSON.stringify({ version: 5, knobPans: true, songs: manifest }, null, 2));
 
-        // Add each audio file to the zip
+        // O áudio de cada faixa, pela mesma lista do registro e do manifest (savedChannelsOf): com as
+        // faixas juntas por família, as originais, nunca o canal do grupo (que não tem arquivo).
         for (const song of playlist) {
-            for (const ch of song.channels) {
+            for (const ch of savedChannelsOf(song)) {
                 const file = await getChannelFile(ch.id, legacyFilesDb, ch.srcId, ch.srcIdx);
                 if (file) {
                     const ext = file.name.split('.').pop() || 'wav';

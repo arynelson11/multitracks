@@ -3,7 +3,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { act, cleanup, renderHook } from '@testing-library/react'
 import JSZip from 'jszip'
 import { REPERTOIRE_SCHEMA_VERSION, type SavedSong } from '../lib/repertoireSchema'
+import { groupChannelId, isGroupChannelId, type GroupKey } from '../lib/familyGroups'
 import { NO_CURRENT_SONG } from '../lib/songRemoval'
+import type { Channel, FamilyAssembly, Song } from '../types'
 import { useAudioEngine } from './useAudioEngine'
 // Código do motor como texto, pra guarda de forma no fim do arquivo. Pelo ?raw do Vite
 // porque no ambiente jsdom o import.meta.url deixa de ser file://.
@@ -1551,6 +1553,128 @@ describe('ZIP de repertório', () => {
       [chC, chA, chB].map((c) => [c.volume, c.muted, c.soloed, Math.abs(c.pan) === 1 ? 0 : c.pan]),
     )
   })
+
+  // Os arquivos de áudio do .zip (sem a entrada da pasta), em ordem alfabética.
+  const audioNames = async (zip: Blob) => Object.values((await JSZip.loadAsync(zip)).files).filter((f) => !f.dir && f.name.startsWith('audio/')).map((f) => f.name).sort()
+
+  it('no computador (sem faixas juntas), o .zip sai como hoje: o manifest com os canais do palco e um áudio por canal', async () => {
+    seed(v2, v1, v1Local)
+    const { result } = await openApp()
+    const zip = await exportZip(result)
+    // O manifest.json de hoje (exportPlaylist da 061f010), byte a byte.
+    const hoje = (s: Song) => ({
+      id: s.id, name: s.name, coverImage: s.coverImage, duration: s.duration, channelOrder: s.channelOrder ?? 'auto',
+      channels: s.channels.map((ch) => ({ id: ch.id, name: ch.name, volume: ch.volume, muted: ch.muted, soloed: ch.soloed, pan: ch.pan, bus: ch.bus || '1/2', customName: ch.customName, role: ch.role })),
+    })
+    expect(await (await JSZip.loadAsync(zip)).file('manifest.json')!.async('string'))
+      .toBe(JSON.stringify({ version: 5, knobPans: true, songs: result.current.playlist.map(hoje) }, null, 2))
+    // Os do cache da Biblioteca e os do aparelho, cada um com o id do canal.
+    expect(await audioNames(zip)).toEqual(['audio/a.wav', 'audio/b.wav', 'audio/c.wav', 'audio/d.wav', 'audio/g.wav', 'audio/k.wav', 'audio/va.wav', 'audio/vb.wav', 'audio/vc.wav'])
+  })
+
+  // Faixas juntas por família (T2 do plano de 2026-11-29): a música como a montagem da T3 vai deixar
+  // no celular e no iPad. O registro e o .zip saem das faixas originais, nunca do grupo.
+  const familia: SavedSong = {
+    id: 'sf', name: 'A Boa Parte', duration: 360, pitch: 0, originalKey: 'D', lyrics: null, lyricsSynced: null, chords: null,
+    channelOrder: 'auto', schemaVersion: REPERTOIRE_SCHEMA_VERSION,
+    channels: [
+      { id: 'fk', name: 'Click', volume: 0.7, muted: false, soloed: false, pan: 0, bus: '1' },
+      { id: 'fg', name: 'Guia', volume: 0.9, muted: false, soloed: false, pan: 0, bus: '1/2' },
+      { id: 'fd', name: 'Bateria', volume: 0.8, muted: false, soloed: false, pan: -0.2, bus: '1/2' },
+      { id: 'fp', name: 'Percussao', volume: 1, muted: true, soloed: false, pan: 0, bus: '1/2' },
+      { id: 'fb', name: 'Baixo', volume: 1.1, muted: false, soloed: false, pan: 0, bus: '1/2' },
+      { id: 'f1', name: 'Guitarra 1', volume: 1, muted: false, soloed: false, pan: 0.5, bus: '1/2' },
+      { id: 'f2', name: 'Guitarra 2', volume: 0.4, muted: false, soloed: false, pan: 0, bus: '1/2' },
+    ],
+  }
+  const fgid = (key: GroupKey) => groupChannelId('sf', key)
+  // Monta a música aberta no lugar da montagem: Click, Guia e Baixo sozinhos, um canal por grupo
+  // (Bateria com a Percussão, as duas Guitarras), e as originais no campo de execução. Devolve as
+  // originais (o registro de agora, depois do primeiro save, como a T3 vai guardar).
+  async function juntar(r: Engine): Promise<SavedSong['channels']> {
+    await act(async () => { r.current.renameSong('sf', familia.name) })
+    const originals = structuredClone(savedSong('sf').channels)
+    const s = song(r, 'sf')
+    const by = (id: string) => s.channels.find((c) => c.id === id)!
+    const grupo = (key: GroupKey, name: string, base: Channel): Channel => ({
+      ...base, id: fgid(key), name, customName: undefined, role: 'normal', volume: 1, muted: false, soloed: false, pan: 0, bus: '1/2', srcId: undefined, srcIdx: undefined,
+    })
+    const familyAssembly: FamilyAssembly = {
+      originals: structuredClone(originals),
+      groupOf: { fd: fgid('bateria'), fp: fgid('bateria'), f1: fgid('guitarras'), f2: fgid('guitarras') },
+      panClass: 'fixo',
+    }
+    const montada: Song = { ...s, channels: [by('fk'), by('fg'), grupo('bateria', 'Bateria', by('fd')), by('fb'), grupo('guitarras', 'Guitarras', by('f1'))], familyAssembly }
+    await act(async () => { r.current.setPlaylistOrder([montada]) })
+    return originals
+  }
+  const semGrupo = (ids: readonly string[]) => expect(ids.some(isGroupChannelId)).toBe(false)
+
+  it('com as faixas juntas, o registro guarda as originais e a mistura delas, e reabrir traz a música inteira', async () => {
+    seed(familia)
+    const first = await openApp()
+    const originals = await juntar(first.result)
+    const orig = (id: string) => originals.find((c) => c.id === id)!
+    expect(savedSong('sf').channels).toStrictEqual(originals)
+    expect(savedSong('sf').familyMix).toStrictEqual({ bateria: { volume: 1, muted: false }, guitarras: { volume: 1, muted: false } })
+
+    // Mexer no grupo não mexe nas faixas dele; mexer na faixa sozinha grava a faixa.
+    await act(async () => { first.result.current.updateVolume(fgid('bateria'), 0.5) })
+    await act(async () => { first.result.current.toggleMute(fgid('guitarras')) })
+    await act(async () => { first.result.current.updateVolume('fk', 0.3) })
+    expect(savedSong('sf').familyMix).toStrictEqual({ bateria: { volume: 0.5, muted: false }, guitarras: { volume: 1, muted: true } })
+    for (const id of ['fd', 'fp', 'f1', 'f2']) expect(savedSong('sf').channels.find((c) => c.id === id)).toStrictEqual(orig(id))
+    expect(savedSong('sf').channels.find((c) => c.id === 'fk')).toStrictEqual({ ...orig('fk'), volume: 0.3 })
+
+    // A faixa sozinha apagada sai (com o arquivo); o canal novo que não é grupo entra no fim.
+    await act(async () => { await first.result.current.removeChannel('fb') })
+    let added: Channel | null = null
+    await act(async () => { added = await first.result.current.addChannelToActiveSong(new File(['nova'], 'Voz Guia.wav', { type: 'audio/wav' })) })
+    const novoId = (added as Channel | null)!.id
+    const esperado = [...originals.filter((c) => c.id !== 'fb').map((c) => c.id), novoId]
+    expect(savedSong('sf').channels.map((c) => c.id)).toEqual(esperado)
+    expect(mem.db.has(stemKey('fb'))).toBe(false)
+    semGrupo(saved().flatMap((s) => s.channels.map((c) => c.id)))
+    expect(JSON.stringify(saved())).not.toContain(':grupo:')
+    expect('familyAssembly' in savedSong('sf')).toBe(false)
+
+    // Reabrir (aqui, sem a montagem da T3): todas as faixas originais voltam, com a mistura delas.
+    cleanup()
+    const { result } = await openApp()
+    expect([...ids(result, 'sf')].sort()).toEqual([...esperado].sort())
+    semGrupo(ids(result, 'sf'))
+    for (const id of ['fd', 'fp', 'f1', 'f2']) {
+      const { volume, muted, soloed, pan, bus } = orig(id)
+      expect(channel(result, id)).toMatchObject({ volume, muted, soloed, pan, bus })
+    }
+    expect(channel(result, 'fk').volume).toBe(0.3)
+  })
+
+  it('com as faixas juntas, o .zip leva as originais (manifest e áudio) sem a mistura dos grupos, e importar traz a música inteira', async () => {
+    seed(familia)
+    const first = await openApp()
+    const originals = await juntar(first.result)
+    await act(async () => { first.result.current.updateVolume(fgid('bateria'), 0.5) })
+    const zip = await exportZip(first.result)
+
+    const text = await (await JSZip.loadAsync(zip)).file('manifest.json')!.async('string')
+    expect(text).not.toContain(':grupo:')
+    expect(text).not.toContain('familyMix')
+    const [entry] = JSON.parse(text).songs as SavedSong[]
+    expect(entry.channels).toEqual(originals.map(({ id, name, volume, muted, soloed, pan, bus }) => ({ id, name, volume, muted, soloed, pan, bus })))
+    expect(await audioNames(zip)).toEqual(originals.map((c) => `audio/${c.id}.wav`).sort())
+
+    await importZip(first.result, zip)
+    expect(savedSong('sf').channels.map((c) => c.id)).toEqual(originals.map((c) => c.id))
+    expect('familyMix' in savedSong('sf')).toBe(false)
+
+    cleanup()
+    const { result } = await openApp()
+    expect([...ids(result, 'sf')].sort()).toEqual(originals.map((c) => c.id).sort())
+    expect(song(result, 'sf').channels.map((c) => [c.id, c.volume, c.muted, c.pan])).toEqual(
+      ids(result, 'sf').map((id) => { const o = originals.find((c) => c.id === id)!; return [id, o.volume, o.muted, o.pan] }),
+    )
+  })
 })
 
 // Guarda de forma do motor (Ruling 5, regex tolerante): o comportamento está nos
@@ -1592,6 +1716,9 @@ describe('motor guarda nome, papel e ordem pela regra central (forma)', () => {
     expect(bodyOf('initEngine')).toMatch(/\bmigrateSavedSong\b/)
     expect(bodyOf('initEngine')).toMatch(/\barrangeChannels\s*\(/)
     expect(bodyOf('exportPlaylist')).toMatch(/\btoManifestSong\b/)
+    // O áudio do .zip sai da mesma lista do registro (as faixas originais, T2 de 2026-11-29).
+    expect(bodyOf('exportPlaylist')).toMatch(/\bsavedChannelsOf\s*\(/)
+    expect(bodyOf('exportPlaylist')).not.toMatch(/\bsong\.channels\b/)
     expect(bodyOf('importPlaylist')).toMatch(/\bmigrateManifestSong\b/)
   })
 
