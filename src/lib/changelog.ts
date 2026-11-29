@@ -11,6 +11,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.4.31',
+    date: '2026-11-29',
+    title: 'A cifra no tom da banda',
+    items: [
+      'Na Letra e cifra, o botão Procurar a cifra abre a busca no navegador; é só copiar e colar.',
+      'A cifra muda junto com o TOM do palco, no celular da banda e no teleprompter.',
+      'O teleprompter ganhou a escolha entre Letra e Cifra.',
+      'A letra e a cifra salvas continuam lá quando a música sai do repertório e volta pela Biblioteca.',
+    ],
+  },
+  {
     version: '1.4.30',
     date: '2026-11-29',
     title: 'Letra no tempo da sua multitrack',
