@@ -29,6 +29,74 @@ const texto = () => document.body.textContent ?? ''
 beforeEach(() => search.mockReset())
 afterEach(cleanup)
 
+// O ajuste do tempo da letra sincronizada (2026-11-29, pedido do dono): a 1ª frase cantada num campo
+// e os botões de meio segundo deslocam a LRC inteira; o Salvar de sempre grava. LRC inventada.
+describe('Letra e cifra: o ajuste do tempo da letra sincronizada', () => {
+  const LRC = '[ar:Teste]\n[00:01.00]\n[00:05.00]Primeira frase\n[00:09.50]Segunda frase'
+  const SYNC = { ...SONG, lyricsSynced: LRC } as unknown as Song
+  const abrirSync = (onSave = vi.fn<SaveFn>(async () => true)) => {
+    render(<LyricsEditor song={SYNC} onSave={onSave} onClose={vi.fn()} />)
+    return onSave
+  }
+  const campo = () => screen.getByRole('textbox', { name: '1ª frase em' }) as HTMLInputElement
+  const salvo = async (onSave: ReturnType<typeof vi.fn<SaveFn>>) => {
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Salvar' })) })
+    return (onSave.mock.calls[0][1] as { lyricsSynced: string }).lyricsSynced
+  }
+
+  it('no quadro da versão sincronizada: a 1ª frase cantada, os botões de meio segundo e a ajuda', () => {
+    abrirSync()
+    expect(campo().value).toBe('0:05')
+    expect(screen.getByRole('button', { name: '\u22120,5 s' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '+0,5 s' })).toBeTruthy()
+    expect(texto()).toContain('Letra adiantada ou atrasada? Veja no TEMPO do palco quando a voz começa a 1ª frase e escreva aqui.')
+    expect(texto()).toContain('Versão sincronizada disponível')
+  })
+
+  it('+0,5 s desloca a letra inteira e o Salvar de sempre grava', async () => {
+    const onSave = abrirSync()
+    fireEvent.click(screen.getByRole('button', { name: '+0,5 s' }))
+    expect(campo().value).toBe('0:05,5')
+    expect(await salvo(onSave)).toBe('[ar:Teste]\n[00:01.50]\n[00:05.50]Primeira frase\n[00:10.00]Segunda frase')
+  })
+
+  it('\u22120,5 s adianta a letra meio segundo', async () => {
+    const onSave = abrirSync()
+    fireEvent.click(screen.getByRole('button', { name: '\u22120,5 s' }))
+    expect(campo().value).toBe('0:04,5')
+    expect(await salvo(onSave)).toBe('[ar:Teste]\n[00:00.50]\n[00:04.50]Primeira frase\n[00:09.00]Segunda frase')
+  })
+
+  it('escrever o tempo da 1ª frase e sair do campo desloca a letra pela diferença', async () => {
+    const onSave = abrirSync()
+    fireEvent.change(campo(), { target: { value: '0:11' } })
+    fireEvent.blur(campo())
+    expect(campo().value).toBe('0:11')
+    expect(await salvo(onSave)).toBe('[ar:Teste]\n[00:07.00]\n[00:11.00]Primeira frase\n[00:15.50]Segunda frase')
+  })
+
+  it('o Enter no campo também vale, e aceita "11,5"', async () => {
+    const onSave = abrirSync()
+    fireEvent.change(campo(), { target: { value: '11,5' } })
+    fireEvent.keyDown(campo(), { key: 'Enter' })
+    expect(campo().value).toBe('0:11,5')
+    expect(await salvo(onSave)).toBe('[ar:Teste]\n[00:07.50]\n[00:11.50]Primeira frase\n[00:16.00]Segunda frase')
+  })
+
+  it('tempo que não dá pra ler volta pro de antes e não mexe na letra', async () => {
+    const onSave = abrirSync()
+    fireEvent.change(campo(), { target: { value: 'abc' } })
+    fireEvent.blur(campo())
+    expect(campo().value).toBe('0:05')
+    expect(await salvo(onSave)).toBe(LRC)
+  })
+
+  it('sem a versão sincronizada, não tem o ajuste', () => {
+    abrir()
+    expect(screen.queryByRole('textbox', { name: '1ª frase em' })).toBeNull()
+  })
+})
+
 describe('Letra e cifra: nada some', () => {
   it('é a janela do palco com o nome da música e fecha no X', () => {
     const { onClose } = abrir()

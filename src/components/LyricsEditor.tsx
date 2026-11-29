@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Loader2, Save, Sparkles } from 'lucide-react';
 import { searchLyrics } from '../lib/supabase';
 import { lyricsSaveBlocked, lyricsSongOf, type LyricsData, type LyricsSaveResult, type LyricsSong } from '../lib/lyricsSave';
+import { firstSungTime, formatTimeInput, parseTimeInput, shiftLrc } from '../lib/lyricsShift';
 import { Button, Notice, TabPanel, Tabs, TextArea, TextField } from './ui';
 import { StageDialog } from './stage/StageDialog';
 import { dialogOf, useBusyFocus } from './stage/useBusyFocus';
@@ -22,6 +23,8 @@ interface LyricsEditorProps {
 }
 
 const MISSING_TEXT = 'Esta música saiu do repertório, então a letra e a cifra não podem ser salvas nela. O texto continua aqui pra você copiar.';
+// O passo dos botões do ajuste do tempo da letra sincronizada, em segundos.
+const NUDGE_S = 0.5;
 
 export function LyricsEditor({ song: songProp, songInPlaylist = true, onSave, onClose }: LyricsEditorProps) {
   // A música de quando abriu: a prop pode passar a ser a nova música ativa, o editor não segue.
@@ -47,6 +50,21 @@ export function LyricsEditor({ song: songProp, songInPlaylist = true, onSave, on
   // o toque fora não fecham (só o X), pra não jogar fora a letra e a cifra digitadas.
   const [saved, setSaved] = useState({ lyrics: song.lyrics || '', lyricsSynced: song.lyricsSynced || null, chords: song.chords || '' });
   const dirty = lyrics !== saved.lyrics || chords !== saved.chords || lyricsSynced !== saved.lyricsSynced;
+
+  // O ajuste do tempo da letra sincronizada (2026-11-29): a LRC do LRCLIB é da gravação, e a
+  // multitrack pode começar antes ou depois. O campo mostra quando a 1ª frase é cantada; escrever outro
+  // tempo (ao sair do campo ou no Enter) ou tocar nos botões desloca a letra inteira, e o Salvar grava.
+  const firstSung = lyricsSynced ? firstSungTime(lyricsSynced) : null;
+  const [timeDraft, setTimeDraft] = useState<string | null>(null);
+  const shiftSynced = (delta: number) => {
+    if (lyricsSynced && delta !== 0) setLyricsSynced(shiftLrc(lyricsSynced, delta));
+  };
+  const commitTimeDraft = () => {
+    if (timeDraft == null) return;
+    const wanted = parseTimeInput(timeDraft);
+    if (wanted != null && firstSung != null) shiftSynced(wanted - firstSung);
+    setTimeDraft(null);
+  };
 
   // O foco nos botões que desligam (revisão das telas, I1 e N1, useBusyFocus, o mesmo dos pads): o Salvar
   // salvando e o Buscar letra buscando levam o foco pra janela e, no fim, devolvem pro botão (ou pra
@@ -154,10 +172,30 @@ export function LyricsEditor({ song: songProp, songInPlaylist = true, onSave, on
             {tab === 'lyrics' ? (
               <>
                 {lyricsSynced && (
-                  <p className="flex items-center gap-1.5 text-ps-sm text-ps-mut">
-                    <Sparkles size={14} aria-hidden="true" className="shrink-0" />
-                    Versão sincronizada disponível: a letra rola sozinha no palco.
-                  </p>
+                  <div data-lyrics-synced="" className="flex flex-col gap-2 rounded-ps-md bg-ps-s1 p-3 inset-ring inset-ring-ps-line">
+                    <p className="flex items-center gap-1.5 text-ps-sm text-ps-mut">
+                      <Sparkles size={14} aria-hidden="true" className="shrink-0" />
+                      Versão sincronizada disponível: a letra rola sozinha no palco.
+                    </p>
+                    {firstSung != null && (
+                      <>
+                        <div className="flex flex-wrap items-end gap-2">
+                          <TextField
+                            label="1ª frase em" className="w-40 max-w-full" inputMode="decimal" autoComplete="off"
+                            value={timeDraft ?? formatTimeInput(firstSung)}
+                            onChange={(e) => setTimeDraft(e.target.value)}
+                            onBlur={commitTimeDraft}
+                            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitTimeDraft(); } }}
+                          />
+                          <Button onClick={() => shiftSynced(-NUDGE_S)}>{'\u22120,5 s'}</Button>
+                          <Button onClick={() => shiftSynced(NUDGE_S)}>+0,5 s</Button>
+                        </div>
+                        <p className="text-ps-sm leading-snug text-pretty text-ps-mut">
+                          Letra adiantada ou atrasada? Veja no TEMPO do palco quando a voz começa a 1ª frase e escreva aqui.
+                        </p>
+                      </>
+                    )}
+                  </div>
                 )}
                 <TextArea
                   label="Letra" hideLabel rows={12} value={lyrics} onChange={(e) => setLyrics(e.target.value)}
