@@ -25,8 +25,24 @@ describe('pickLyricsId', () => {
     { id: '30', title: 'ELE E DEUS' },
   ]
 
-  it('escolhe só o título igual depois de normalizar, o primeiro deles', () => {
-    expect(pickLyricsId(versoes, 'Ele é Deus')).toBe('20')
+  it('escolhe só o título igual depois de normalizar', () => {
+    expect(pickLyricsId(versoes.slice(0, 2), 'Ele é Deus')).toBe('20')
+  })
+
+  // Revisão, achado 5: dois títulos iguais não abrem o primeiro às cegas.
+  it('título igual empatado: ignora a arquivada e desempata pelo artista; continuando empatado, nulo', () => {
+    expect(pickLyricsId(versoes, 'Ele é Deus')).toBeNull()
+    const iguais = [
+      { id: '1', title: 'Ele é Deus', artist: 'Banda A', archived: true },
+      { id: '2', title: 'Ele é Deus', artist: 'Banda B', archived: false },
+    ]
+    expect(pickLyricsId(iguais, 'Ele é Deus')).toBe('2')
+    expect(pickLyricsId([{ id: '1', title: 'Ele é Deus', archived: true }], 'Ele é Deus')).toBeNull()
+    const doisArtistas = [{ id: '1', title: 'Ele é Deus', artist: 'Banda A' }, { id: '2', title: 'ELE É DEUS', artist: 'Banda B' }]
+    expect(pickLyricsId(doisArtistas, 'Ele é Deus', 'banda b')).toBe('2')
+    expect(pickLyricsId(doisArtistas, 'Ele é Deus', 'Banda C')).toBeNull()
+    expect(pickLyricsId(doisArtistas, 'Ele é Deus', null)).toBeNull()
+    expect(pickLyricsId([...doisArtistas, { id: '3', title: 'Ele é Deus', artist: 'Banda B' }], 'Ele é Deus', 'Banda B')).toBeNull()
   })
 
   it('outra versão com nome parecido não serve: sem título igual dá nulo', () => {
@@ -168,10 +184,34 @@ describe('slidesForSections (sem descrição: blocos de texto repetido)', () => 
       expect(slidesForSections(REAL, secoes, TITULO)).toEqual(secoes.map(() => null))
     })
 
+    it('pré-refrão tão repetido quanto o refrão, logo antes dele na música: esse Refrão não manda nada', () => {
+      // Pré "ponte p" e refrão "refrao x" aparecem as duas vezes juntos: o bloco repetido começa no Pré.
+      const juntos = semDescricao(['MUSICA TESTE', 'linha a', 'ponte p', 'refrao x', 'linha b', 'ponte p', 'refrao x', ''])
+      expect(slidesForSections(juntos, ['Verso', 'Pré', 'Refrão', 'Verso', 'Pré', 'Refrão'], TITULO)).toEqual([1, null, null, 4, null, null])
+      // Sem o Pré marcado na música, o Refrão vai pro começo do bloco (o pré-refrão, cantado logo antes).
+      expect(slidesForSections(juntos, ['Verso', 'Refrão', 'Verso', 'Refrão'], TITULO)).toEqual([1, 2, 4, 5])
+    })
+
     it('slides vazios repetidos no meio nunca viram refrão', () => {
       const vazios = semDescricao(['MUSICA TESTE', 'linha a', '', 'linha b', '', 'linha c'])
       expect(slidesForSections(vazios, ['Verso', 'Refrão'], TITULO)).toEqual([null, null])
     })
+  })
+
+  // Revisão, achado 2: o pré-refrão repetido entrava no bloco do refrão e o Refrão ia pro slide do Pré.
+  it('bloco repetido com contagens diferentes: o refrão começa no 1º slide com a contagem maior', () => {
+    const comPre = semDescricao([
+      'MUSICA TESTE', 'linha a', 'pre p', 'refrao x', 'linha b', 'pre p', 'refrao x', 'linha c', 'refrao x', '',
+    ])
+    expect(slidesForSections(comPre, ['Verso', 'Pré', 'Refrão', 'Verso', 'Pré', 'Refrão', 'Ponte', 'Refrão'], TITULO)).toEqual([1, null, 3, 4, null, 6, 7, 8])
+  })
+
+  // Revisão, achado 3: o slide vazio no meio começava bloco e deixava a tela em branco no verso.
+  it('slide vazio no meio separa blocos e nunca é o começo de um', () => {
+    const vazioNoMeio = semDescricao(['MUSICA TESTE', 'linha a', '', 'linha b', 'refrao x', '', 'linha c', 'refrao x', ''])
+    expect(slidesForSections(vazioNoMeio, ['Verso', 'Verso', 'Refrão', 'Verso', 'Refrão'], TITULO)).toEqual([1, 3, 4, 6, 7])
+    const vazioDepoisDoTitulo = semDescricao(['MUSICA TESTE', '', 'linha a', 'refrao x', 'linha b', 'refrao x'])
+    expect(slidesForSections(vazioDepoisDoTitulo, ['Intro', 'Verso', 'Refrão', 'Verso', 'Refrão'], TITULO)).toEqual([0, 2, 3, 4, 5])
   })
 
   it('com algum slide de descrição equivalente, vale o caminho por descrição', () => {

@@ -7,7 +7,8 @@
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { HOLYRICS_TIMEOUT_MS, type HolyricsAction, type HolyricsResult } from '../lib/holyrics/request'
 import {
-  descriptionNameFor, normalizeTitle, pickLyricsId, sectionKindOf, slidesForSections, type HolyricsDescription, type HolyricsSlide,
+  descriptionNameFor, normalizeTitle, pickLyricsId, sameTitleLyrics, sectionKindOf, slidesForSections,
+  type HolyricsDescription, type HolyricsSlide, type LyricsResult,
 } from '../lib/holyrics/match'
 import {
   HOLYRICS_TEXTS, holyricsStatusOf, readHolyricsSettings, setHolyricsStatus, subscribeHolyricsSettings, type HolyricsSettings,
@@ -81,7 +82,7 @@ function slidesOf(data: Record<string, unknown>): HolyricsSlide[] | null {
 }
 
 const lyricsList = (data: unknown) =>
-  (Array.isArray(data) ? data : []).filter((x): x is { id: string; title: string } =>
+  (Array.isArray(data) ? data : []).filter((x): x is LyricsResult =>
     isRecord(x) && typeof x.title === 'string' && (typeof x.id === 'string' || typeof x.id === 'number'))
 
 const descriptionList = (data: unknown): HolyricsDescription[] =>
@@ -148,7 +149,7 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
   }
   const enqueue = (job: () => Promise<void>) => { st.pending = job; void run() }
 
-  async function open(gen: number, songId: string, title: string) {
+  async function open(gen: number, songId: string, title: string, artist: string | null) {
     // Parou no meio (desligado): a próxima vez que ligar com a música tocando, abre de novo.
     const stop = () => { if (gen === st.gen) st.openedFor = null }
     const done = (lyricsId: string | null, slides: HolyricsSlide[] | null) => {
@@ -159,10 +160,12 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
     const found = await send('SearchLyrics', { text: title })
     if (!live(gen)) return stop()
     const list = found.ok ? lyricsList(found.data) : []
-    const id = pickLyricsId(list, title)
+    const id = pickLyricsId(list, title, artist)
     if (!id) {
       // O Holyrics respondeu, mas sem letra de título igual: as Configurações dizem qual título faltou.
-      if (found.ok) setHolyricsStatus({ ok: false, text: HOLYRICS_TEXTS.notFound(title) })
+      // Duas ou mais iguais sem desempate pelo artista: não abre e só vai pro console.
+      if (found.ok && sameTitleLyrics(list, title).length === 0) setHolyricsStatus({ ok: false, text: HOLYRICS_TEXTS.notFound(title) })
+      else if (found.ok) console.warn('[holyrics] SearchLyrics: mais de uma letra com o mesmo título, nenhuma aberta')
       return done(null, null)
     }
     // O título que bateu (o da letra no Holyrics) é o que a conferência e o plano usam.
@@ -214,14 +217,14 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
     /** O estado da renderização mais nova (o tique e os pedidos leem daqui). */
     update(next: { input: HolyricsFollowInput; call: Call }) { latest = next },
     /** A música tocando: abre a letra na primeira vez dela (pausar e voltar não reabre). */
-    play(songId: string, title: string) {
+    play(songId: string, title: string, artist: string | null) {
       if (songId === st.openedFor) return
       st.gen++
       st.openedFor = songId
       st.song = null
       st.lastTarget = undefined
       const gen = st.gen
-      enqueue(() => open(gen, songId, title))
+      enqueue(() => open(gen, songId, title, artist))
     },
     /** A cada tique: a seção alvo mudou (também por pulo, LOOP ou SALTO)? Manda o slide dela, uma vez. */
     tick() {
@@ -276,11 +279,11 @@ export function useHolyricsSettings(): HolyricsSettings {
 export function useHolyricsFollow(input: HolyricsFollowInput, call: Call): void {
   const [follower] = useState(() => createFollower({ input, call }))
   useLayoutEffect(() => { follower.update({ input, call }) })
-  const { enabled, isPlaying, songId, songName } = input
+  const { enabled, isPlaying, songId, songName, songArtist } = input
 
   useEffect(() => {
-    if (enabled && isPlaying && songId) follower.play(songId, songName ?? '')
-  }, [follower, enabled, isPlaying, songId, songName])
+    if (enabled && isPlaying && songId) follower.play(songId, songName ?? '', songArtist ?? null)
+  }, [follower, enabled, isPlaying, songId, songName, songArtist])
 
   useEffect(() => {
     if (!enabled || !isPlaying) return

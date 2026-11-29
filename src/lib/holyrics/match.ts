@@ -24,12 +24,30 @@ export function normalizeTitle(s: string): string {
     .trim()
 }
 
-/** A id da primeira letra com o título igual ao nome da música, depois de normalizar; nulo sem igual. */
-export function pickLyricsId(results: readonly { id: string; title: string }[], songName: string): string | null {
+/** Letra da busca do Holyrics (SearchLyrics): só os campos que a escolha usa. */
+export interface LyricsResult { id: string; title: string; artist?: string; archived?: boolean }
+
+const idOf = (r: LyricsResult): string | null => (typeof r.id === 'string' || typeof r.id === 'number' ? String(r.id) : null)
+
+/** As letras não arquivadas com o título igual ao da música, depois de normalizar. */
+export function sameTitleLyrics(results: readonly LyricsResult[], songName: string): LyricsResult[] {
   const want = normalizeTitle(songName)
-  if (!want) return null
-  const hit = results.find((r) => r && typeof r.title === 'string' && normalizeTitle(r.title) === want)
-  return hit && (typeof hit.id === 'string' || typeof hit.id === 'number') ? String(hit.id) : null
+  if (!want) return []
+  return results.filter((r) => r && typeof r.title === 'string' && r.archived !== true && normalizeTitle(r.title) === want)
+}
+
+/**
+ * A id da letra com o título igual ao da música, depois de normalizar, fora as arquivadas. Duas
+ * ou mais iguais: desempata pelo artista; continuando empatado (ou sem artista), nulo: na dúvida,
+ * não abre (revisão, achado 5).
+ */
+export function pickLyricsId(results: readonly LyricsResult[], songName: string, artist?: string | null): string | null {
+  const same = sameTitleLyrics(results, songName)
+  if (same.length === 1) return idOf(same[0])
+  const want = normalizeTitle(artist ?? '')
+  if (same.length === 0 || !want) return null
+  const byArtist = same.filter((r) => typeof r.artist === 'string' && normalizeTitle(r.artist) === want)
+  return byArtist.length === 1 ? idOf(byArtist[0]) : null
 }
 
 const TABLE: Record<string, SectionKind> = {
@@ -114,26 +132,42 @@ function byRepeatedText(slides: readonly HolyricsSlide[], kinds: readonly (Secti
     const t = text(s)
     if (t) counts.set(t, (counts.get(t) ?? 0) + 1)
   }
-  const blocks: { kind: 'refrao' | 'outro'; start: number }[] = []
+  // Slide vazio no meio separa blocos e nunca é o começo de um (revisão, achado 3).
+  const blocks: { kind: 'refrao' | 'outro'; slides: { index: number; count: number }[] }[] = []
+  let broken = false
   for (const s of list) {
     const t = text(s)
-    const kind = t && (counts.get(t) ?? 0) >= 2 ? 'refrao' : 'outro'
-    if (blocks.length === 0 || blocks[blocks.length - 1].kind !== kind) blocks.push({ kind, start: s.index })
+    if (!t) {
+      broken = true
+      continue
+    }
+    const count = counts.get(t) ?? 0
+    const kind = count >= 2 ? 'refrao' : 'outro'
+    const last = blocks[blocks.length - 1]
+    if (!last || last.kind !== kind || broken) blocks.push({ kind, slides: [{ index: s.index, count }] })
+    else last.slides.push({ index: s.index, count })
+    broken = false
   }
   const chorusBlocks = blocks.filter((b) => b.kind === 'refrao').length
   const choruses = kinds.filter((k) => k === 'refrao').length
   if (chorusBlocks === 0 || choruses === 0 || choruses > chorusBlocks) return none
   let cursor = 0
-  return kinds.map((kind) => {
+  return kinds.map((kind, i) => {
     if (kind === 'intro') return titleSlide
     if (kind === null || kind === 'final') return null
     if (kind === 'refrao') {
-      const j = blocks.findIndex((b, i) => i >= cursor && b.kind === 'refrao')
+      const j = blocks.findIndex((b, k) => k >= cursor && b.kind === 'refrao')
       if (j < 0) return null
       cursor = j + 1
-      return blocks[j].start
+      // O pré-refrão repetido entra no bloco do refrão (revisão, achado 2): com contagens diferentes,
+      // o refrão começa no 1º slide com a contagem maior; com contagens iguais e um Pré logo antes
+      // deste Refrão na música, não dá pra saber onde o refrão começa: não manda nada.
+      const slides = blocks[j].slides
+      const max = Math.max(...slides.map((x) => x.count))
+      if (slides.some((x) => x.count !== max)) return slides.find((x) => x.count === max)!.index
+      return kinds[i - 1] === 'pre' ? null : slides[0].index
     }
-    if (cursor < blocks.length && blocks[cursor].kind === 'outro') return blocks[cursor++].start
+    if (cursor < blocks.length && blocks[cursor].kind === 'outro') return blocks[cursor++].slides[0].index
     return null
   })
 }

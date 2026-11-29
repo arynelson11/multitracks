@@ -133,6 +133,19 @@ describe('useHolyricsFollow: a letra', () => {
     expect(fake.of('GetSlideDescriptions')).toHaveLength(1)
   })
 
+  it('duas letras de título igual: desempata pelo artista da música; empatadas, não abre e não diz que faltou', async () => {
+    const results = [{ id: '1', title: 'Música Teste', artist: 'Banda A' }, { id: '2', title: 'Música Teste', artist: 'Banda B' }]
+    const fake = fakeHolyrics({ results })
+    setup(fake, { isPlaying: true, songArtist: 'Banda B' })
+    await flush(0)
+    expect(fake.of('ShowLyrics').map((c) => c.body)).toEqual([{ id: '2' }])
+    const tie = fakeHolyrics({ results })
+    setup(tie, { isPlaying: true, songId: 'x', songArtist: null })
+    await flush(0)
+    expect(tie.of('ShowLyrics')).toHaveLength(0)
+    expect(getHolyricsStatus()).toEqual({ ok: true, text: 'Conectado ao Holyrics.' })
+  })
+
   it('nome sem título igual não abre nada e nenhuma seção mexe no Holyrics', async () => {
     const fake = fakeHolyrics({ results: [{ id: '9', title: 'Música Teste (Ao Vivo)' }] })
     const h = setup(fake, { isPlaying: true })
