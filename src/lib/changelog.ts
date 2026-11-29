@@ -11,6 +11,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.4.28',
+    date: '2026-11-28',
+    title: 'Integração com o Holyrics',
+    items: [
+      'No app de computador, o Playback Studio pode comandar o Holyrics: quando a música começa a tocar, a letra dela abre no Holyrics.',
+      'Quando a música entra numa seção, como Verso, Refrão ou Ponte, o Holyrics vai pro slide dela um segundo antes.',
+      'Ligue em Configurações, na parte do Holyrics, com o endereço e o código de acesso, e confira no Testar conexão.',
+    ],
+  },
+  {
     version: '1.4.27',
     date: '2026-11-28',
     title: 'Baixar mais firme no celular e no iPad',
