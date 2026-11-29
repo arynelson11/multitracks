@@ -335,7 +335,7 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
       const from = sectionStart(ordered(input.markers), pos)
       const line = lineAt(plan, pos, input.armed ? 0 : HOLYRICS_LEAD_S, from - HOLYRICS_LEAD_S)
       st.lastLine = line
-      st.sentSection = from
+      st.sentSection = line >= 0 ? sectionStart(ordered(input.markers), plan.lines[line].time + HOLYRICS_LEAD_S) : from
       if (line < 0) return null
       const slide = pickSlide(plan.lines[line].slides, st.lastSlide)
       if (slide != null) st.lastSlide = slide
@@ -475,8 +475,11 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
         if (slide == null || (slide === st.lastSlide && !st.forceLine)) return
         st.forceLine = false
         st.lastSlide = slide
-        const reopen = from !== st.sentSection
-        st.sentSection = from
+        // Pra reabrir, a frase que começa até 1 s antes da próxima seção conta como dessa seção (a
+        // anacruse, mandada ainda na seção de antes; rodada 2 da v1.4.29).
+        const lineSection = sectionStart(markers, timePlan.lines[line].time + HOLYRICS_LEAD_S)
+        const reopen = lineSection !== st.sentSection
+        st.sentSection = lineSection
         enqueue(() => goToSlide(gen0, song, slide, reopen))
         return
       }

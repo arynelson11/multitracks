@@ -650,6 +650,19 @@ describe('useHolyricsFollow: pulo e LOOP no modo pelo tempo', () => {
     expect(fake.gotos()).toEqual([1, 2, 3, 4, 5, 8])
   })
 
+  it('tela vazia: a frase com anacruse da próxima seção, mandada ainda na seção de antes, já reabre', async () => {
+    const { fake, h } = await abrir({ lyricsSynced: ANACRUSE })
+    await goTo(h, 11)
+    expect(fake.gotos()).toEqual([1])
+    fake.esc()
+    await goTo(h, 19)
+    await flush(1000)
+    expect(fake.of('ShowLyrics')).toHaveLength(1)
+    await goTo(h, 28.8)
+    await flush(1000)
+    expect(fake.of('ShowLyrics').map((c) => c.body)).toEqual([{ id: '1795' }, { id: '1795', initial_index: 3 }])
+  })
+
   it('sem seções marcadas, fica como antes (a última frase antes da posição)', async () => {
     const { fake, h } = await abrir({ markers: [] })
     await goTo(h, 70)
