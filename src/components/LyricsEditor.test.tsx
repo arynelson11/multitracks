@@ -5,10 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { LyricsEditor } from './LyricsEditor'
 import { searchLyrics } from '../lib/supabase'
+import { openExternalUrl } from '../lib/desktop'
 import type { Song } from '../types'
 import { oldLanguageClasses } from '../test/psLanguage'
 
 vi.mock('../lib/supabase', () => ({ searchLyrics: vi.fn() }))
+vi.mock('../lib/desktop', async (importOriginal) => ({ ...(await importOriginal<typeof import('../lib/desktop')>()), openExternalUrl: vi.fn() }))
 
 const search = vi.mocked(searchLyrics)
 const TRAVESSAO = String.fromCharCode(0x2014)
@@ -214,6 +216,44 @@ describe('Letra e cifra: o tom da cifra', () => {
     abrirCifra({ originalKey: 'E', chords: '' })
     fireEvent.change(area('Cifra'), { target: { value: 'Tom: F\nF  C' } })
     expect(tom().value).toBe('F')
+  })
+})
+
+// "Procurar a cifra" (v1.4.31): abre no navegador do sistema a busca da cifra no Cifra Club; o app não
+// copia nada. Nomes inventados.
+describe('Letra e cifra: Procurar a cifra', () => {
+  const abrirCifra = (song: Partial<Song>) => {
+    render(<LyricsEditor song={{ ...SONG, ...song } as unknown as Song} onSave={vi.fn<SaveFn>(async () => true)} onClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Cifra' }))
+  }
+  const procurar = () => screen.getByRole('button', { name: 'Procurar a cifra' })
+  const busca = (q: string) => 'https://www.google.com/search?q=' + encodeURIComponent(q)
+
+  beforeEach(() => vi.mocked(openExternalUrl).mockClear())
+
+  it('na aba Cifra, o botão e a ajuda ao lado', () => {
+    abrirCifra({ name: 'Canção de Teste', artist: 'Grupo Inventado' })
+    expect(procurar()).toBeTruthy()
+    expect(texto()).toContain('Abra a cifra, escolha o tom, copie e cole aqui.')
+    // Na aba Letra o botão não aparece.
+    fireEvent.click(screen.getByRole('tab', { name: 'Letra' }))
+    expect(screen.queryByRole('button', { name: 'Procurar a cifra' })).toBeNull()
+  })
+
+  it('abre a busca pelo título e pelo artista, no navegador do sistema', () => {
+    abrirCifra({ name: 'Canção de Teste', artist: 'Grupo Inventado' })
+    fireEvent.click(procurar())
+    expect(openExternalUrl).toHaveBeenCalledWith(busca('Canção de Teste Grupo Inventado cifra site:cifraclub.com.br'))
+  })
+
+  it('vale o artista do campo da busca; sem artista, só o título', () => {
+    abrirCifra({ name: 'Canção de Teste', artist: 'Grupo Inventado' })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Artista (para a busca)' }), { target: { value: 'Outro Grupo' } })
+    fireEvent.click(procurar())
+    expect(openExternalUrl).toHaveBeenLastCalledWith(busca('Canção de Teste Outro Grupo cifra site:cifraclub.com.br'))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Artista (para a busca)' }), { target: { value: '' } })
+    fireEvent.click(procurar())
+    expect(openExternalUrl).toHaveBeenLastCalledWith(busca('Canção de Teste cifra site:cifraclub.com.br'))
   })
 })
 

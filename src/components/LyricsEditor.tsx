@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Loader2, Save, Sparkles } from 'lucide-react';
+import { Loader2, Save, Search, Sparkles } from 'lucide-react';
 import { searchLyrics } from '../lib/supabase';
 import { lyricsSaveBlocked, lyricsSongOf, type LyricsData, type LyricsSaveResult, type LyricsSong } from '../lib/lyricsSave';
 import { firstSungTime, formatTimeInput, parseTimeInput, shiftLrc } from '../lib/lyricsShift';
 import { CHORD_SHEET_KEYS, chordKeyName, chordSheetKey, setChordSheetKey } from '../lib/chordTranspose';
+import { chordSearchUrl } from '../lib/chordSearch';
+import { openExternalUrl } from '../lib/desktop';
 import { parseKey } from '../lib/pitchRules';
 import { Button, Notice, Select, TabPanel, Tabs, TextArea, TextField } from './ui';
 import { StageDialog } from './stage/StageDialog';
@@ -216,6 +218,13 @@ export function LyricsEditor({ song: songProp, songInPlaylist = true, onSave, on
               </>
             ) : (
               <>
+                {/* "Procurar a cifra" (v1.4.31): a busca abre no navegador do sistema; o app não copia nada. */}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <Button icon={<Search size={16} />} onClick={() => openExternalUrl(chordSearchUrl({ name: song.name, artist }))}>
+                    Procurar a cifra
+                  </Button>
+                  <p className="min-w-48 flex-1 text-ps-sm leading-snug text-pretty text-ps-mut">Abra a cifra, escolha o tom, copie e cole aqui.</p>
+                </div>
                 <p className="text-ps-sm text-ps-mut">
                   Cole a cifra (acordes em cima da letra). Dica: copie do Cifra Club e cole aqui, os espaços ficam como estão.
                 </p>
