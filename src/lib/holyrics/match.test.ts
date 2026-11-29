@@ -228,11 +228,26 @@ describe('slidesForSections (sem descrição: blocos de texto repetido)', () => 
     expect(slidesForSections(fimRepetido, ['Intro', 'Verso', 'Refrão', 'Verso', 'Refrão', 'Ponte', 'Refrão'], TITULO)).toEqual([0, 1, 2, 4, 5, 7, 8])
   })
 
-  it('último refrão escrito só com a 2ª metade: os dois primeiros vão pro 1º slide do bloco', () => {
+  // Ruling holyrics-fix3: sem Pré antes e com contagens diferentes, o 1º slide do bloco só vale se o
+  // texto dele aparece em todos os blocos de refrão; senão esse Refrão não manda nada.
+  it('último refrão escrito só com a 2ª metade: os dois primeiros não mandam nada e o último segue certo', () => {
     const soMetade = semDescricao([
       'MUSICA TESTE', 'linha a', 'refrao a', 'refrao b', 'linha b', 'refrao a', 'refrao b', 'ponte p', 'refrao b',
     ])
-    expect(slidesForSections(soMetade, ['Intro', 'Verso', 'Refrão', 'Verso', 'Refrão', 'Ponte', 'Refrão'], TITULO)).toEqual([0, 1, 2, 4, 5, 7, 8])
+    expect(slidesForSections(soMetade, ['Intro', 'Verso', 'Refrão', 'Verso', 'Refrão', 'Ponte', 'Refrão'], TITULO)).toEqual([0, 1, null, 4, null, 7, 8])
+  })
+
+  it('pré-refrão dentro do Verso (a música não marca o Pré): os dois primeiros Refrões não mandam nada e o último segue certo', () => {
+    const preNoVerso = semDescricao([
+      'MUSICA TESTE', 'linha a1', 'linha a2', 'pre p', 'refrao a', 'refrao b', 'linha b1', 'linha b2', 'pre p', 'refrao a', 'refrao b',
+      'ponte p', 'refrao a', 'refrao b',
+    ])
+    const secoes = ['Intro', 'Verso', 'Refrão', 'Verso', 'Refrão', 'Ponte', 'Refrão', 'Final']
+    expect(slidesForSections(preNoVerso, secoes, TITULO)).toEqual([0, 1, null, 6, null, 11, 12, null])
+  })
+
+  it('controle: refrão de um slide só, o caso medido no Holyrics, segue igual', () => {
+    expect(slidesForSections(REAL, ['Intro', 'Verso', 'Refrão', 'Verso 2', 'Refrão', 'Ponte', 'Refrão', 'Final'], TITULO)).toEqual([0, 1, 3, 4, 7, 8, 14, null])
   })
 
   // Revisão, achado 3: o slide vazio no meio começava bloco e deixava a tela em branco no verso.

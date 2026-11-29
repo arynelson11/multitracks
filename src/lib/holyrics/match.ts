@@ -135,7 +135,7 @@ function byRepeatedText(slides: readonly HolyricsSlide[], kinds: readonly (Secti
     if (t) counts.set(t, (counts.get(t) ?? 0) + 1)
   }
   // Slide vazio no meio separa blocos e nunca é o começo de um (revisão, achado 3).
-  const blocks: { kind: 'refrao' | 'outro'; slides: { index: number; count: number }[] }[] = []
+  const blocks: { kind: 'refrao' | 'outro'; slides: { index: number; count: number; text: string }[] }[] = []
   let broken = false
   for (const s of list) {
     const t = text(s)
@@ -146,8 +146,8 @@ function byRepeatedText(slides: readonly HolyricsSlide[], kinds: readonly (Secti
     const count = counts.get(t) ?? 0
     const kind = count >= 2 ? 'refrao' : 'outro'
     const last = blocks[blocks.length - 1]
-    if (!last || last.kind !== kind || broken) blocks.push({ kind, slides: [{ index: s.index, count }] })
-    else last.slides.push({ index: s.index, count })
+    if (!last || last.kind !== kind || broken) blocks.push({ kind, slides: [{ index: s.index, count, text: t }] })
+    else last.slides.push({ index: s.index, count, text: t })
     broken = false
   }
   const chorusBlocks = blocks.filter((b) => b.kind === 'refrao').length
@@ -161,15 +161,20 @@ function byRepeatedText(slides: readonly HolyricsSlide[], kinds: readonly (Secti
       const j = blocks.findIndex((b, k) => k >= cursor && b.kind === 'refrao')
       if (j < 0) return null
       cursor = j + 1
-      // Sem Pré logo antes deste Refrão na música, o Refrão vai pro 1º slide do bloco (acerta o refrão
-      // em 2 slides com o fim repetido e o último só com a 2ª metade; re-revisão). Com Pré logo antes,
-      // o pré-refrão repetido pode ter entrado no bloco (revisão, achado 2): com contagens diferentes,
-      // o refrão começa no 1º slide com a contagem maior; com contagens iguais, não dá pra saber onde
-      // o refrão começa: não manda nada.
+      // Com Pré logo antes deste Refrão na música, o pré-refrão repetido pode ter entrado no bloco
+      // (revisão, achado 2): com contagens diferentes, o refrão começa no 1º slide com a contagem
+      // maior; com contagens iguais, não dá pra saber onde o refrão começa: não manda nada. Sem Pré
+      // logo antes, com contagens iguais vai pro 1º slide do bloco; com contagens diferentes, só se o
+      // texto do 1º slide aparece em todos os blocos de refrão (senão ele pode ser um pré-refrão
+      // dentro do Verso, que a música não marca), e senão não manda nada (Ruling holyrics-fix3).
       const slides = blocks[j].slides
-      if (kinds[i - 1] !== 'pre') return slides[0].index
       const max = Math.max(...slides.map((x) => x.count))
-      return slides.some((x) => x.count !== max) ? slides.find((x) => x.count === max)!.index : null
+      const uneven = slides.some((x) => x.count !== max)
+      if (kinds[i - 1] === 'pre') return uneven ? slides.find((x) => x.count === max)!.index : null
+      if (!uneven) return slides[0].index
+      const first = slides[0].text
+      const inEveryChorus = blocks.every((b) => b.kind !== 'refrao' || b.slides.some((x) => x.text === first))
+      return inEveryChorus ? slides[0].index : null
     }
     if (cursor < blocks.length && blocks[cursor].kind === 'outro') return blocks[cursor++].slides[0].index
     return null
