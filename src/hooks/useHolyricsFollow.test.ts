@@ -36,12 +36,15 @@ interface FakeOpts {
   noSongId?: boolean
   /** As primeiras leituras com include_slides que nunca respondem (o prazo estoura). */
   hangReads?: number
+  /** Holyrics antes da 2.23: o ShowLyrics ignora o initial_index e abre no 1º slide. */
+  ignoreInitialIndex?: boolean
 }
 
 function fakeHolyrics(o: FakeOpts = {}) {
   const calls: { a: HolyricsAction; body: unknown }[] = []
   let showing: string | null = null
   let other: { type: string; song_id?: string } | null = null
+  let slide = 0
   let stale = o.staleReads ?? 0
   let hangReads = o.hangReads ?? 0
   const call = vi.fn(async (a: HolyricsAction, body?: unknown): Promise<HolyricsResult> => {
@@ -50,7 +53,14 @@ function fakeHolyrics(o: FakeOpts = {}) {
     if (o.hang?.(a, body)) return new Promise<HolyricsResult>(() => {})
     switch (a) {
       case 'SearchLyrics': return { ok: true, data: o.results ?? RESULTS }
-      case 'ShowLyrics': showing = String((body as { id: string }).id); other = null; return { ok: true, data: undefined }
+      case 'ShowLyrics': {
+        const b = body as { id: string; initial_index?: number }
+        showing = String(b.id)
+        other = null
+        slide = o.ignoreInitialIndex ? 0 : b.initial_index ?? 0
+        return { ok: true, data: undefined }
+      }
+      case 'ActionGoToIndex': slide = (body as { index: number }).index; return { ok: true, data: undefined }
       case 'GetCurrentPresentation': {
         if (hangReads > 0 && (body as { include_slides?: boolean } | undefined)?.include_slides) { hangReads--; return new Promise<HolyricsResult>(() => {}) }
         if (stale > 0) { stale--; return { ok: true, data: null } }
@@ -58,7 +68,7 @@ function fakeHolyrics(o: FakeOpts = {}) {
         if (!showing) return { ok: true, data: null }
         const withSlides = (body as { include_slides?: boolean } | undefined)?.include_slides === true && o.slides !== null
         const ids = o.noSongId ? { name: 'Música Teste - Artista Fictício' } : { name: 'Música Teste - Artista Fictício', song_id: showing }
-        return { ok: true, data: { id: 'p1', type: 'song', ...ids, slide_number: 1, total_slides: 16, ...(withSlides ? { slides: o.slides ?? SLIDES } : {}) } }
+        return { ok: true, data: { id: 'p1', type: 'song', ...ids, slide_number: slide + 1, total_slides: 16, ...(withSlides ? { slides: o.slides ?? SLIDES } : {}) } }
       }
       case 'GetSlideDescriptions':
         return o.descriptions === 'erro' ? { ok: false, error: 'resposta', detail: 'unauthorized action', unauthorized: ['GetSlideDescriptions'] } : { ok: true, data: o.descriptions ?? [] }
@@ -67,7 +77,12 @@ function fakeHolyrics(o: FakeOpts = {}) {
   })
   const of = (a: HolyricsAction) => calls.filter((c) => c.a === a)
   const gotos = () => of('ActionGoToIndex').map((c) => (c.body as { index: number }).index)
-  return { call, calls, of, gotos, showOther: (p: { type: string; song_id?: string }) => { other = p } }
+  return {
+    call, calls, of, gotos,
+    showOther: (p: { type: string; song_id?: string }) => { other = p },
+    /** O Esc no Holyrics: fecha a apresentação e a tela fica vazia (GetCurrentPresentation com data nulo). */
+    esc: () => { showing = null; other = null },
+  }
 }
 
 function setup(fake: ReturnType<typeof fakeHolyrics>, initial: Partial<HolyricsFollowInput> = {}) {
@@ -361,6 +376,114 @@ describe('useHolyricsFollow: endereço, código ou a chave mudando', () => {
   })
 })
 
+// Ajuste depois do teste do dono (2026-11-29): a tela vazia do Holyrics (o Esc) reabre a letra.
+describe('useHolyricsFollow: tela vazia no Holyrics', () => {
+  const shows = (fake: ReturnType<typeof fakeHolyrics>) => fake.of('ShowLyrics').map((c) => c.body)
+
+  it('Esc e PLAY de novo: reabre a letra já achada direto no slide da seção atual', async () => {
+    const fake = fakeHolyrics()
+    const h = setup(fake, { isPlaying: true })
+    await flush(0)
+    await goTo(h, 29)
+    expect(fake.gotos()).toEqual([3])
+    h.set({ isPlaying: false })
+    fake.esc()
+    await flush(300)
+    h.set({ isPlaying: true })
+    await flush(1000)
+    expect(shows(fake)).toEqual([{ id: '1795' }, { id: '1795', initial_index: 3 }])
+    expect(fake.of('SearchLyrics')).toHaveLength(1)
+    expect(fake.gotos()).toEqual([3])
+  })
+
+  it('Holyrics que ignora o initial_index: depois de reabrir, vai pro slide da seção', async () => {
+    const fake = fakeHolyrics({ ignoreInitialIndex: true })
+    const h = setup(fake, { isPlaying: true })
+    await flush(0)
+    await goTo(h, 29)
+    h.set({ isPlaying: false })
+    fake.esc()
+    h.set({ isPlaying: true })
+    await flush(1000)
+    expect(fake.gotos()).toEqual([3, 3])
+  })
+
+  it('Esc no meio da música: a seção nova reabre a letra no slide dela', async () => {
+    const fake = fakeHolyrics()
+    const h = setup(fake, { isPlaying: true })
+    await flush(0)
+    await goTo(h, 9)
+    fake.esc()
+    await goTo(h, 29)
+    await flush(1000)
+    expect(shows(fake)).toEqual([{ id: '1795' }, { id: '1795', initial_index: 3 }])
+    await goTo(h, 49)
+    expect(fake.gotos()).toEqual([1, 4])
+  })
+
+  it('com versículo, aviso ou outra música na tela: nem o PLAY nem a seção nova mexem', async () => {
+    const fake = fakeHolyrics()
+    const h = setup(fake, { isPlaying: true })
+    await flush(0)
+    await goTo(h, 9)
+    fake.showOther({ type: 'verse' })
+    h.set({ isPlaying: false })
+    await flush(300)
+    h.set({ isPlaying: true })
+    await flush(500)
+    await goTo(h, 29)
+    fake.showOther({ type: 'song', song_id: '555' })
+    await goTo(h, 49)
+    expect(shows(fake)).toEqual([{ id: '1795' }])
+    expect(fake.gotos()).toEqual([1])
+  })
+
+  it('com a letra desta música na tela, pausar e dar PLAY não manda nada novo', async () => {
+    const fake = fakeHolyrics()
+    const h = setup(fake, { isPlaying: true })
+    await flush(0)
+    await goTo(h, 29)
+    h.set({ isPlaying: false })
+    await flush(300)
+    h.set({ isPlaying: true })
+    await flush(1000)
+    expect(shows(fake)).toEqual([{ id: '1795' }])
+    expect(fake.gotos()).toEqual([3])
+    expect(fake.of('SearchLyrics')).toHaveLength(1)
+  })
+
+  it('a letra que não estava no Holyrics: com a tela vazia no PLAY, busca de novo e abre se apareceu', async () => {
+    const fake = fakeHolyrics({ results: [] })
+    const h = setup(fake, { isPlaying: true })
+    await flush(0)
+    await goTo(h, 29)
+    expect(shows(fake)).toEqual([])
+    h.set({ isPlaying: false })
+    await flush(300)
+    fake.call.mockClear()
+    const later = fakeHolyrics()
+    fake.call.mockImplementation(later.call)
+    h.set({ isPlaying: true })
+    await flush(1000)
+    expect(later.of('SearchLyrics').map((c) => c.body)).toEqual([{ text: 'Música Teste' }])
+    // Sem os slides ainda, abre no começo e, com eles lidos, vai pro slide da seção.
+    expect(later.of('ShowLyrics').map((c) => c.body)).toEqual([{ id: '1795' }])
+    expect(later.gotos()).toEqual([3])
+  })
+
+  it('desligado, nada (nem a leitura da tela)', async () => {
+    const fake = fakeHolyrics()
+    const h = setup(fake, { isPlaying: true })
+    await flush(0)
+    h.set({ isPlaying: false, enabled: false })
+    fake.esc()
+    const before = fake.calls.length
+    h.set({ isPlaying: true })
+    await goTo(h, 29)
+    expect(fake.calls.length).toBe(before)
+  })
+})
+
 describe('useHolyricsFollow: o Holyrics que falha nunca segura o palco', () => {
   it('pedido que nunca responde não segura o envio seguinte: no prazo, o próximo sai', async () => {
     const fake = fakeHolyrics({ hang: (a, body) => a === 'ActionGoToIndex' && (body as { index: number }).index === 1 })
@@ -382,9 +505,10 @@ describe('useHolyricsFollow: o Holyrics que falha nunca segura o palco', () => {
     await goTo(h, 9)
     expect(getHolyricsStatus()).toEqual({ ok: false, text: 'O Holyrics não respondeu nesse endereço. Confira se ele está aberto e com o API Server ligado.' })
     expect(warn).toHaveBeenCalled()
+    const before = fake.of('SearchLyrics').length
     h.set({ songId: 'b' })
     await flush(0)
-    expect(fake.of('SearchLyrics')).toHaveLength(2)
+    expect(fake.of('SearchLyrics')).toHaveLength(before + 1)
   })
 
   it('o erro vai pro console sem o código de acesso, mesmo quando o canal devolve a mensagem com ele', async () => {

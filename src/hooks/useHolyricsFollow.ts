@@ -50,6 +50,7 @@ type Marker = { time: number; name: string }
 interface OpenSong {
   songId: string
   title: string
+  artist: string | null
   lyricsId: string | null
   /** Os slides da letra aberta; nulo no Holyrics sem o include_slides (antes da 2.21). */
   slides: HolyricsSlide[] | null
@@ -156,7 +157,7 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
     // Parou no meio (desligado): a próxima vez que ligar com a música tocando, abre de novo.
     const stop = () => { if (gen === st.gen) st.openedFor = null }
     const done = (lyricsId: string | null, slides: HolyricsSlide[] | null) => {
-      if (gen === st.gen) st.song = { songId, title, lyricsId, slides, planKey: null, plan: [] }
+      if (gen === st.gen) st.song = { songId, title, artist, lyricsId, slides, planKey: null, plan: [] }
     }
     if (!live(gen)) return stop()
     if (!normalizeTitle(title)) return done(null, null)
@@ -203,10 +204,13 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
   // outra coisa). Sem os slides da abertura, a conferência pede eles (Holyrics 2.21 ou mais novo; o
   // mais antigo ignora o pedido) e, vindo, a seção vai pelo índice (revisão, achado 8).
   async function section(gen: number, song: OpenSong, target: number, markers: readonly Marker[]) {
-    if (!live(gen) || !song.lyricsId) return
+    if (!live(gen)) return
     const askSlides = !song.slides
     const now = await send('GetCurrentPresentation', askSlides ? { include_slides: true } : {})
-    if (!live(gen) || !now.ok || !isOurs(now.data, song.lyricsId, song.title)) return
+    if (!live(gen) || !now.ok) return
+    // Tela vazia (o Esc no meio da música): a seção nova reabre a letra no slide dela (2026-11-29).
+    if (now.data === null) return reshow(gen, song, target, markers)
+    if (!song.lyricsId || !isOurs(now.data, song.lyricsId, song.title)) return
     if (askSlides) {
       const slides = slidesOf(now.data)
       if (slides) {
@@ -219,11 +223,88 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
       if (index != null) await send('ActionGoToIndex', { index })
       return
     }
-    // Pelo nome da descrição o Holyrics vai sempre pro 1º bloco dela: só a 1ª vez de cada tipo manda.
+    await byDescription(target, markers)
+  }
+
+  // Pelo nome da descrição o Holyrics vai sempre pro 1º bloco dela: só a 1ª vez de cada tipo manda.
+  async function byDescription(target: number, markers: readonly Marker[]) {
     const kind = sectionKindOf(markers[target].name)
     if (!kind || markers.slice(0, target).some((m) => sectionKindOf(m.name) === kind)) return
     const name = descriptionNameFor(kind, st.descriptions ?? undefined)
     if (name) await send('ActionGoToSlideDescription', { name })
+  }
+
+  /**
+   * A tela do Holyrics vazia (o Esc, ajuste depois do teste do dono, 2026-11-29): reabre a letra desta
+   * música, a já achada (sem ela, busca de novo), direto no slide da seção (`initial_index`, 2.23 ou
+   * mais novo); confere quando ela aparece e, se o Holyrics abriu em outro slide, vai pro da seção.
+   */
+  async function reshow(gen: number, song: OpenSong, target: number, markers: readonly Marker[]) {
+    if (!song.lyricsId) {
+      if (!normalizeTitle(song.title)) return
+      const found = await send('SearchLyrics', { text: song.title })
+      if (!live(gen)) return
+      const list = found.ok ? lyricsList(found.data) : []
+      const picked = pickLyricsId(list, song.title, song.artist)
+      if (!picked) {
+        if (found.ok && sameTitleLyrics(list, song.title).length === 0) setHolyricsStatus({ ok: false, text: HOLYRICS_TEXTS.notFound(song.title) })
+        return
+      }
+      song.lyricsId = picked
+      song.title = list.find((r) => String(r.id) === picked)?.title ?? song.title
+      song.planKey = null
+    }
+    const id = song.lyricsId
+    const index = target >= 0 && song.slides ? planOf(song, markers)[target] : null
+    const shown = await send('ShowLyrics', index != null ? { id, initial_index: index } : { id })
+    if (!live(gen) || !shown.ok) return
+    let pres: Record<string, unknown> | null = null
+    for (let i = 0; i < PRESENTATION_READS && !pres; i++) {
+      if (i > 0) {
+        await sleep(PRESENTATION_RETRY_MS)
+        if (!live(gen)) return
+      }
+      const r = await send('GetCurrentPresentation', song.slides ? {} : { include_slides: true })
+      if (!live(gen)) return
+      if (r.ok && isOurs(r.data, id, song.title)) pres = r.data
+    }
+    if (!pres || target < 0) return
+    if (!song.slides) {
+      const slides = slidesOf(pres)
+      if (slides) {
+        song.slides = slides
+        song.planKey = null
+      }
+    }
+    if (song.slides) {
+      const want = planOf(song, markers)[target]
+      if (want != null && pres.slide_number !== want + 1) await send('ActionGoToIndex', { index: want })
+      return
+    }
+    await byDescription(target, markers)
+  }
+
+  // PLAY de novo nesta música: só a tela vazia reabre a letra; com a letra desta música ou outra
+  // coisa na tela, nada (o operador pode ter passado na mão ou aberto um versículo).
+  async function replay(gen: number, song: OpenSong) {
+    if (!live(gen)) return
+    const now = await send('GetCurrentPresentation', {})
+    if (!live(gen) || !now.ok || now.data !== null) return
+    const { target, markers } = targetNow()
+    st.lastTarget = target
+    await reshow(gen, song, target, markers)
+  }
+
+  /** A seção alvo da posição de agora (a mesma conta do tique), sem mexer no que o tique guarda. */
+  function targetNow(): { target: number; markers: Marker[] } {
+    const { input } = get()
+    const markers = ordered(input.markers)
+    let pos = Number.NaN
+    try { pos = input.position() } catch { /* sem posição: antes da 1ª seção */ }
+    const lead = input.armed ? 0 : HOLYRICS_LEAD_S
+    let target = -1
+    if (Number.isFinite(pos)) for (let i = 0; i < markers.length && markers[i].time - lead <= pos; i++) target = i
+    return { target, markers }
   }
 
   function stopAll() {
@@ -254,9 +335,19 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
       latest = next
       if (reset) stopAll()
     },
-    /** A música tocando: abre a letra na primeira vez dela (pausar e voltar não reabre). */
+    /**
+     * A música tocando: abre a letra na primeira vez dela. Depois, no PLAY de novo, só a tela vazia do
+     * Holyrics reabre (ajuste de 2026-11-29); pausar e voltar com a letra na tela não manda nada.
+     */
     play(songId: string, title: string, artist: string | null) {
-      if (songId === st.openedFor) return
+      if (songId === st.openedFor) {
+        const song = st.song
+        if (song && song.songId === songId) {
+          const gen = st.gen
+          enqueue(() => replay(gen, song))
+        }
+        return
+      }
       st.gen++
       st.openedFor = songId
       st.song = null
@@ -270,7 +361,7 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
       const { input } = get()
       if (!input.enabled || !input.isPlaying) return
       const song = st.song
-      if (!song || song.songId !== input.songId || !song.lyricsId) return
+      if (!song || song.songId !== input.songId) return
       let pos: number
       try { pos = input.position() } catch { return }
       if (!Number.isFinite(pos)) return
