@@ -132,6 +132,7 @@ parar, R-25); ali a casca rola de lado (Ruling I2-estreito) e a regra vira
 | `letra-fora` | o mesmo, com a música fora do repertório: o aviso em âmbar e o Salvar desligado (manutenção 2026-11-27) |
 | `teleprompter` | Teleprompter (faixa C) no "Refrão Final Estendido" com 4 linhas longas de letra |
 | `teleprompter-vazio` | Teleprompter sem música e sem seções |
+| `teleprompter-letra` | Teleprompter com a letra sincronizada (2026-11-29): o selo da seção, a frase de agora e a próxima, as duas bem compridas (textos sintéticos) |
 | `novidades` | Novidades (faixa C) com a entrada mais nova do changelog de verdade |
 | `atualizacao` | Aviso de atualização (faixa C) do app de computador no Mac ("Versão 1.4.30 já saiu", Baixar) |
 | `atualizacao-web` | o aviso do site (service worker com a versão nova esperando, simulado): o texto mais longo (66 caracteres) e o botão Atualizar; é o único que aparece no celular (revisão macro BC, BC3-4) |

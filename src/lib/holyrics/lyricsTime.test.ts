@@ -2,7 +2,7 @@
 // música casada com os slides do Holyrics. Textos sintéticos, nunca a letra de um louvor de verdade.
 import { describe, expect, it } from 'vitest'
 import type { HolyricsSlide } from './match'
-import { lineAt, parseLrc, pickSlide, timePlanFor, timeModeOn } from './lyricsTime'
+import { lineAt, lrcNow, parseLrc, pickSlide, timePlanFor, timeModeOn } from './lyricsTime'
 
 const TITULO = 'Música Teste'
 const slidesOf = (texts: string[]): HolyricsSlide[] => texts.map((text, index) => ({ index, description: null, text }))
@@ -83,5 +83,16 @@ describe('lineAt', () => {
     expect(lineAt(plan, 8.5, 1)).toBe(0)
     expect(lineAt(plan, 9, 1)).toBe(2)
     expect(lineAt(plan, 9.5, 0)).toBe(0)
+  })
+})
+
+describe('lrcNow (o teleprompter)', () => {
+  const lines = parseLrc('[00:05.00]um\n[00:08.00]dois\n[00:10.00]\n[00:12.00]tres')
+  it('a frase de agora (a última com tempo até o momento) e a próxima com texto; no intervalo, nula', () => {
+    expect(lrcNow(lines, 1)).toEqual({ current: null, next: 'um' })
+    expect(lrcNow(lines, 5)).toEqual({ current: 'um', next: 'dois' })
+    expect(lrcNow(lines, 10.5)).toEqual({ current: null, next: 'tres' })
+    expect(lrcNow(lines, 30)).toEqual({ current: 'tres', next: null })
+    expect(lrcNow([], 3)).toEqual({ current: null, next: null })
   })
 })

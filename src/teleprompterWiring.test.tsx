@@ -141,7 +141,8 @@ describe('Teleprompter no App: a ligação', () => {
   })
 
   it('o App liga o Teleprompter com as entradas do bloco antigo e o X desliga o modo', () => {
-    const linha = '{isTeleprompterMode && <Teleprompter songName={playlist[activeSongIndex]?.name ?? null} hasMarkers={(playlist[activeSongIndex]?.markers?.length ?? 0) > 0} marker={currentMarker ?? null} currentTime={currentTime} duration={duration} onClose={() => setIsTeleprompterMode(false)} />}'
+    // 2026-11-29: a letra sincronizada da música também (a frase cantada no teleprompter).
+    const linha = '{isTeleprompterMode && <Teleprompter songName={playlist[activeSongIndex]?.name ?? null} hasMarkers={(playlist[activeSongIndex]?.markers?.length ?? 0) > 0} marker={currentMarker ?? null} lyricsSynced={playlist[activeSongIndex]?.lyricsSynced ?? null} currentTime={currentTime} duration={duration} onClose={() => setIsTeleprompterMode(false)} />}'
     expect(flat(app).includes(flat(linha)), `no App: ${linha}`).toBe(true)
   })
 })

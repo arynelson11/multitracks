@@ -97,3 +97,15 @@ export function lineAt(plan: TimePlan, pos: number, lead: number): number {
   }
   return at
 }
+
+/**
+ * Pro teleprompter: a frase cantada agora (a última com tempo até `t`; nula antes da primeira e no
+ * trecho sem letra, a marca sem texto) e a próxima com texto.
+ */
+export function lrcNow(lines: readonly LrcLine[], t: number): { current: string | null; next: string | null } {
+  let at = -1
+  for (let i = 0; i < lines.length && lines[i].time <= t; i++) at = i
+  const current = at >= 0 && lines[at].text.trim() ? lines[at].text : null
+  const next = lines.slice(at + 1).find((l) => l.text.trim())?.text ?? null
+  return { current, next }
+}

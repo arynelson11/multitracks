@@ -72,6 +72,46 @@ describe('Teleprompter: nada some', () => {
   })
 })
 
+// A letra sincronizada no teleprompter (pedido do dono, 2026-11-29): a frase cantada grande, a
+// próxima menor embaixo, pelo tempo da música. Frases sintéticas.
+describe('Teleprompter: a letra sincronizada', () => {
+  const LRC = '[ti:Música Teste]\n[00:05.00]Primeira frase de teste\n[00:09.50]Segunda frase de teste\n[00:14.00]\n[00:20.00]Terceira frase depois do intervalo'
+  const ver = (currentTime: number, extra: Partial<TeleprompterProps> = {}) => {
+    cleanup()
+    abrir({ lyricsSynced: LRC, currentTime, ...extra })
+    return { agora: screen.getByRole('heading', { level: 1 }).textContent, proxima: document.querySelector('[data-teleprompter-next]')?.textContent ?? null }
+  }
+
+  it('a frase que está sendo cantada, grande, e a próxima menor embaixo, pelo tempo', () => {
+    expect(ver(5)).toEqual({ agora: 'Primeira frase de teste', proxima: 'Segunda frase de teste' })
+    expect(ver(9.4)).toEqual({ agora: 'Primeira frase de teste', proxima: 'Segunda frase de teste' })
+    expect(ver(9.5)).toEqual({ agora: 'Segunda frase de teste', proxima: 'Terceira frase depois do intervalo' })
+  })
+
+  it('antes da primeira frase e no trecho sem letra, os três pontos; a próxima já aparece embaixo', () => {
+    expect(ver(2)).toEqual({ agora: '…', proxima: 'Primeira frase de teste' })
+    expect(ver(15)).toEqual({ agora: '…', proxima: 'Terceira frase depois do intervalo' })
+    expect(ver(25)).toEqual({ agora: 'Terceira frase depois do intervalo', proxima: null })
+  })
+
+  it('o selo da seção continua em cima; sem seção marcada, a letra aparece assim mesmo', () => {
+    ver(5)
+    expect(screen.getByText('Refrão')).toBeTruthy()
+    const semSecao = ver(5, { hasMarkers: false, marker: null })
+    expect(semSecao.agora).toBe('Primeira frase de teste')
+    expect(texto()).not.toContain('Nenhuma seção marcada nesta música.')
+  })
+
+  it('sem letra sincronizada (ou sem frase com texto), fica como hoje: a letra da seção', () => {
+    for (const lyricsSynced of [null, '', '[ar:Artista]\n[00:03.00]']) {
+      cleanup()
+      abrir({ lyricsSynced })
+      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Grande é o Senhor\ne mui digno de louvor')
+      expect(document.querySelector('[data-teleprompter-next]')).toBeNull()
+    }
+  })
+})
+
 describe('Teleprompter: linguagem do palco', () => {
   it('só classes da linguagem nova', () => {
     abrir()

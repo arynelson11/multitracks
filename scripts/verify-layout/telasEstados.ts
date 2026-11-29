@@ -5,7 +5,7 @@ import { PRICING_COPY } from '../../src/components/pricing/pricingCatalog'
 import { unfinishedSongText } from '../../src/lib/unfinishedSong'
 import { LIBRARY_DELETE_NAME, UNFINISHED_NAME } from './pageFixtures'
 
-export const TELA_ESTADOS = ['metronomo', 'padsnuvem', 'padsnuvem-editar', 'letra', 'cifra', 'teleprompter', 'teleprompter-vazio', 'novidades', 'atualizacao', 'atualizacao-web', 'tour', 'tour-centro', 'download', 'download-ajuda', 'download-celular', 'aovivo', 'aovivo-cheio', 'aovivo-erro', 'adminlogin',
+export const TELA_ESTADOS = ['metronomo', 'padsnuvem', 'padsnuvem-editar', 'letra', 'cifra', 'teleprompter', 'teleprompter-vazio', 'teleprompter-letra', 'novidades', 'atualizacao', 'atualizacao-web', 'tour', 'tour-centro', 'download', 'download-ajuda', 'download-celular', 'aovivo', 'aovivo-cheio', 'aovivo-erro', 'adminlogin',
   // Manutenção (2026-11-27): o aviso da letra fora do repertório e a falha de renomear os pads.
   'letra-fora', 'padsnuvem-falha',
   // A onda de correção da manutenção: o envio em curso dos pads e a falha do apagar.
@@ -37,6 +37,8 @@ export const TELA_EXPECT: Record<TelaEstado, { sel: string; text?: string; count
   cifra: { sel: '[role="dialog"] [role="tab"][aria-selected="true"]', text: 'Cifra' },
   teleprompter: { sel: 'h1' },
   'teleprompter-vazio': { sel: '[role="progressbar"]' },
+  // 2026-11-29: a letra sincronizada, com a frase de agora e a próxima longas.
+  'teleprompter-letra': { sel: '[data-teleprompter-next]' },
   novidades: { sel: '[role="dialog"] li' },
   atualizacao: { sel: '[role="status"] button' },
   'atualizacao-web': { sel: '[role="status"] button', text: 'Atualizar' },

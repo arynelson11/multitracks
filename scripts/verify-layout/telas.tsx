@@ -123,6 +123,13 @@ const BANDA_CHEIA = ['192.168.100.201', '192.168.100.202', '192.168.100.203', '1
 
 // As peças da página são exportadas só pela regra do react-refresh (arquivo com componente exporta componente).
 
+// A letra sincronizada do teleprompter com as frases mais compridas (textos sintéticos), na frase de 12 s.
+const TELEPROMPTER_LRC = [
+  '[00:05.00]Uma frase curta antes',
+  '[00:10.00]Esta é uma frase de teste bem comprida pra conferir que nada corta na borda da tela inteira',
+  '[00:16.00]E a próxima frase também bem comprida, com palavras longas como extraordinariamente e incomparavelmente',
+].join('\n')
+
 export function TelaPage({ estado }: { estado: TelaEstado }) {
   return (
     <div className="min-h-dvh bg-ps-ink font-ps-sans text-ps-bone">
@@ -136,6 +143,13 @@ export function TelaPage({ estado }: { estado: TelaEstado }) {
         />
       )}
       {estado === 'teleprompter-vazio' && <Teleprompter songName={null} hasMarkers={false} marker={null} currentTime={0} duration={0} onClose={noop} />}
+      {estado === 'teleprompter-letra' && (
+        <Teleprompter
+          songName={SONG.name} hasMarkers currentTime={12} duration={300} onClose={noop}
+          marker={{ label: 'Refrão Final Estendido', color: '#FF6B35' }}
+          lyricsSynced={TELEPROMPTER_LRC}
+        />
+      )}
       {estado === 'novidades' && <WhatsNewModal onClose={noop} />}
       {(estado === 'atualizacao' || estado === 'atualizacao-web') && <UpdateBanner />}
       {estado === 'tour' && (
