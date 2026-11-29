@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import type { ComponentProps } from 'react'
 import type { HolyricsAction, HolyricsResult } from '../../lib/holyrics/request'
 import {
-  HOLYRICS_SETTINGS_KEY, readHolyricsSettings, setHolyricsStatus, testHolyricsConnection, writeHolyricsSettings,
+  HOLYRICS_SETTINGS_KEY, HOLYRICS_TEXTS, readHolyricsSettings, setHolyricsStatus, testHolyricsConnection, writeHolyricsSettings,
 } from '../../lib/holyrics/settings'
 import { HolyricsSection } from './HolyricsSection'
 
@@ -180,6 +180,13 @@ describe('HolyricsSection', () => {
     act(() => setHolyricsStatus({ ok: false, text: CODIGO }))
     fireEvent.change(screen.getByLabelText('Código de acesso'), { target: { value: 'novo' } })
     expect(screen.queryByRole('status')?.textContent ?? '').toBe('')
+  })
+
+  it('a frase da letra não achada aparece na seção (revisão, achado 7)', () => {
+    render(<HolyricsSection desktop bridgeCall={vi.fn<Bridge>()} />)
+    act(() => setHolyricsStatus({ ok: false, text: HOLYRICS_TEXTS.notFound('Música Teste') }))
+    expect(screen.getByRole('status').textContent).toBe('Conectado, mas não achei no Holyrics uma letra com o nome \u201cMúsica Teste\u201d.')
+    expect(HOLYRICS_TEXTS.notFound('Música Teste')).not.toContain(TRAVESSAO)
   })
 
   it('nenhum texto com travessão nem palavra em inglês do palco', async () => {

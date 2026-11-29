@@ -137,6 +137,8 @@ describe('useHolyricsFollow: a letra', () => {
     const fake = fakeHolyrics({ results: [{ id: '9', title: 'Música Teste (Ao Vivo)' }] })
     const h = setup(fake, { isPlaying: true })
     await flush(0)
+    // Revisão, achado 7: as Configurações dizem que a letra não foi achada, com o título entre aspas curvas.
+    expect(getHolyricsStatus()).toEqual({ ok: false, text: 'Conectado, mas não achei no Holyrics uma letra com o nome \u201cMúsica Teste\u201d.' })
     for (const s of [0, 12, 31, 55, 75]) await goTo(h, s)
     expect(fake.of('ShowLyrics')).toHaveLength(0)
     expect(fake.of('ActionGoToIndex')).toHaveLength(0)

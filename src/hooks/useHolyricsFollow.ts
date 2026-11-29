@@ -10,7 +10,7 @@ import {
   descriptionNameFor, normalizeTitle, pickLyricsId, sectionKindOf, slidesForSections, type HolyricsDescription, type HolyricsSlide,
 } from '../lib/holyrics/match'
 import {
-  holyricsStatusOf, readHolyricsSettings, setHolyricsStatus, subscribeHolyricsSettings, type HolyricsSettings,
+  HOLYRICS_TEXTS, holyricsStatusOf, readHolyricsSettings, setHolyricsStatus, subscribeHolyricsSettings, type HolyricsSettings,
 } from '../lib/holyrics/settings'
 import { splitSongName } from '../components/stage/buildStageView'
 import type { Song } from '../types'
@@ -160,7 +160,11 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
     if (!live(gen)) return stop()
     const list = found.ok ? lyricsList(found.data) : []
     const id = pickLyricsId(list, title)
-    if (!id) return done(null, null)
+    if (!id) {
+      // O Holyrics respondeu, mas sem letra de título igual: as Configurações dizem qual título faltou.
+      if (found.ok) setHolyricsStatus({ ok: false, text: HOLYRICS_TEXTS.notFound(title) })
+      return done(null, null)
+    }
     // O título que bateu (o da letra no Holyrics) é o que a conferência e o plano usam.
     title = list.find((r) => String(r.id) === id)?.title ?? title
     const shown = await send('ShowLyrics', { id })

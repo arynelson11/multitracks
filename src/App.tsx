@@ -1125,7 +1125,8 @@ export default function App() {
     songId: activeSong?.id ?? null,
     songName: holyricsSong.title,
     songArtist: holyricsSong.artist,
-    isPlaying,
+    // O motor liga o isPlaying junto da pré-contagem: a letra só abre quando a música toca (revisão, achado 6).
+    isPlaying: isPlaying && !isCountingIn,
     position: heardPosition,
     markers: holyricsMarkers,
     armed: sectionIntent != null || transitionView != null || activeLoop != null || pendingJump != null,

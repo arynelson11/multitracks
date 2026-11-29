@@ -21,6 +21,8 @@ export const HOLYRICS_TEXTS = {
   missing: (actions: readonly string[]) => `Falta permissão no código de acesso: ${actions.join(', ')}.`,
   pending: 'O Holyrics abriu um pedido pra liberar: aprove lá.',
   webOnly: 'A integração com o Holyrics funciona no app de computador.',
+  /** Só nas Configurações: o Holyrics respondeu, mas sem letra de título igual (revisão, achado 7). */
+  notFound: (title: string) => `Conectado, mas não achei no Holyrics uma letra com o nome \u201c${title}\u201d.`,
 } as const
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)

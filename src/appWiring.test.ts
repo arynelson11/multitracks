@@ -547,7 +547,8 @@ describe('Holyrics no app de computador', () => {
     expect(app).toMatch(/const holyricsSong = holyricsTitleOf\(activeSong\)/)
     expect(call).toMatch(/songName: holyricsSong\.title/)
     expect(call).toMatch(/songArtist: holyricsSong\.artist/)
-    expect(call).toMatch(/\bisPlaying,/)
+    // Revisão, achado 6: o motor liga o isPlaying junto da pré-contagem; a letra só abre quando a música toca.
+    expect(call).toMatch(/isPlaying: isPlaying && !isCountingIn,/)
     expect(call).toMatch(/position: heardPosition/)
     expect(call).toMatch(/markers: holyricsMarkers/)
     expect(call).toMatch(/armed: sectionIntent != null \|\| transitionView != null \|\| activeLoop != null \|\| pendingJump != null/)
