@@ -33,8 +33,17 @@ const LABEL = /^\s*(?:\[[^\]\n]*\]|\p{L}[\p{L}\p{N} '-]{0,30}:(?=\s|$))/u
 const NOT_CHORD_LABEL = /^\s*(?:afina[cç][aã]o|tuning)\b/i
 // Tablatura: a letra da corda seguida de "|" ("E|---0---|", "e|-----").
 const TAB = /^\s*[A-Ga-g][#b]?\|/
-// A linha "Tom: X" do topo da cifra (o Cifra Club põe): o tom é a nota, com "m" se for menor.
-const KEY_LINE = /^(\s*[Tt][Oo][Mm]\s*:\s*)([A-G])([#b]?)(m?)(?![A-Za-z0-9#])/
+// A linha "Tom: X" do topo da cifra (o Cifra Club põe): o tom é a nota, com "m" (ou " menor") se for
+// menor e " maior" opcional (revisão da cifra, M4).
+const KEY_LINE = /^(\s*[Tt][Oo][Mm]\s*:\s*)([A-G])([#b]?)(m(?!aj)|\s+[Mm]enor|\s+[Mm]aior)?(?![A-Za-z0-9#])/
+// Com capotraste: "(forma dos acordes no tom de G)" na linha do tom muda junto (M5).
+const SHAPE_KEY = /([Nn]o\s+[Tt]om\s+de\s+)([A-G])([#b]?)(m?)(?![A-Za-z0-9#])/
+
+/** O sustenido e o bemol de verdade (♯ e ♭) viram # e b (do mesmo tamanho: as colunas não mudam). */
+const plainAccidentals = (line: string) => line.replace(/\u266f/g, '#').replace(/\u266d/g, 'b')
+
+/** O "m", " menor" ou " maior" da linha do tom: é menor? */
+const keyIsMinor = (mode: string | undefined) => !!mode && (mode === 'm' || /enor$/.test(mode))
 
 function transposeChord(token: string, semitones: number, preferFlats: boolean): string {
   const m = CHORD.exec(token)
@@ -106,14 +115,18 @@ export function transposeChordSheet(text: string, semitones: number, preferFlats
     .map((raw) => {
       const cr = raw.endsWith('\r') ? '\r' : ''
       const line = cr ? raw.slice(0, -1) : raw
-      const key = KEY_LINE.exec(line)
+      // ♯ e ♭ são lidos como # e b (M4); a linha que não é de acordes volta como estava.
+      const plain = plainAccidentals(line)
+      const key = KEY_LINE.exec(plain)
       if (key) {
-        const [whole, prefix, root, acc, minor] = key
-        return `${prefix}${noteName(semitoneOf(root, acc) + shift, preferFlats)}${minor}${line.slice(whole.length)}${cr}`
+        const [whole, prefix, root, acc, mode] = key
+        const rest = plain.slice(whole.length).replace(SHAPE_KEY, (_w, before: string, r: string, a: string, m: string) =>
+          `${before}${noteName(semitoneOf(r, a) + shift, preferFlats)}${m}`)
+        return `${prefix}${noteName(semitoneOf(root, acc) + shift, preferFlats)}${mode ?? ''}${rest}${cr}`
       }
       // O tab vira espaço (parada de 8, a mesma do pre) antes de medir as colunas (M9c); a linha que
       // não é de acordes volta como estava, com o tab.
-      const spaced = expandTabs(line)
+      const spaced = expandTabs(plain)
       const tokens = chordLineTokens(spaced)
       return (tokens ? transposeChordLine(spaced, tokens, shift, preferFlats) : line) + cr
     })
@@ -123,8 +136,8 @@ export function transposeChordSheet(text: string, semitones: number, preferFlats
 /** O tom da linha "Tom: X" da cifra ("E", "C#m", "Bb"); nulo sem a linha ou com um tom que não dá pra ler. */
 export function chordSheetKey(text: string): string | null {
   for (const line of (text ?? '').split('\n')) {
-    const m = KEY_LINE.exec(line)
-    if (m) return `${m[2]}${m[3]}${m[4]}`
+    const m = KEY_LINE.exec(plainAccidentals(line))
+    if (m) return `${m[2]}${m[3]}${keyIsMinor(m[4]) ? 'm' : ''}`
   }
   return null
 }
@@ -177,8 +190,11 @@ export function chordSheetForStage(text: string, originalKey: string | null | un
  */
 export function setChordSheetKey(text: string, key: string): string {
   const lines = (text ?? '').split('\n')
-  const i = lines.findIndex((l) => KEY_LINE.test(l))
+  const i = lines.findIndex((l) => KEY_LINE.test(plainAccidentals(l)))
   if (i < 0) return `Tom: ${key}\n${text ?? ''}`
-  lines[i] = lines[i].replace(KEY_LINE, (_w, prefix: string) => `${prefix}${key}`)
+  const plain = plainAccidentals(lines[i])
+  const next = plain.replace(KEY_LINE, (_w, prefix: string) => `${prefix}${key}`)
+  // O tom que já está lá (lido igual) não muda nada, nem o ♯ escrito.
+  if (next !== plain) lines[i] = next
   return lines.join('\n')
 }

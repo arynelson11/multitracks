@@ -169,7 +169,28 @@ describe('A linha "Tom:"', () => {
   it('na transposição, a linha mostra o tom novo', () => {
     expect(t('Tom: E\nE  B', 2)).toBe('Tom: F#\nF# C#')
     expect(t('Tom: C#m\nC#m  A', 2, true)).toBe('Tom: Ebm\nEbm  B')
-    expect(t('Tom: Bb (forma dos acordes no tom de G)', 2)).toBe('Tom: C (forma dos acordes no tom de G)')
+    // Revisão da cifra, M5: com capotraste, a forma dos acordes muda junto.
+    expect(t('Tom: Bb (forma dos acordes no tom de G)', 2)).toBe('Tom: C (forma dos acordes no tom de A)')
+    expect(t('Tom: E (forma dos acordes no tom de C#m)', 1, true)).toBe('Tom: F (forma dos acordes no tom de Dm)')
+  })
+
+  // Revisão da cifra, M4: o sustenido e o bemol de verdade (♯ e ♭) e "E menor".
+  it('lê ♯ e ♭ como # e b, e "E menor" como Em', () => {
+    expect(chordSheetKey('Tom: C\u266f')).toBe('C#')
+    expect(chordSheetKey('Tom: B\u266dm')).toBe('Bbm')
+    expect(chordSheetKey('Tom: E menor')).toBe('Em')
+    expect(chordSheetKey('Tom: E Menor\nEm  C')).toBe('Em')
+    expect(chordSheetKey('Tom: E maior')).toBe('E')
+    expect(t('C\u266f  F\u266fm  B\u266d', 2)).toBe('D#  G#m  C')
+    expect(t('Tom: E menor\nEm  C', 2)).toBe('Tom: F# menor\nF#m D')
+    expect(t('Tom: C\u266f\nC\u266f  G\u266f', 2)).toBe('Tom: D#\nD#  A#')
+    // A linha que não é de acordes fica com o ♯ dela.
+    expect(t('Uma frase com \u266f no meio', 2)).toBe('Uma frase com \u266f no meio')
+  })
+
+  it('a cifra em "E menor" numa música em E está no tom; com ♯ também', () => {
+    expect(chordSheetForStage('Tom: E menor\nEm  C', 'E', 0)).toBe('Tom: E menor\nEm  C')
+    expect(chordSheetForStage('Tom: C\u266f\nC\u266f  G\u266f', 'C#', 0)).toBe('Tom: C\u266f\nC\u266f  G\u266f')
   })
 })
 
@@ -274,6 +295,11 @@ describe('setChordSheetKey: o editor escreve a linha "Tom:" no topo', () => {
   it('com a linha, troca só o tom dela', () => {
     expect(setChordSheetKey('Tom: E\n\nE  B', 'G')).toBe('Tom: G\n\nE  B')
     expect(setChordSheetKey('Uma linha\ntom: C#m (forma dos acordes no tom de Am)\nC#m', 'Dm')).toBe('Uma linha\ntom: Dm (forma dos acordes no tom de Am)\nC#m')
+  })
+
+  it('troca também o "Tom: E menor" e o "Tom: C♯"', () => {
+    expect(setChordSheetKey('Tom: E menor\nEm  C', 'G')).toBe('Tom: G\nEm  C')
+    expect(setChordSheetKey('Tom: C\u266f\nX', 'D')).toBe('Tom: D\nX')
   })
 
   it('o tom que já está lá não muda nada', () => {
