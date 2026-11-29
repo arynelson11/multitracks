@@ -317,6 +317,40 @@ export async function updateCachedSongMeta(
     }
 }
 
+// A letra salva no editor (v1.4.31, correção antiga do Salvar): quem mostra a lista da Biblioteca
+// (o useCloudLibrary) escuta, pra a lista da memória ficar com o que se salvou.
+type SongMetaListener = (songId: string, patch: Partial<CloudSong>) => void;
+const songMetaListeners = new Set<SongMetaListener>();
+
+/** Escuta a letra salva numa música da Biblioteca; devolve quem para de escutar. */
+export function onCachedSongMeta(listener: SongMetaListener): () => void {
+    songMetaListeners.add(listener);
+    return () => { songMetaListeners.delete(listener); };
+}
+
+/**
+ * A letra, a sincronizada e a cifra salvas no editor (v1.4.31): vão pro índice da música no aparelho
+ * (se ela estiver baixada), pra lista da Biblioteca guardada no aparelho (a que a Biblioteca lê sem
+ * internet) e pra lista da memória (quem escuta). Antes só o repertório e o banco recebiam: tirar a
+ * música do repertório e abrir de novo pela Biblioteca trazia a letra e a cifra antigas. Nunca joga
+ * erro: o aparelho que falha só fica no console.
+ */
+export async function updateCachedSongLyrics(
+    songId: string,
+    patch: Pick<CloudSong, 'lyrics' | 'lyrics_synced' | 'chords'>
+): Promise<void> {
+    await updateCachedSongMeta(songId, patch);
+    try {
+        const list = await get<CloudSong[]>(SONGS_LIST_KEY);
+        if (list?.some((s) => s.id === songId)) {
+            await set(SONGS_LIST_KEY, list.map((s) => (s.id === songId ? { ...s, ...patch } : s)));
+        }
+    } catch (e) {
+        console.error(`Failed to update cached songs list for ${songId}:`, e);
+    }
+    for (const listener of [...songMetaListeners]) listener(songId, patch);
+}
+
 // Lê UM stem do cache offline (índice + chave do stem). Usado pelo repertório
 // para reaproveitar os bytes já baixados em vez de gravar uma 2ª cópia — gravar
 // os stems duas vezes (cache + repertório) estourava a memória da aba no iPhone.

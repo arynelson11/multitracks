@@ -2,7 +2,9 @@
 // guardou ao abrir, mesmo que a música ativa tenha mudado no meio (o operador trocou, o AUTO passou
 // pra próxima, a banda escolheu pelo celular). O caminho é o de antes: o aparelho primeiro e a nuvem
 // só pela id que o download gravou (sourceId), nunca pelo nome. Se a música saiu do repertório,
-// nada é gravado e o editor avisa.
+// nada é gravado e o editor avisa. Desde a v1.4.31, o aparelho é o repertório, o índice do cache
+// offline e a lista da Biblioteca (a guardada e a da memória): os três lugares de onde a música
+// volta com a letra quando é tirada do repertório e aberta de novo pela Biblioteca.
 import { cloudSongOf } from './cloudMatch'
 import type { Song } from '../types'
 
@@ -28,6 +30,8 @@ export interface LyricsSaveDeps {
   setLocal: (songId: string, data: LyricsData) => void
   fetchCloudSongs: () => Promise<readonly { id: string }[]>
   updateSong: (cloudId: string, updates: { lyrics: string | null; lyrics_synced: string | null; chords: string | null }) => Promise<boolean>
+  /** O índice do cache offline e a lista da Biblioteca, pela id da nuvem (o `updateCachedSongLyrics`). */
+  updateCachedSong: (cloudId: string, patch: { lyrics: string | null; lyrics_synced: string | null; chords: string | null }) => Promise<void>
 }
 
 /**
@@ -46,9 +50,17 @@ export async function saveSongLyrics(songId: string, data: LyricsData, deps: Lyr
   deps.setLocal(song.id, data)
   // Nuvem: só a música com a id que o download gravou (sourceId). Sem ela, fica só no aparelho.
   if (!song.sourceId) return false
+  const columns = { lyrics: data.lyrics, lyrics_synced: data.lyricsSynced, chords: data.chords }
+  // O cache offline e a lista da Biblioteca, com ou sem a nuvem: a música da Biblioteca aberta de novo
+  // (também sem internet) volta com o que se salvou.
+  try {
+    await deps.updateCachedSong(song.sourceId, columns)
+  } catch (e) {
+    console.error('Falha ao salvar letra/cifra no cache do aparelho:', e)
+  }
   try {
     const match = cloudSongOf(await deps.fetchCloudSongs(), song)
-    if (match) return await deps.updateSong(match.id, { lyrics: data.lyrics, lyrics_synced: data.lyricsSynced, chords: data.chords })
+    if (match) return await deps.updateSong(match.id, columns)
   } catch (e) {
     console.error('Falha ao salvar letra/cifra na nuvem:', e)
   }

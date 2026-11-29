@@ -18,7 +18,7 @@ vi.mock('./supabase', () => ({}))
 
 const {
   PARTIAL_MAX_AGE_MS, beginPartialSong, dropPartialSong, finishPartialSong, getCachedSongIds, getCachedStem, isSongCached,
-  putPartialStem, readPartialStem, removeCachedSong, sweepOldPartialSongs,
+  putPartialStem, readPartialStem, removeCachedSong, sweepOldPartialSongs, updateCachedSongLyrics, onCachedSongMeta, getCachedSongsList,
 } = await import('./offlineCache')
 
 const SONG = { id: 's1', name: 'Fé', artist: 'Ministério', key: 'G', bpm: 72, cover_url: null, markers: null, created_at: '' } as unknown as CloudSong
@@ -153,5 +153,55 @@ describe('a faixa vai pro aparelho assim que chega (item 3)', () => {
     await putPartialStem('s1', 0, blob(3))
     await removeCachedSong('s1')
     expect([...mem.db.keys()]).toEqual([])
+  })
+})
+
+// A correção antiga do Salvar da letra (v1.4.31): a letra, a sincronizada e a cifra salvas vão pro
+// índice da música no aparelho, pra lista da Biblioteca guardada e pra lista da Biblioteca na memória.
+describe('updateCachedSongLyrics: a letra salva no aparelho', () => {
+  const PATCH = { lyrics: 'Letra nova', lyrics_synced: '[00:02.00]Letra nova', chords: 'E  A' }
+  const LIST = 'playback-studio:songs-list'
+  const OUTRA = { ...SONG, id: 's2', name: 'Outra' } as unknown as CloudSong
+
+  it('o índice da música baixada e a lista guardada ficam com a letra nova; as outras não mudam', async () => {
+    await beginPartialSong('s1', STEMS, 1000)
+    for (let i = 0; i < 3; i++) await putPartialStem('s1', i, blob(3))
+    await finishPartialSong('s1', SONG, NAMES, null)
+    mem.db.set(LIST, [SONG, OUTRA])
+    await updateCachedSongLyrics('s1', PATCH)
+    expect((mem.db.get(indexKey()) as { song: CloudSong }).song).toEqual({ ...SONG, ...PATCH })
+    expect(await getCachedSongsList()).toEqual([{ ...SONG, ...PATCH }, OUTRA])
+  })
+
+  it('música que não está baixada: só a lista guardada muda; sem lista, nada é criado', async () => {
+    mem.db.set(LIST, [SONG])
+    await updateCachedSongLyrics('s1', PATCH)
+    expect(mem.db.has(indexKey())).toBe(false)
+    expect(await getCachedSongsList()).toEqual([{ ...SONG, ...PATCH }])
+    mem.db.delete(LIST)
+    await updateCachedSongLyrics('s1', PATCH)
+    expect(mem.db.has(LIST)).toBe(false)
+  })
+
+  it('avisa quem escuta (a lista da Biblioteca na memória), até sair', async () => {
+    const ouvinte = vi.fn()
+    const sair = onCachedSongMeta(ouvinte)
+    await updateCachedSongLyrics('s1', PATCH)
+    expect(ouvinte).toHaveBeenCalledWith('s1', PATCH)
+    sair()
+    await updateCachedSongLyrics('s1', PATCH)
+    expect(ouvinte).toHaveBeenCalledTimes(1)
+  })
+
+  it('o aparelho que falha não derruba: quem escuta é avisado assim mesmo', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    mem.db.set(LIST, [SONG])
+    mem.failSet = /songs-list/
+    const ouvinte = vi.fn()
+    const sair = onCachedSongMeta(ouvinte)
+    await expect(updateCachedSongLyrics('s1', PATCH)).resolves.toBeUndefined()
+    expect(ouvinte).toHaveBeenCalledWith('s1', PATCH)
+    sair()
+    err.mockRestore()
   })
 })

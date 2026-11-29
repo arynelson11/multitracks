@@ -17,6 +17,7 @@ function deps(over: Partial<Parameters<typeof saveSongLyrics>[2]> = {}) {
     setLocal: vi.fn(),
     fetchCloudSongs: vi.fn(async () => [{ id: 'cloud-ativa' }, { id: 'cloud-aberta' }]),
     updateSong: vi.fn(async () => true),
+    updateCachedSong: vi.fn(async () => {}),
     ...over,
   }
 }
@@ -27,6 +28,28 @@ describe('saveSongLyrics', () => {
     expect(await saveSongLyrics('aberta', DATA, d)).toBe(true)
     expect(d.setLocal).toHaveBeenCalledWith('aberta', DATA)
     expect(d.updateSong).toHaveBeenCalledWith('cloud-aberta', { lyrics: 'Grande é o Senhor', lyrics_synced: null, chords: 'E  B' })
+  })
+
+  // v1.4.31: o índice do cache offline e a lista da Biblioteca (pela id da nuvem) também recebem, com
+  // ou sem a nuvem, pra música tirada do repertório e aberta de novo pela Biblioteca voltar com o que se salvou.
+  it('grava também no cache offline e na lista da Biblioteca, pela id da nuvem, mesmo sem a nuvem', async () => {
+    const d = deps()
+    await saveSongLyrics('aberta', { lyrics: 'letra', lyricsSynced: '[00:01.00]letra', chords: 'E  B' }, d)
+    expect(d.updateCachedSong).toHaveBeenCalledWith('cloud-aberta', { lyrics: 'letra', lyrics_synced: '[00:01.00]letra', chords: 'E  B' })
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const semNuvem = deps({ fetchCloudSongs: vi.fn(async () => { throw new Error('rede') }) })
+    expect(await saveSongLyrics('aberta', DATA, semNuvem)).toBe(false)
+    expect(semNuvem.updateCachedSong).toHaveBeenCalledWith('cloud-aberta', { lyrics: DATA.lyrics, lyrics_synced: null, chords: DATA.chords })
+    // O cache que falha não derruba o Salvar: a nuvem continua.
+    const cacheFalha = deps({ updateCachedSong: vi.fn(async () => { throw new Error('cota') }) })
+    expect(await saveSongLyrics('aberta', DATA, cacheFalha)).toBe(true)
+    expect(cacheFalha.updateSong).toHaveBeenCalled()
+    err.mockRestore()
+    // Sem a id da nuvem (música do computador) e fora do repertório: nada no cache.
+    const local = deps()
+    await saveSongLyrics('local', DATA, local)
+    await saveSongLyrics('apagada', DATA, local)
+    expect(local.updateCachedSong).not.toHaveBeenCalled()
   })
 
   it('música sem a id da nuvem fica só no aparelho', async () => {

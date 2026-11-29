@@ -69,7 +69,7 @@ import { markerIdForSpan, sectionIndexAt } from './lib/songGrid'
 import { countState } from './lib/transitionView'
 import { FADER_MAX_GAIN } from './lib/faderScale'
 import { useSettings } from './contexts/SettingsContext'
-import { getCachedSongsList, updateCachedSongMeta } from './lib/offlineCache'
+import { getCachedSongsList, updateCachedSongLyrics, updateCachedSongMeta } from './lib/offlineCache'
 import type { Plays, SongGrid, StageClock, TimeSignature } from './lib/stageContracts'
 import type { Song } from './types'
 
@@ -3000,7 +3000,7 @@ export default function App() {
           songInPlaylist={playlist.some((s) => s.id === lyricsEditorSong.id)}
           onClose={() => setLyricsEditorSong(null)}
           // Pela id que o editor guardou: o aparelho e a nuvem (só pelo sourceId, nunca pelo nome).
-          onSave={(songId, data) => saveSongLyrics(songId, data, { playlist, setLocal: setSongLyrics, fetchCloudSongs, updateSong })}
+          onSave={(songId, data) => saveSongLyrics(songId, data, { playlist, setLocal: setSongLyrics, fetchCloudSongs, updateSong, updateCachedSong: updateCachedSongLyrics })}
         />
       )}
 

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { fetchSongs, searchSongs, fetchStems, deleteSongFromCloud, type CloudSong, type CloudStem } from '../lib/supabase';
-import { cacheSongsList, getCachedSongsList, isSongCached, removeCachedSong, getCachedSongIds, sweepOldPartialSongs } from '../lib/offlineCache';
+import { cacheSongsList, getCachedSongsList, isSongCached, removeCachedSong, getCachedSongIds, sweepOldPartialSongs, onCachedSongMeta } from '../lib/offlineCache';
 import { useNetworkStatus } from './useNetworkStatus';
 import { DeviceStorageError, downloadSongToDevice } from '../lib/libraryDownload';
 import { isRetryableStatus, withRetries } from '../lib/stemDownload';
@@ -70,6 +70,12 @@ export function useCloudLibrary() {
             delete abortControllersRef.current[songId];
         }
     }, []);
+
+    // A letra salva no editor (v1.4.31): a lista da memória fica com ela, pra música aberta de novo
+    // por aqui voltar com o que se salvou (o índice e a lista guardada o offlineCache já gravou).
+    useEffect(() => onCachedSongMeta((songId, patch) => {
+        setSongs(prev => (prev.some(s => s.id === songId) ? prev.map(s => (s.id === songId ? { ...s, ...patch } : s)) : prev));
+    }), []);
 
     // Load songs list and cached list
     useEffect(() => {

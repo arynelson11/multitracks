@@ -31,6 +31,8 @@ vi.mock('../lib/offlineCache', () => ({
   beginPartialSong: db.beginPartialSong, putPartialStem: db.putPartialStem, readPartialStem: db.readPartialStem,
   finishPartialSong: db.finishPartialSong, dropPartialSong: db.dropPartialSong, sweepOldPartialSongs: db.sweepOldPartialSongs,
   holdPartialSong: db.holdPartialSong,
+  // A letra salva no editor avisa a lista da memória (v1.4.31); aqui ninguém salva.
+  onCachedSongMeta: () => () => {},
 }))
 vi.mock('../lib/r2', () => ({ uploadToR2: vi.fn() }))
 const auth = vi.hoisted(() => ({ isAdmin: false }))
