@@ -21,11 +21,16 @@ const noteName = (semitone: number, preferFlats: boolean) => (preferFlats ? FLAT
 // Acorde: parêntese de abrir opcional, a raiz com # ou b, a qualidade livre (m, 7, maj7, 7M, sus4,
 // add9, dim, °, aug, +, (9), 4, 9 e combinações; a barra só quando vem um número, como em "7/9") e o
 // baixo opcional (/ e a nota), com parêntese de fechar opcional.
-const CHORD = /^(\(*)([A-G])([#b]?)((?:maj|min|dim|aug|sus|add|alt|[mM°º+\-#b\d()]|\/(?=[#b]?\d))*)(?:\/([A-G])([#b]?))?(\)*)$/
-// Os sinais que podem aparecer soltos numa linha de acordes.
-const LOOSE = /^(?:[|/()-]+|\(?(?:\d+[xX]|[xX]\d+)\)?)$/
-// Rótulo no começo da linha, com espaço dentro ("[Primeira Parte]").
-const LABEL = /^\s*\[[^\]\n]*\]/
+// O "*" colado no fim ("B*", a nota de rodapé da cifra) fica junto com o parêntese de fechar.
+const CHORD = /^(\(*)([A-G])([#b]?)((?:maj|min|dim|aug|sus|add|alt|[mM°º+\-#b\d()]|\/(?=[#b]?\d))*)(?:\/([A-G])([#b]?))?(\)*\**)$/
+// Os sinais que podem aparecer soltos numa linha de acordes: barras e repetição (|, ||:, :||), (, ),
+// /, -, *, x2 e N.C. (sem acorde; revisão da cifra, M3).
+const LOOSE = /^(?:[|:/()*-]+|\(?(?:\d+[xX]|[xX]\d+)\)?|N\.?C\.?)$/
+// Rótulo no começo da linha: entre colchetes, com espaço dentro ("[Primeira Parte]"), ou "Palavra:"
+// ("Intro:", "Primeira Parte:"; M3).
+const LABEL = /^\s*(?:\[[^\]\n]*\]|\p{L}[\p{L}\p{N} '-]{0,30}:(?=\s|$))/u
+// "Afinação: E A D G B E" e afins: as cordas do violão, não acordes.
+const NOT_CHORD_LABEL = /^\s*(?:afina[cç][aã]o|tuning)\b/i
 // Tablatura: a letra da corda seguida de "|" ("E|---0---|", "e|-----").
 const TAB = /^\s*[A-Ga-g][#b]?\|/
 // A linha "Tom: X" do topo da cifra (o Cifra Club põe): o tom é a nota, com "m" se for menor.
@@ -42,9 +47,17 @@ function transposeChord(token: string, semitones: number, preferFlats: boolean):
 
 interface Token { start: number; end: number; text: string; chord: boolean }
 
+/** O tab vira espaços até a próxima coluna múltipla de 8 (o tab-size padrão do pre). */
+function expandTabs(line: string): string {
+  if (!line.includes('\t')) return line
+  let out = ''
+  for (const ch of line) out += ch === '\t' ? ' '.repeat(8 - (out.length % 8)) : ch
+  return out
+}
+
 /** As palavras da linha se ela for de acordes; nulo se não for (letra, tablatura, texto). */
 function chordLineTokens(line: string): Token[] | null {
-  if (TAB.test(line)) return null
+  if (TAB.test(line) || NOT_CHORD_LABEL.test(line)) return null
   const tokens: Token[] = []
   let from = 0
   const label = LABEL.exec(line)
@@ -98,8 +111,11 @@ export function transposeChordSheet(text: string, semitones: number, preferFlats
         const [whole, prefix, root, acc, minor] = key
         return `${prefix}${noteName(semitoneOf(root, acc) + shift, preferFlats)}${minor}${line.slice(whole.length)}${cr}`
       }
-      const tokens = chordLineTokens(line)
-      return (tokens ? transposeChordLine(line, tokens, shift, preferFlats) : line) + cr
+      // O tab vira espaço (parada de 8, a mesma do pre) antes de medir as colunas (M9c); a linha que
+      // não é de acordes volta como estava, com o tab.
+      const spaced = expandTabs(line)
+      const tokens = chordLineTokens(spaced)
+      return (tokens ? transposeChordLine(spaced, tokens, shift, preferFlats) : line) + cr
     })
     .join('\n')
 }

@@ -54,6 +54,35 @@ describe('transposeChordSheet: o que é linha de acordes', () => {
     expect(t('E - B / C#m', 2)).toBe('F# - C# / D#m')
   })
 
+  // Revisão da cifra, M3: um sinal desconhecido deixava a linha toda no tom antigo.
+  it('aceita N.C., ||:, :||, * soltos ou colados no acorde', () => {
+    expect(t('[Intro] E  B  N.C.  A', 2)).toBe('[Intro] F# C# N.C.  B')
+    expect(t(':|| E  B', 2)).toBe(':|| F# C#')
+    expect(t('||: E  B :||', 2)).toBe('||: F# C# :||')
+    expect(t('E  B*', 2)).toBe('F# C#*')
+    expect(t('E  B  *', 2)).toBe('F# C# *')
+    // Só sinais, sem acorde: não é linha de acordes.
+    expect(t('N.C.  ||:  *', 2)).toBe('N.C.  ||:  *')
+  })
+
+  it('um rótulo "Palavra:" no começo da linha vale como o de colchetes', () => {
+    expect(t('Intro: E  B  C#m  A', 2)).toBe('Intro: F# C# D#m  B')
+    expect(t('Primeira Parte: E  B', 2)).toBe('Primeira Parte: F# C#')
+    // Com letra depois do rótulo, é letra.
+    expect(t('Refrão: E agora vamos', 2)).toBe('Refrão: E agora vamos')
+    // A afinação do violão não é acorde.
+    expect(t('Afinação: E A D G B E', 2)).toBe('Afinação: E A D G B E')
+    expect(t('Capotraste: 2', 2)).toBe('Capotraste: 2')
+  })
+
+  // Revisão da cifra, M9c: o tab vira espaço (parada de 8, a mesma do pre) antes de transpor.
+  it('tab na linha de acordes vira espaço com parada de 8, sem quebrar o alinhamento', () => {
+    expect(t('E\tB\tC#m', 2)).toBe('F#      C#      D#m')
+    expect(t('[Intro]\tE  B', 2)).toBe('[Intro] F# C#')
+    // A linha de letra com tab fica igual.
+    expect(t('Uma\tfrase inventada', 2)).toBe('Uma\tfrase inventada')
+  })
+
   it('a linha de letra nunca muda, nem com palavra parecida com acorde', () => {
     expect(t('A casa está cheia hoje', 2)).toBe('A casa está cheia hoje')
     expect(t('E agora vamos cantar', 2)).toBe('E agora vamos cantar')
