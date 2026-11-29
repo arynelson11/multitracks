@@ -159,8 +159,10 @@ describe('chordSheetForStage: a cifra no tom que o palco toca', () => {
     expect(chordSheetForStage(CIFRA, 'E', 3)).toBe('Tom: G\n\n[Intro] G  D  Em   C\n\nG              D\nUma frase inventada')
     // E + 1 = F: bemol.
     expect(chordSheetForStage(CIFRA, 'E', 1)).toBe('Tom: F\n\n[Intro] F  C  Dm   Bb\n\nF              C\nUma frase inventada')
-    // E + 2 cai no tom de Gb, que o roteiro põe com bemol (o B fica B, sem Cb).
-    expect(chordSheetForStage(CIFRA, 'E', 2)).toBe('Tom: Gb\n\n[Intro] Gb Db Ebm  B\n\nGb             Db\nUma frase inventada')
+    // E + 2 = F#: sustenido, como o palco escreve o tom (Ruling cifra-sustenido).
+    expect(chordSheetForStage(CIFRA, 'E', 2)).toBe('Tom: F#\n\n[Intro] F# C# D#m  B\n\nF#             C#\nUma frase inventada')
+    // C + 1 = C#: sustenido também.
+    expect(chordSheetForStage('Tom: C\nC  F  G  Am', 'C', 1)).toBe('Tom: C#\nC# F# G# A#m')
   })
 
   it('sem a linha "Tom:", a cifra está no tom original da música', () => {
@@ -210,15 +212,17 @@ describe('chordSheetForStage: a cifra no tom que o palco toca', () => {
 })
 
 describe('Os nomes dos tons da cifra', () => {
-  it('bemol nos tons F, Bb, Eb, Ab, Db e Gb e nos menores Dm, Gm, Cm, Fm, Bbm e Ebm; o resto, sustenido', () => {
-    const flatMajors = [5, 10, 3, 8, 1, 6]
+  // Ruling cifra-sustenido: no maior, F# e C# com sustenido, como o palco escreve os tons (KEY_NAMES) e
+  // como é o costume no louvor; F, Bb, Eb e Ab com bemol. Os menores como o roteiro pediu.
+  it('bemol nos tons F, Bb, Eb e Ab e nos menores Dm, Gm, Cm, Fm, Bbm e Ebm; o resto (F# e C# também), sustenido', () => {
+    const flatMajors = [5, 10, 3, 8]
     const flatMinors = [2, 7, 0, 5, 10, 3]
     for (let s = 0; s < 12; s++) {
       expect(prefersFlats(s, false)).toBe(flatMajors.includes(s))
       expect(prefersFlats(s, true)).toBe(flatMinors.includes(s))
     }
-    expect(chordKeyName(1, false)).toBe('Db')
-    expect(chordKeyName(6, false)).toBe('Gb')
+    expect(chordKeyName(1, false)).toBe('C#')
+    expect(chordKeyName(6, false)).toBe('F#')
     expect(chordKeyName(4, false)).toBe('E')
     expect(chordKeyName(1, true)).toBe('C#m')
     expect(chordKeyName(3, true)).toBe('Ebm')
@@ -227,7 +231,7 @@ describe('Os nomes dos tons da cifra', () => {
 
   it('a lista do editor: os 12 maiores e os 12 menores', () => {
     expect(CHORD_SHEET_KEYS).toEqual([
-      'C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B',
+      'C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B',
       'Cm', 'C#m', 'Dm', 'Ebm', 'Em', 'Fm', 'F#m', 'Gm', 'G#m', 'Am', 'Bbm', 'Bm',
     ])
   })

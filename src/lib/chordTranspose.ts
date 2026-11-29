@@ -114,9 +114,10 @@ export function chordSheetKey(text: string): string | null {
 }
 
 // ── O tom da cifra e o tom do palco (v1.4.31) ──
-// Tom de destino com bemol: F, Bb, Eb, Ab, Db e Gb, e os menores Dm, Gm, Cm, Fm, Bbm e Ebm; os outros,
-// com sustenido (pelo semitom da tônica).
-const FLAT_MAJORS = new Set([5, 10, 3, 8, 1, 6])
+// Tom de destino com bemol: F, Bb, Eb e Ab, e os menores Dm, Gm, Cm, Fm, Bbm e Ebm; os outros, com
+// sustenido (pelo semitom da tônica). F# e C# maiores com sustenido, como o palco escreve os tons
+// (KEY_NAMES) e como é o costume no louvor (Ruling cifra-sustenido).
+const FLAT_MAJORS = new Set([5, 10, 3, 8])
 const FLAT_MINORS = new Set([2, 7, 0, 5, 10, 3])
 
 /** O tom de destino (tônica em semitom e se é menor) pede bemol? */
@@ -124,7 +125,7 @@ export function prefersFlats(semitone: number, minor: boolean): boolean {
   return (minor ? FLAT_MINORS : FLAT_MAJORS).has(mod12(semitone))
 }
 
-/** O nome do tom na cifra: "Db", "E", "C#m", "Ebm" (bemol ou sustenido pela mesma regra dos acordes). */
+/** O nome do tom na cifra: "Bb", "E", "F#", "C#m", "Ebm" (bemol ou sustenido pela mesma regra dos acordes). */
 export function chordKeyName(semitone: number, minor: boolean): string {
   return noteName(semitone, prefersFlats(semitone, minor)) + (minor ? 'm' : '')
 }
