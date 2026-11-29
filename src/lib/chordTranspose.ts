@@ -135,21 +135,20 @@ export const CHORD_SHEET_KEYS: readonly string[] = Object.freeze([
   ...Array.from({ length: 12 }, (_, s) => chordKeyName(s, true)),
 ])
 
-/** A tônica do maior relativo: menor e maior relativos (C#m e E) são o mesmo tom pra cifra. */
-const relativeMajor = (k: { semitone: number; minor: boolean }) => mod12(k.semitone + (k.minor ? 3 : 0))
-
 /**
  * A cifra no tom que o palco toca agora. A cifra está no tom da linha "Tom: X" dela ou, sem a linha,
- * no tom original da música; o palco toca o original mais o TOM do app (`pitch`). Menor e maior
- * relativos contam como o mesmo tom. Sem o tom original, segue só o TOM (a cifra no tom original).
- * Com o TOM em ORIG e a cifra no tom original, o texto volta igual.
+ * no tom original da música; o palco toca o original mais o TOM do app (`pitch`). Vale a tônica: o tom
+ * que o app detecta não diz se é menor (`detectKey` devolve só a tônica, "C#") e o TOM do palco também
+ * não, então a cifra em C#m numa música em C# já está no tom. O modo (menor ou maior) é o da cifra e só
+ * decide o bemol ou o sustenido. Sem o tom original, segue só o TOM (a cifra no tom original). Com o
+ * TOM em ORIG e a cifra no tom original, o texto volta igual.
  */
 export function chordSheetForStage(text: string, originalKey: string | null | undefined, pitch: number): string {
   if (!text) return text
   const stage = parseKey(originalKey)
   const sheet = parseKey(chordSheetKey(text)) ?? stage
   const turn = Number.isFinite(pitch) ? Math.round(pitch) : 0
-  const shift = mod12(stage && sheet ? relativeMajor(stage) + turn - relativeMajor(sheet) : turn)
+  const shift = mod12(stage && sheet ? stage.semitone + turn - sheet.semitone : turn)
   if (shift === 0) return text
   const flats = sheet ? prefersFlats(sheet.semitone + shift, sheet.minor) : false
   return transposeChordSheet(text, shift, flats)

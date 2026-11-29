@@ -174,10 +174,22 @@ describe('chordSheetForStage: a cifra no tom que o palco toca', () => {
     expect(chordSheetForStage('Tom: G\nG  D  Em  C', 'E', 1)).toBe('Tom: F\nF  C  Dm  Bb')
   })
 
-  it('menor e maior relativos são o mesmo tom (a cifra em C#m, a música em E)', () => {
-    expect(chordSheetForStage('Tom: C#m\nC#m  A  E', 'E', 0)).toBe('Tom: C#m\nC#m  A  E')
-    expect(chordSheetForStage('Tom: C#m\nC#m  A  E', 'E', 1)).toBe('Tom: Dm\nDm   Bb F')
-    expect(chordSheetForStage('Tom: C\nC  G', 'Am', 2)).toBe('Tom: D\nD  A')
+  // O tom que o app detecta é só a tônica ("C#", sem dizer se é menor: detectKey em AudioAnalyzer.ts),
+  // e o TOM do palco também (KEY_NAMES). Então vale a tônica: a cifra em C#m numa música em C# está no tom.
+  it('vale a tônica: a cifra em C#m numa música em C# (o tom detectado não diz se é menor)', () => {
+    expect(chordSheetForStage('Tom: C#m\nC#m  A  E', 'C#', 0)).toBe('Tom: C#m\nC#m  A  E')
+    expect(chordSheetForStage('Tom: C#m\nC#m  A  E', 'C#m', 0)).toBe('Tom: C#m\nC#m  A  E')
+    // C# + 1 = D, e a cifra continua menor: Dm, com bemol.
+    expect(chordSheetForStage('Tom: C#m\nC#m  A  E', 'C#', 1)).toBe('Tom: Dm\nDm   Bb F')
+  })
+
+  it('a música marcada no maior relativo (Am e C) também segue a tônica: o palco toca C', () => {
+    expect(chordSheetForStage('Tom: Am\nAm  F  C', 'C', 0)).toBe('Tom: Cm\nCm  Ab Eb')
+  })
+
+  it('sem a linha "Tom:", o modo vem do tom original escrito (Dm usa bemol)', () => {
+    expect(chordSheetForStage('Dm  Bb  C', 'Dm', 2)).toBe('Em  C   D')
+    expect(chordSheetForStage('Dm  Bb  C', 'Dm', 5)).toBe('Gm  Eb  F')
   })
 
   it('o tom original escrito de outro jeito (bemol, solfejo) também vale', () => {
