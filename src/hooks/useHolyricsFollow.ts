@@ -35,6 +35,8 @@ export interface HolyricsFollowInput {
 
 export const HOLYRICS_LEAD_S = 1
 export const HOLYRICS_POLL_MS = 100
+/** A posição que volta mais que isto entre dois tiques é uma volta de verdade (LOOP, pulo pra trás, o operador). */
+const BACK_JUMP_S = 0.5
 // Logo depois do ShowLyrics a apresentação pode ainda ser a de antes (no Holyrics 2.30 deste Mac, as
 // duas primeiras leituras vieram sem a letra e a 3ª, 500 ms depois, com ela): lê de novo a cada
 // 250 ms, por até uns 3 s.
@@ -103,6 +105,7 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
     openedFor: null as string | null,
     song: null as OpenSong | null,
     lastTarget: undefined as number | undefined,
+    lastPos: undefined as number | undefined,
     descriptions: null as HolyricsDescription[] | null,
     busy: false,
     pending: null as (() => Promise<void>) | null,
@@ -223,6 +226,7 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
       st.openedFor = songId
       st.song = null
       st.lastTarget = undefined
+      st.lastPos = undefined
       const gen = st.gen
       enqueue(() => open(gen, songId, title, artist))
     },
@@ -235,11 +239,19 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
       let pos: number
       try { pos = input.position() } catch { return }
       if (!Number.isFinite(pos)) return
+      // A música voltou de verdade (LOOP, pulo pra trás): a seção em que ela cai vai de novo, uma vez,
+      // mesmo sendo a mesma (o operador pode ter passado os slides do bloco; revisão, achado 10).
+      const back = st.lastPos !== undefined && pos < st.lastPos - BACK_JUMP_S
+      st.lastPos = pos
+      if (back) st.lastTarget = undefined
       const markers = ordered(input.markers)
       const lead = input.armed ? 0 : HOLYRICS_LEAD_S
       let target = -1
       for (let i = 0; i < markers.length && markers[i].time - lead <= pos; i++) target = i
       if (target === st.lastTarget) return
+      // Armar pulo ou LOOP no segundo de antecedência tira a antecedência: sem a música voltar, a tela
+      // não volta pra seção de antes (revisão, achado 4).
+      if (input.armed && st.lastTarget !== undefined && target < st.lastTarget) return
       st.lastTarget = target
       if (target < 0) return
       const gen = st.gen

@@ -231,10 +231,29 @@ describe('useHolyricsFollow: as seções', () => {
     expect(fake.gotos()).toEqual([4])
     await goTo(h, 70)
     expect(fake.gotos()).toEqual([4, 7])
-    // LOOP no Refrão: perto do fim dele a Ponte não é mandada; a volta pro começo do Refrão também não.
+    // LOOP no Refrão: perto do fim dele a Ponte não é mandada; na volta pro começo do Refrão, o slide
+    // dele vai de novo uma vez (o operador pode ter passado os slides do bloco; revisão, achado 10).
     await goTo(h, 89.5)
     await goTo(h, 70.1)
-    expect(fake.gotos()).toEqual([4, 7])
+    await goTo(h, 71)
+    expect(fake.gotos()).toEqual([4, 7, 7])
+  })
+
+  // Revisão, achado 4: armar no último segundo levava a tela pra seção seguinte e de volta na hora.
+  it('armar pulo ou LOOP dentro do segundo de antecedência não volta a tela sem a música voltar', async () => {
+    const fake = fakeHolyrics()
+    const h = setup(fake, { isPlaying: true })
+    await flush(0)
+    await goTo(h, 69.2)
+    expect(fake.gotos()).toEqual([7])
+    h.set({ armed: true })
+    await goTo(h, 69.5)
+    await goTo(h, 69.9)
+    expect(fake.gotos()).toEqual([7])
+    // O LOOP do Verso 2 volta a música pro começo dele: aí sim a tela volta, uma vez.
+    await goTo(h, 50.1)
+    await goTo(h, 52)
+    expect(fake.gotos()).toEqual([7, 4])
   })
 
   it('sem slides (Holyrics antes da 2.21), vai pelo nome da descrição equivalente; sem equivalente, nada', async () => {
