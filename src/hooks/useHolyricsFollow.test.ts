@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import type { HolyricsAction, HolyricsResult } from '../lib/holyrics/request'
 import { getHolyricsStatus, holyricsCallVia, setHolyricsStatus } from '../lib/holyrics/settings'
-import { HOLYRICS_LEAD_S, HOLYRICS_POLL_MS, useHolyricsFollow, type HolyricsFollowInput } from './useHolyricsFollow'
+import { HOLYRICS_LEAD_S, HOLYRICS_POLL_MS, holyricsTitleOf, useHolyricsFollow, type HolyricsFollowInput } from './useHolyricsFollow'
 
 const RESULTS = [
   { id: '9', title: 'Música Teste (Ao Vivo)' },
@@ -85,6 +85,23 @@ async function goTo(h: ReturnType<typeof setup>, s: number) { h.at(s); await flu
 
 beforeEach(() => { vi.useFakeTimers(); setHolyricsStatus(null) })
 afterEach(() => { vi.useRealTimers() })
+
+describe('holyricsTitleOf (revisão, achado 1)', () => {
+  it('a música da Biblioteca e da separação ("Artista - Título") vale pelo título; o artista vem junto', () => {
+    expect(holyricsTitleOf({ name: 'Artista Fictício - Música Teste' })).toEqual({ title: 'Música Teste', artist: 'Artista Fictício' })
+    expect(holyricsTitleOf({ name: 'Música Teste', artist: 'Fulano' })).toEqual({ title: 'Música Teste', artist: 'Fulano' })
+    expect(holyricsTitleOf({ name: 'Música Teste' })).toEqual({ title: 'Música Teste', artist: null })
+    expect(holyricsTitleOf(undefined)).toEqual({ title: null, artist: null })
+  })
+
+  it('com o título dela, a música "Artista - Título" abre a letra no Holyrics', async () => {
+    const fake = fakeHolyrics()
+    setup(fake, { isPlaying: true, songName: holyricsTitleOf({ name: 'Artista Fictício - Música Teste' }).title })
+    await flush(0)
+    expect(fake.of('SearchLyrics').map((c) => c.body)).toEqual([{ text: 'Música Teste' }])
+    expect(fake.of('ShowLyrics').map((c) => c.body)).toEqual([{ id: '1795' }])
+  })
+})
 
 describe('useHolyricsFollow: a letra', () => {
   it('abre a letra só quando a música começa a tocar: busca pelo nome, abre a de título igual e lê os slides', async () => {

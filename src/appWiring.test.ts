@@ -536,13 +536,17 @@ describe('Holyrics no app de computador', () => {
   })
 
   it('o App liga o useHolyricsFollow com o estado do HOST_STATE: a música atual, tocando, o relógio do motor e as seções', () => {
-    expect(app).toMatch(/import \{ useHolyricsFollow, useHolyricsSettings \} from '\.\/hooks\/useHolyricsFollow'/)
+    expect(app).toMatch(/import \{ holyricsTitleOf, useHolyricsFollow, useHolyricsSettings \} from '\.\/hooks\/useHolyricsFollow'/)
     const at = app.indexOf('useHolyricsFollow({')
     expect(at).toBeGreaterThan(app.indexOf('useLiveSync({'))
     const call = app.slice(at, app.indexOf('}, holyricsCall)', at))
     expect(call).toMatch(/enabled: isDesktopApp && holyrics\.enabled && holyrics\.token\.trim\(\) !== ''/)
     expect(call).toMatch(/songId: activeSong\?\.id \?\? null/)
-    expect(call).toMatch(/songName: activeSong\?\.name \?\? null/)
+    // Revisão, achado 1: a Biblioteca e a separação gravam "Artista - Título"; vale o título, como o palco mostra.
+    expect(call).not.toMatch(/songName: activeSong\?\.name/)
+    expect(app).toMatch(/const holyricsSong = holyricsTitleOf\(activeSong\)/)
+    expect(call).toMatch(/songName: holyricsSong\.title/)
+    expect(call).toMatch(/songArtist: holyricsSong\.artist/)
     expect(call).toMatch(/\bisPlaying,/)
     expect(call).toMatch(/position: heardPosition/)
     expect(call).toMatch(/markers: holyricsMarkers/)

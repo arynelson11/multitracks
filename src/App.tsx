@@ -106,7 +106,7 @@ import { lyricsSongOf, saveSongLyrics, type LyricsSong } from './lib/lyricsSave'
 import { Teleprompter } from './components/Teleprompter'
 import { useNetworkStatus } from './hooks/useNetworkStatus'
 import { useLiveSync } from './hooks/useLiveSync'
-import { useHolyricsFollow, useHolyricsSettings } from './hooks/useHolyricsFollow'
+import { holyricsTitleOf, useHolyricsFollow, useHolyricsSettings } from './hooks/useHolyricsFollow'
 import { holyricsCallVia } from './lib/holyrics/settings'
 import { buildChannelLabels, FAMILY_COLOR, type ChannelLabel } from './lib/channelNames'
 import { channelFaderFill, channelGain, findClickChannel, isSilencedBySolo, pickWaveformChannel, waveformMixChannels } from './lib/channelRoles'
@@ -1118,10 +1118,13 @@ export default function App() {
   const holyricsMarkers = useMemo(() => (stageView
     ? stageView.sections.map((sec) => ({ time: sec.start, name: sec.label }))
     : (activeSong?.markers ?? []).map((m) => ({ time: m.time, name: m.label }))), [stageView, activeSong?.markers])
+  // O título como o palco mostra: a Biblioteca e a separação gravam "Artista - Título" (revisão, achado 1).
+  const holyricsSong = holyricsTitleOf(activeSong)
   useHolyricsFollow({
     enabled: isDesktopApp && holyrics.enabled && holyrics.token.trim() !== '',
     songId: activeSong?.id ?? null,
-    songName: activeSong?.name ?? null,
+    songName: holyricsSong.title,
+    songArtist: holyricsSong.artist,
     isPlaying,
     position: heardPosition,
     markers: holyricsMarkers,

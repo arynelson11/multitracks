@@ -12,12 +12,17 @@ import {
 import {
   holyricsStatusOf, readHolyricsSettings, setHolyricsStatus, subscribeHolyricsSettings, type HolyricsSettings,
 } from '../lib/holyrics/settings'
+import { splitSongName } from '../components/stage/buildStageView'
+import type { Song } from '../types'
 
 export interface HolyricsFollowInput {
   /** Ligado nas Configurações, no app de computador e com o código de acesso preenchido. */
   enabled: boolean
   songId: string | null
+  /** O título da música, sem o artista (`holyricsTitleOf`). */
   songName: string | null
+  /** O artista da música, pro desempate entre letras de título igual. */
+  songArtist?: string | null
   isPlaying: boolean
   /** Segundos da música no relógio do motor. */
   position: () => number
@@ -153,8 +158,11 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
     if (!normalizeTitle(title)) return done(null, null)
     const found = await send('SearchLyrics', { text: title })
     if (!live(gen)) return stop()
-    const id = found.ok ? pickLyricsId(lyricsList(found.data), title) : null
+    const list = found.ok ? lyricsList(found.data) : []
+    const id = pickLyricsId(list, title)
     if (!id) return done(null, null)
+    // O título que bateu (o da letra no Holyrics) é o que a conferência e o plano usam.
+    title = list.find((r) => String(r.id) === id)?.title ?? title
     const shown = await send('ShowLyrics', { id })
     if (!live(gen)) return stop()
     if (!shown.ok) return done(null, null)
@@ -244,6 +252,16 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
       st.song = null
     },
   }
+}
+
+/**
+ * O título e o artista da música como o palco mostra (revisão, achado 1): a Biblioteca e a separação
+ * gravam o nome "Artista - Título", e o Holyrics tem a letra só pelo título.
+ */
+export function holyricsTitleOf(song: Pick<Song, 'name' | 'artist'> | undefined): { title: string | null; artist: string | null } {
+  if (!song || typeof song.name !== 'string') return { title: null, artist: null }
+  const { title, artist } = splitSongName(song)
+  return { title, artist: artist ?? null }
 }
 
 /** As Configurações do Holyrics, ao vivo (o App liga o gancho por elas). */
