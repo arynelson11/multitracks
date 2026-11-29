@@ -551,6 +551,8 @@ describe('Holyrics no app de computador', () => {
     expect(call).toMatch(/isPlaying: isPlaying && !isCountingIn,/)
     expect(call).toMatch(/position: heardPosition/)
     expect(call).toMatch(/markers: holyricsMarkers/)
+    // A letra no tempo do playback (2026-11-29): a mesma letra sincronizada da tela de Letra.
+    expect(call).toMatch(/lyricsSynced: activeSong\?\.lyricsSynced \?\? null/)
     expect(call).toMatch(/armed: sectionIntent != null \|\| transitionView != null \|\| activeLoop != null \|\| pendingJump != null/)
     // As seções como o HOST_STATE: as do palco novo (as spans) ou as marcas da música no palco antigo.
     expect(app).toMatch(/const holyricsMarkers = useMemo\(\(\) => \(stageView\s*\?\s*stageView\.sections\.map\(\(sec\) => \(\{ time: sec\.start, name: sec\.label \}\)\)\s*:\s*\(activeSong\?\.markers \?\? \[\]\)\.map\(\(m\) => \(\{ time: m\.time, name: m\.label \}\)\)\)/)

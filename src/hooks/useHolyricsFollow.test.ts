@@ -484,6 +484,68 @@ describe('useHolyricsFollow: tela vazia no Holyrics', () => {
   })
 })
 
+// A letra no tempo do playback (2026-11-29): a LRC da música casada com os slides, frase por frase.
+describe('useHolyricsFollow: a letra no tempo do playback', () => {
+  // Frases sintéticas casando com os slides do fake (título, a1, a2, refrão, b1, b2, b3, refrão, c1..c6, refrão, vazio).
+  const LRC = [
+    '[00:05.00]linha a1', '[00:08.00]linha a2', '[00:12.00]refrão x', '[00:14.00]refrão y', '[00:18.00]linha b1',
+    '[00:21.00]linha b2', '[00:24.00]linha b3', '[00:28.00]refrão x', '[00:31.00]linha c1', '[00:40.00]refrão x',
+  ].join('\n')
+
+  it('com a LRC casando, cada frase vai pro slide dela 1 s antes, só quando muda; o refrão repetido segue em frente', async () => {
+    const fake = fakeHolyrics()
+    const h = setup(fake, { isPlaying: true, lyricsSynced: LRC })
+    await flush(0)
+    for (const s of [0, 3.9, 4, 7, 11, 13, 17, 20, 23, 27, 30, 39]) await goTo(h, s)
+    expect(fake.gotos()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 14])
+  })
+
+  it('LOOP ou pulo pra trás recalculam pela posição', async () => {
+    const fake = fakeHolyrics()
+    const h = setup(fake, { isPlaying: true, lyricsSynced: LRC })
+    await flush(0)
+    for (const s of [4, 7, 11, 17, 20]) await goTo(h, s)
+    expect(fake.gotos()).toEqual([1, 2, 3, 4, 5])
+    await goTo(h, 4.5)
+    expect(fake.gotos()).toEqual([1, 2, 3, 4, 5, 1])
+  })
+
+  it('com menos de 60% das frases casando, vale o modo pelas seções', async () => {
+    const pouco = ['[00:05.00]linha a1', '[00:06.00]nada a ver um', '[00:07.00]nada a ver dois', '[00:08.00]nada a ver tres'].join('\n')
+    const fake = fakeHolyrics()
+    const h = setup(fake, { isPlaying: true, lyricsSynced: pouco })
+    await flush(0)
+    for (const s of [4, 9, 29]) await goTo(h, s)
+    expect(fake.gotos()).toEqual([0, 1, 3])
+  })
+
+  it('Esc e PLAY no modo pelo tempo: reabre a letra no slide da frase de agora', async () => {
+    const fake = fakeHolyrics()
+    const h = setup(fake, { isPlaying: true, lyricsSynced: LRC })
+    await flush(0)
+    for (const s of [4, 7, 11, 17, 20]) await goTo(h, s)
+    h.set({ isPlaying: false })
+    fake.esc()
+    h.set({ isPlaying: true })
+    await flush(1000)
+    expect(fake.of('ShowLyrics').map((c) => c.body)).toEqual([{ id: '1795' }, { id: '1795', initial_index: 5 }])
+    expect(fake.gotos()).toEqual([1, 2, 3, 4, 5])
+  })
+
+  it('pausa e PLAY sem Esc: nada novo', async () => {
+    const fake = fakeHolyrics()
+    const h = setup(fake, { isPlaying: true, lyricsSynced: LRC })
+    await flush(0)
+    for (const s of [4, 7]) await goTo(h, s)
+    h.set({ isPlaying: false })
+    await flush(300)
+    h.set({ isPlaying: true })
+    await flush(1000)
+    expect(fake.of('ShowLyrics')).toHaveLength(1)
+    expect(fake.gotos()).toEqual([1, 2])
+  })
+})
+
 describe('useHolyricsFollow: o Holyrics que falha nunca segura o palco', () => {
   it('pedido que nunca responde não segura o envio seguinte: no prazo, o próximo sai', async () => {
     const fake = fakeHolyrics({ hang: (a, body) => a === 'ActionGoToIndex' && (body as { index: number }).index === 1 })

@@ -1129,6 +1129,8 @@ export default function App() {
     isPlaying: isPlaying && !isCountingIn,
     position: heardPosition,
     markers: holyricsMarkers,
+    // A letra sincronizada da tela de Letra: casando com os slides, o Holyrics segue frase por frase.
+    lyricsSynced: activeSong?.lyricsSynced ?? null,
     armed: sectionIntent != null || transitionView != null || activeLoop != null || pendingJump != null,
   }, holyricsCall)
 

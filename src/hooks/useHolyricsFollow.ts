@@ -13,6 +13,7 @@ import {
 import {
   HOLYRICS_TEXTS, holyricsStatusOf, readHolyricsSettings, setHolyricsStatus, subscribeHolyricsSettings, type HolyricsSettings,
 } from '../lib/holyrics/settings'
+import { lineAt, parseLrc, pickSlide, timeModeOn, timePlanFor, type TimePlan } from '../lib/holyrics/lyricsTime'
 import { splitSongName } from '../components/stage/buildStageView'
 import type { Song } from '../types'
 
@@ -31,6 +32,11 @@ export interface HolyricsFollowInput {
   markers: readonly { time: number; name: string }[]
   /** Pulo, repetição ou LOOP armado: a troca vai pela posição de verdade, sem a antecedência. */
   armed?: boolean
+  /**
+   * A letra sincronizada da música (LRC, a da tela de Letra). Casando com pelo menos 60% das frases,
+   * o Holyrics segue frase por frase, no tempo do playback; senão, pelas seções (2026-11-29).
+   */
+  lyricsSynced?: string | null
 }
 
 export const HOLYRICS_LEAD_S = 1
@@ -56,6 +62,10 @@ interface OpenSong {
   slides: HolyricsSlide[] | null
   planKey: string | null
   plan: (number | null)[]
+  /** O casamento da LRC com os slides, refeito quando a LRC ou os slides mudam. */
+  timeLrc: string | null
+  timeSlides: HolyricsSlide[] | null
+  timePlan: TimePlan | null
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -107,6 +117,9 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
     song: null as OpenSong | null,
     lastTarget: undefined as number | undefined,
     lastPos: undefined as number | undefined,
+    // Modo pelo tempo: a última frase vista e o último slide mandado (pro refrão repetido).
+    lastLine: undefined as number | undefined,
+    lastSlide: null as number | null,
     descriptions: null as HolyricsDescription[] | null,
     busy: false,
     pending: null as (() => Promise<void>) | null,
@@ -157,7 +170,7 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
     // Parou no meio (desligado): a próxima vez que ligar com a música tocando, abre de novo.
     const stop = () => { if (gen === st.gen) st.openedFor = null }
     const done = (lyricsId: string | null, slides: HolyricsSlide[] | null) => {
-      if (gen === st.gen) st.song = { songId, title, artist, lyricsId, slides, planKey: null, plan: [] }
+      if (gen === st.gen) st.song = { songId, title, artist, lyricsId, slides, planKey: null, plan: [], timeLrc: null, timeSlides: null, timePlan: null }
     }
     if (!live(gen)) return stop()
     if (!normalizeTitle(title)) return done(null, null)
@@ -209,7 +222,7 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
     const now = await send('GetCurrentPresentation', askSlides ? { include_slides: true } : {})
     if (!live(gen) || !now.ok) return
     // Tela vazia (o Esc no meio da música): a seção nova reabre a letra no slide dela (2026-11-29).
-    if (now.data === null) return reshow(gen, song, target, markers)
+    if (now.data === null) return reshow(gen, song, () => planOf(song, markers)[target], () => byDescription(target, markers))
     if (!song.lyricsId || !isOurs(now.data, song.lyricsId, song.title)) return
     if (askSlides) {
       const slides = slidesOf(now.data)
@@ -239,7 +252,7 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
    * música, a já achada (sem ela, busca de novo), direto no slide da seção (`initial_index`, 2.23 ou
    * mais novo); confere quando ela aparece e, se o Holyrics abriu em outro slide, vai pro da seção.
    */
-  async function reshow(gen: number, song: OpenSong, target: number, markers: readonly Marker[]) {
+  async function reshow(gen: number, song: OpenSong, wanted: () => number | null, noSlides?: () => Promise<void>) {
     if (!song.lyricsId) {
       if (!normalizeTitle(song.title)) return
       const found = await send('SearchLyrics', { text: song.title })
@@ -255,7 +268,7 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
       song.planKey = null
     }
     const id = song.lyricsId
-    const index = target >= 0 && song.slides ? planOf(song, markers)[target] : null
+    const index = song.slides ? wanted() : null
     const shown = await send('ShowLyrics', index != null ? { id, initial_index: index } : { id })
     if (!live(gen) || !shown.ok) return
     let pres: Record<string, unknown> | null = null
@@ -268,7 +281,7 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
       if (!live(gen)) return
       if (r.ok && isOurs(r.data, id, song.title)) pres = r.data
     }
-    if (!pres || target < 0) return
+    if (!pres) return
     if (!song.slides) {
       const slides = slidesOf(pres)
       if (slides) {
@@ -277,11 +290,55 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
       }
     }
     if (song.slides) {
-      const want = planOf(song, markers)[target]
+      const want = index ?? wanted()
       if (want != null && pres.slide_number !== want + 1) await send('ActionGoToIndex', { index: want })
       return
     }
-    await byDescription(target, markers)
+    await noSlides?.()
+  }
+
+  /** O casamento da LRC desta música com os slides, quando vale o modo pelo tempo; senão, nulo. */
+  function timePlanOf(song: OpenSong): TimePlan | null {
+    const lrc = get().input.lyricsSynced
+    if (!lrc || !song.slides) return null
+    if (song.timeLrc !== lrc || song.timeSlides !== song.slides) {
+      song.timePlan = timePlanFor(parseLrc(lrc), song.slides, song.title)
+      song.timeLrc = lrc
+      song.timeSlides = song.slides
+    }
+    return song.timePlan && timeModeOn(song.timePlan) ? song.timePlan : null
+  }
+
+  /** O slide da frase de agora no modo pelo tempo (e guarda a frase e o slide), ou o da seção de agora. */
+  function wantedNow(song: OpenSong): number | null {
+    const plan = timePlanOf(song)
+    if (plan) {
+      const { input } = get()
+      let pos = Number.NaN
+      try { pos = input.position() } catch { /* sem posição */ }
+      if (!Number.isFinite(pos)) return null
+      const line = lineAt(plan, pos, input.armed ? 0 : HOLYRICS_LEAD_S)
+      st.lastLine = line
+      if (line < 0) return null
+      const slide = pickSlide(plan.lines[line].slides, st.lastSlide)
+      if (slide != null) st.lastSlide = slide
+      return slide
+    }
+    const { target, markers } = targetNow()
+    st.lastTarget = target
+    return target >= 0 ? planOf(song, markers)[target] : null
+  }
+
+  // Modo pelo tempo: o slide da frase, se a apresentação ainda é a letra aberta (o operador pode ter
+  // aberto outra coisa); com a tela vazia, reabre a letra nele.
+  async function goToSlide(gen: number, song: OpenSong, slide: number) {
+    if (!live(gen)) return
+    const now = await send('GetCurrentPresentation', {})
+    if (!live(gen) || !now.ok) return
+    if (now.data === null) return reshow(gen, song, () => slide)
+    if (!song.lyricsId || !isOurs(now.data, song.lyricsId, song.title)) return
+    if (now.data.slide_number === slide + 1) return
+    await send('ActionGoToIndex', { index: slide })
   }
 
   // PLAY de novo nesta música: só a tela vazia reabre a letra; com a letra desta música ou outra
@@ -290,9 +347,9 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
     if (!live(gen)) return
     const now = await send('GetCurrentPresentation', {})
     if (!live(gen) || !now.ok || now.data !== null) return
+    // A conta da seção (ou da frase) de agora fica guardada, pro tique não mandar o mesmo de novo.
     const { target, markers } = targetNow()
-    st.lastTarget = target
-    await reshow(gen, song, target, markers)
+    await reshow(gen, song, () => wantedNow(song), () => (target >= 0 ? byDescription(target, markers) : Promise.resolve()))
   }
 
   /** A seção alvo da posição de agora (a mesma conta do tique), sem mexer no que o tique guarda. */
@@ -353,6 +410,8 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
       st.song = null
       st.lastTarget = undefined
       st.lastPos = undefined
+      st.lastLine = undefined
+      st.lastSlide = null
       const gen = st.gen
       enqueue(() => open(gen, songId, title, artist))
     },
@@ -369,7 +428,26 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
       // mesmo sendo a mesma (o operador pode ter passado os slides do bloco; revisão, achado 10).
       const back = st.lastPos !== undefined && pos < st.lastPos - BACK_JUMP_S
       st.lastPos = pos
-      if (back) st.lastTarget = undefined
+      if (back) {
+        st.lastTarget = undefined
+        st.lastLine = undefined
+      }
+      const gen0 = st.gen
+      // Modo pelo tempo (a LRC casando com os slides): o slide da última frase cujo tempo menos 1 s já
+      // passou, só quando muda; pulo, LOOP e SALTO recalculam pela posição (2026-11-29).
+      const timePlan = timePlanOf(song)
+      if (timePlan) {
+        const line = lineAt(timePlan, pos, input.armed ? 0 : HOLYRICS_LEAD_S)
+        if (line === st.lastLine) return
+        if (input.armed && st.lastLine !== undefined && line < st.lastLine) return
+        st.lastLine = line
+        if (line < 0) return
+        const slide = pickSlide(timePlan.lines[line].slides, st.lastSlide)
+        if (slide == null || (slide === st.lastSlide && !back)) return
+        st.lastSlide = slide
+        enqueue(() => goToSlide(gen0, song, slide))
+        return
+      }
       const markers = ordered(input.markers)
       const lead = input.armed ? 0 : HOLYRICS_LEAD_S
       let target = -1
