@@ -141,9 +141,14 @@ describe('Teleprompter no App: a ligação', () => {
   })
 
   it('o App liga o Teleprompter com as entradas do bloco antigo e o X desliga o modo', () => {
-    // 2026-11-29: a letra sincronizada da música também (a frase cantada no teleprompter).
-    const linha = '{isTeleprompterMode && <Teleprompter songName={playlist[activeSongIndex]?.name ?? null} hasMarkers={(playlist[activeSongIndex]?.markers?.length ?? 0) > 0} marker={currentMarker ?? null} lyricsSynced={playlist[activeSongIndex]?.lyricsSynced ?? null} currentTime={currentTime} duration={duration} onClose={() => setIsTeleprompterMode(false)} />}'
+    // 2026-11-29: a letra sincronizada da música também (a frase cantada no teleprompter). v1.4.31: a
+    // cifra, o tom original e o TOM da música atual (a cifra no tom que o palco toca) e a id da música
+    // (outra música abre a cifra no começo). As entradas do bloco antigo continuam as mesmas.
+    const linha = '{isTeleprompterMode && <Teleprompter songName={playlist[activeSongIndex]?.name ?? null} songId={playlist[activeSongIndex]?.id ?? null} hasMarkers={(playlist[activeSongIndex]?.markers?.length ?? 0) > 0} marker={currentMarker ?? null} lyricsSynced={playlist[activeSongIndex]?.lyricsSynced ?? null} chords={playlist[activeSongIndex]?.chords ?? null} originalKey={activeOriginalKey} pitch={activePitch} currentTime={currentTime} duration={duration} onClose={() => setIsTeleprompterMode(false)} />}'
     expect(flat(app).includes(flat(linha)), `no App: ${linha}`).toBe(true)
+    // O tom original e o TOM são os da música atual (os mesmos que o palco antigo mostra).
+    expect(app.includes('const activePitch = playlist[activeSongIndex]?.pitch || 0'), 'activePitch da música atual').toBe(true)
+    expect(app.includes('const activeOriginalKey = playlist[activeSongIndex]?.originalKey || null'), 'activeOriginalKey da música atual').toBe(true)
   })
 })
 
