@@ -38,15 +38,17 @@ export function sameTitleLyrics(results: readonly LyricsResult[], songName: stri
 
 /**
  * A id da letra com o título igual ao da música, depois de normalizar, fora as arquivadas. Duas
- * ou mais iguais: desempata pelo artista; continuando empatado (ou sem artista), nulo: na dúvida,
- * não abre (revisão, achado 5).
+ * ou mais iguais: desempata pelo artista, com o artista do Holyrics contendo o da música em palavras
+ * inteiras, normalizado (o Holyrics guarda "Get Worship, One House, ..."; o Playback Studio, "Get
+ * Worship"; re-revisão); continuando empatado (ou sem artista), nulo: na dúvida, não abre (revisão,
+ * achado 5).
  */
 export function pickLyricsId(results: readonly LyricsResult[], songName: string, artist?: string | null): string | null {
   const same = sameTitleLyrics(results, songName)
   if (same.length === 1) return idOf(same[0])
   const want = normalizeTitle(artist ?? '')
   if (same.length === 0 || !want) return null
-  const byArtist = same.filter((r) => typeof r.artist === 'string' && normalizeTitle(r.artist) === want)
+  const byArtist = same.filter((r) => typeof r.artist === 'string' && ` ${normalizeTitle(r.artist)} `.includes(` ${want} `))
   return byArtist.length === 1 ? idOf(byArtist[0]) : null
 }
 
@@ -159,13 +161,15 @@ function byRepeatedText(slides: readonly HolyricsSlide[], kinds: readonly (Secti
       const j = blocks.findIndex((b, k) => k >= cursor && b.kind === 'refrao')
       if (j < 0) return null
       cursor = j + 1
-      // O pré-refrão repetido entra no bloco do refrão (revisão, achado 2): com contagens diferentes,
-      // o refrão começa no 1º slide com a contagem maior; com contagens iguais e um Pré logo antes
-      // deste Refrão na música, não dá pra saber onde o refrão começa: não manda nada.
+      // Sem Pré logo antes deste Refrão na música, o Refrão vai pro 1º slide do bloco (acerta o refrão
+      // em 2 slides com o fim repetido e o último só com a 2ª metade; re-revisão). Com Pré logo antes,
+      // o pré-refrão repetido pode ter entrado no bloco (revisão, achado 2): com contagens diferentes,
+      // o refrão começa no 1º slide com a contagem maior; com contagens iguais, não dá pra saber onde
+      // o refrão começa: não manda nada.
       const slides = blocks[j].slides
+      if (kinds[i - 1] !== 'pre') return slides[0].index
       const max = Math.max(...slides.map((x) => x.count))
-      if (slides.some((x) => x.count !== max)) return slides.find((x) => x.count === max)!.index
-      return kinds[i - 1] === 'pre' ? null : slides[0].index
+      return slides.some((x) => x.count !== max) ? slides.find((x) => x.count === max)!.index : null
     }
     if (cursor < blocks.length && blocks[cursor].kind === 'outro') return blocks[cursor++].slides[0].index
     return null

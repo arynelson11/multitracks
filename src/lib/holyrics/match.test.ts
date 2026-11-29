@@ -45,6 +45,19 @@ describe('pickLyricsId', () => {
     expect(pickLyricsId([...doisArtistas, { id: '3', title: 'Ele é Deus', artist: 'Banda B' }], 'Ele é Deus', 'Banda B')).toBeNull()
   })
 
+  it('o desempate vale com o artista do Holyrics contendo o da música, normalizado (re-revisão)', () => {
+    const varios = [
+      { id: '1', title: 'Ele é Deus', artist: 'Get Worship, One House, Fulano' },
+      { id: '2', title: 'Ele é Deus', artist: 'Outra Banda' },
+    ]
+    expect(pickLyricsId(varios, 'Ele é Deus', 'Get Worship')).toBe('1')
+    expect(pickLyricsId(varios, 'Ele é Deus', 'GET WORSHIP')).toBe('1')
+    // Pedaço de palavra não conta.
+    expect(pickLyricsId(varios, 'Ele é Deus', 'Worshi')).toBeNull()
+    // Os dois contendo: continua empatado, nada abre.
+    expect(pickLyricsId([...varios, { id: '3', title: 'Ele é Deus', artist: 'Get Worship' }], 'Ele é Deus', 'Get Worship')).toBeNull()
+  })
+
   it('outra versão com nome parecido não serve: sem título igual dá nulo', () => {
     expect(pickLyricsId([{ id: '10', title: 'Ele é Deus (Ao Vivo)' }], 'Ele é Deus')).toBeNull()
     expect(pickLyricsId([], 'Ele é Deus')).toBeNull()
@@ -204,6 +217,22 @@ describe('slidesForSections (sem descrição: blocos de texto repetido)', () => 
       'MUSICA TESTE', 'linha a', 'pre p', 'refrao x', 'linha b', 'pre p', 'refrao x', 'linha c', 'refrao x', '',
     ])
     expect(slidesForSections(comPre, ['Verso', 'Pré', 'Refrão', 'Verso', 'Pré', 'Refrão', 'Ponte', 'Refrão'], TITULO)).toEqual([1, null, 3, 4, null, 6, 7, 8])
+  })
+
+  // Re-revisão: o slide que mais se repete só vale com um Pré logo antes do Refrão na música. Sem Pré,
+  // o Refrão vai pro 1º slide do bloco, mesmo com contagens diferentes.
+  it('refrão em 2 slides com o fim repetido: os Refrões vão pro 1º slide do bloco', () => {
+    const fimRepetido = semDescricao([
+      'MUSICA TESTE', 'linha a', 'refrao a', 'refrao b', 'linha b', 'refrao a', 'refrao b', 'ponte p', 'refrao a', 'refrao b', 'refrao b',
+    ])
+    expect(slidesForSections(fimRepetido, ['Intro', 'Verso', 'Refrão', 'Verso', 'Refrão', 'Ponte', 'Refrão'], TITULO)).toEqual([0, 1, 2, 4, 5, 7, 8])
+  })
+
+  it('último refrão escrito só com a 2ª metade: os dois primeiros vão pro 1º slide do bloco', () => {
+    const soMetade = semDescricao([
+      'MUSICA TESTE', 'linha a', 'refrao a', 'refrao b', 'linha b', 'refrao a', 'refrao b', 'ponte p', 'refrao b',
+    ])
+    expect(slidesForSections(soMetade, ['Intro', 'Verso', 'Refrão', 'Verso', 'Refrão', 'Ponte', 'Refrão'], TITULO)).toEqual([0, 1, 2, 4, 5, 7, 8])
   })
 
   // Revisão, achado 3: o slide vazio no meio começava bloco e deixava a tela em branco no verso.
