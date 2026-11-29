@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Loader2, Save, Search, Sparkles } from 'lucide-react';
 import { searchLyrics } from '../lib/supabase';
 import { lyricsSaveBlocked, lyricsSongOf, type LyricsData, type LyricsSaveResult, type LyricsSong } from '../lib/lyricsSave';
-import { firstSungTime, formatTimeInput, parseTimeInput, shiftLrc } from '../lib/lyricsShift';
+import { earliestLrcTime, firstSungTime, formatTimeInput, parseTimeInput, shiftLrc } from '../lib/lyricsShift';
 import { CHORD_SHEET_KEYS, chordKeyName, chordSheetKey, setChordSheetKey } from '../lib/chordTranspose';
 import { chordSearchUrl } from '../lib/chordSearch';
 import { openExternalUrl } from '../lib/desktop';
@@ -27,6 +27,8 @@ interface LyricsEditorProps {
 }
 
 const MISSING_TEXT = 'Esta música saiu do repertório, então a letra e a cifra não podem ser salvas nela. O texto continua aqui pra você copiar.';
+// O deslocamento que levaria a letra pra antes de 0:00 é recusado (revisão da v1.4.30).
+const SHIFT_REFUSED = 'Esse tempo levaria a letra pra antes de 0:00.';
 // O passo dos botões do ajuste do tempo da letra sincronizada, em segundos.
 const NUDGE_S = 0.5;
 
@@ -69,9 +71,25 @@ export function LyricsEditor({ song: songProp, songInPlaylist = true, onSave, on
   // multitrack pode começar antes ou depois. O campo mostra quando a 1ª frase é cantada; escrever outro
   // tempo (ao sair do campo ou no Enter) ou tocar nos botões desloca a letra inteira, e o Salvar grava.
   const firstSung = lyricsSynced ? firstSungTime(lyricsSynced) : null;
+  // O −0,5 s fica desligado com a 1ª marca a menos de 0,5 s (iria pra antes de 0:00).
+  const earliest = lyricsSynced ? earliestLrcTime(lyricsSynced) : null;
+  const canNudgeBack = earliest == null || Math.round((earliest - NUDGE_S) * 1000) >= 0;
   const [timeDraft, setTimeDraft] = useState<string | null>(null);
+  const [shiftMsg, setShiftMsg] = useState<string | null>(null);
   const shiftSynced = (delta: number) => {
-    if (lyricsSynced && delta !== 0) setLyricsSynced(shiftLrc(lyricsSynced, delta));
+    if (!lyricsSynced || delta === 0) return;
+    const shifted = shiftLrc(lyricsSynced, delta);
+    // Recusado: a letra fica como estava, o campo volta pro tempo de antes e a frase curta diz por quê.
+    if (shifted == null) { setShiftMsg(SHIFT_REFUSED); return; }
+    setShiftMsg(null);
+    setLyricsSynced(shifted);
+  };
+  // O toque que leva a 1ª marca a menos de 0,5 s desliga o −0,5 s: o foco vai antes pro +0,5 s, pra não
+  // cair na página (a regra dos botões que desligam, revisão das telas I1).
+  const nudgeBack = () => {
+    const willDisable = earliest != null && Math.round((earliest - 2 * NUDGE_S) * 1000) < 0;
+    shiftSynced(-NUDGE_S);
+    if (willDisable) contentRef.current?.querySelector<HTMLButtonElement>('[data-nudge="forward"]')?.focus({ preventScroll: true });
   };
   const commitTimeDraft = () => {
     if (timeDraft == null) return;
@@ -197,15 +215,16 @@ export function LyricsEditor({ song: songProp, songInPlaylist = true, onSave, on
                           <TextField
                             label="1ª frase em" className="w-40 max-w-full" inputMode="decimal" autoComplete="off"
                             value={timeDraft ?? formatTimeInput(firstSung)}
-                            onChange={(e) => setTimeDraft(e.target.value)}
+                            onChange={(e) => { setTimeDraft(e.target.value); setShiftMsg(null); }}
                             onBlur={commitTimeDraft}
                             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitTimeDraft(); } }}
                           />
-                          <Button onClick={() => shiftSynced(-NUDGE_S)}>{'\u22120,5 s'}</Button>
-                          <Button onClick={() => shiftSynced(NUDGE_S)}>+0,5 s</Button>
+                          <Button data-nudge="back" disabled={!canNudgeBack} onClick={nudgeBack}>{'\u22120,5 s'}</Button>
+                          <Button data-nudge="forward" onClick={() => shiftSynced(NUDGE_S)}>+0,5 s</Button>
                         </div>
+                        {shiftMsg && <p role="status" className="text-ps-sm font-semibold leading-snug text-pretty text-ps-alert">{shiftMsg}</p>}
                         <p className="text-ps-sm leading-snug text-pretty text-ps-mut">
-                          Letra adiantada ou atrasada? Veja no TEMPO do palco quando a voz começa a 1ª frase e escreva aqui.
+                          Letra adiantada ou atrasada? Aqui fica o tempo da 1ª linha da letra: veja no TEMPO do palco quando a voz canta essa linha e escreva aqui.
                         </p>
                       </>
                     )}

@@ -51,7 +51,7 @@ describe('Letra e cifra: o ajuste do tempo da letra sincronizada', () => {
     expect(campo().value).toBe('0:05')
     expect(screen.getByRole('button', { name: '\u22120,5 s' })).toBeTruthy()
     expect(screen.getByRole('button', { name: '+0,5 s' })).toBeTruthy()
-    expect(texto()).toContain('Letra adiantada ou atrasada? Veja no TEMPO do palco quando a voz começa a 1ª frase e escreva aqui.')
+    expect(texto()).toContain('Letra adiantada ou atrasada? Aqui fica o tempo da 1ª linha da letra: veja no TEMPO do palco quando a voz canta essa linha e escreva aqui.')
     expect(texto()).toContain('Versão sincronizada disponível')
   })
 
@@ -91,6 +91,49 @@ describe('Letra e cifra: o ajuste do tempo da letra sincronizada', () => {
     fireEvent.blur(campo())
     expect(campo().value).toBe('0:05')
     expect(await salvo(onSave)).toBe(LRC)
+  })
+
+  // Revisão da v1.4.30 (minor): o deslocamento que levaria alguma marca abaixo de 0:00 é recusado, em
+  // vez de juntar as frases em 0:00.
+  it('o tempo que levaria a letra pra antes de 0:00 é recusado: o campo volta, a frase curta aparece e a letra não muda', async () => {
+    const onSave = abrirSync()
+    // A 1ª marca está em 0:01 e a 1ª frase em 0:05: pedir a frase em 0:03 levaria a marca pra antes de 0:00.
+    fireEvent.change(campo(), { target: { value: '0:03' } })
+    fireEvent.blur(campo())
+    expect(campo().value).toBe('0:05')
+    expect(screen.getByRole('status').textContent).toBe('Esse tempo levaria a letra pra antes de 0:00.')
+    // Um ajuste que dá certo tira a frase.
+    fireEvent.click(screen.getByRole('button', { name: '+0,5 s' }))
+    expect(screen.queryByText('Esse tempo levaria a letra pra antes de 0:00.')).toBeNull()
+    expect(await salvo(onSave)).toBe('[ar:Teste]\n[00:01.50]\n[00:05.50]Primeira frase\n[00:10.00]Segunda frase')
+  })
+
+  it('com a 1ª marca a menos de 0,5 s, o \u22120,5 s fica desligado; com 0,5 s, ligado', () => {
+    const comMarca = (lrc: string) => {
+      cleanup()
+      render(<LyricsEditor song={{ ...SONG, lyricsSynced: lrc } as unknown as Song} onSave={vi.fn<SaveFn>(async () => true)} onClose={vi.fn()} />)
+      return screen.getByRole('button', { name: '\u22120,5 s' }) as HTMLButtonElement
+    }
+    expect(comMarca('[00:00.40]\n[00:05.00]Primeira frase').disabled).toBe(true)
+    expect(comMarca('[00:00.50]\n[00:05.00]Primeira frase').disabled).toBe(false)
+    expect(comMarca('[00:00.00]Primeira frase').disabled).toBe(true)
+    // O +0,5 s continua ligado.
+    expect((screen.getByRole('button', { name: '+0,5 s' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('o \u22120,5 s que desliga no toque passa o foco pro +0,5 s (o foco não cai na página)', () => {
+    abrirSync()
+    const menos = screen.getByRole('button', { name: '\u22120,5 s' }) as HTMLButtonElement
+    const mais = screen.getByRole('button', { name: '+0,5 s' })
+    // A 1ª marca em 0:01: o primeiro toque leva pra 0:00,5 e o botão continua ligado, com o foco.
+    menos.focus()
+    fireEvent.click(menos)
+    expect(menos.disabled).toBe(false)
+    expect(document.activeElement).toBe(menos)
+    // O segundo leva a 0:00 exato: o botão desliga e o foco vai pro +0,5 s.
+    fireEvent.click(menos)
+    expect(menos.disabled).toBe(true)
+    expect(document.activeElement).toBe(mais)
   })
 
   it('sem a versão sincronizada, não tem o ajuste', () => {
