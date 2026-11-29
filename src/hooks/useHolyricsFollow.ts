@@ -132,6 +132,9 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
     lastSlide: null as number | null,
     // Depois de uma volta de verdade, a próxima frase manda o slide mesmo sendo o mesmo.
     forceLine: false,
+    // O começo da seção do último slide mandado no modo pelo tempo: com a tela vazia, só a frase de
+    // outra seção reabre a letra (o Esc pro pastor falar não é desfeito pela frase seguinte).
+    sentSection: undefined as number | undefined,
     descriptions: null as HolyricsDescription[] | null,
     busy: false,
     pending: null as (() => Promise<void>) | null,
@@ -329,8 +332,10 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
       let pos = Number.NaN
       try { pos = input.position() } catch { /* sem posição */ }
       if (!Number.isFinite(pos)) return null
-      const line = lineAt(plan, pos, input.armed ? 0 : HOLYRICS_LEAD_S, sectionStart(ordered(input.markers), pos))
+      const from = sectionStart(ordered(input.markers), pos)
+      const line = lineAt(plan, pos, input.armed ? 0 : HOLYRICS_LEAD_S, from)
       st.lastLine = line
+      st.sentSection = from
       if (line < 0) return null
       const slide = pickSlide(plan.lines[line].slides, st.lastSlide)
       if (slide != null) st.lastSlide = slide
@@ -342,12 +347,13 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
   }
 
   // Modo pelo tempo: o slide da frase, se a apresentação ainda é a letra aberta (o operador pode ter
-  // aberto outra coisa); com a tela vazia, reabre a letra nele.
-  async function goToSlide(gen: number, song: OpenSong, slide: number) {
+  // aberto outra coisa). Com a tela vazia, reabre a letra nele só na troca de seção (`reopen`), como
+  // no modo pelas seções; a frase seguinte na mesma seção não desfaz o Esc (rodada 1 da v1.4.29).
+  async function goToSlide(gen: number, song: OpenSong, slide: number, reopen: boolean) {
     if (!live(gen)) return
     const now = await send('GetCurrentPresentation', {})
     if (!live(gen) || !now.ok) return
-    if (now.data === null) return reshow(gen, song, () => slide)
+    if (now.data === null) return reopen ? reshow(gen, song, () => slide) : undefined
     if (!song.lyricsId || !isOurs(now.data, song.lyricsId, song.title)) return
     if (now.data.slide_number === slide + 1) return
     await send('ActionGoToIndex', { index: slide })
@@ -424,6 +430,8 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
       st.lastPos = undefined
       st.lastLine = undefined
       st.lastSlide = null
+      st.forceLine = false
+      st.sentSection = undefined
       const gen = st.gen
       enqueue(() => open(gen, songId, title, artist))
     },
@@ -444,6 +452,8 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
         st.lastTarget = undefined
         st.lastLine = undefined
         st.forceLine = true
+        // A volta de verdade (LOOP, pulo pra trás) conta como seção nova, como no modo pelas seções.
+        st.sentSection = undefined
       }
       const gen0 = st.gen
       // Modo pelo tempo (a LRC casando com os slides): o slide da última frase cujo tempo menos 1 s já
@@ -453,7 +463,8 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
       const markers = ordered(input.markers)
       const timePlan = timePlanOf(song)
       if (timePlan) {
-        const line = lineAt(timePlan, pos, input.armed ? 0 : HOLYRICS_LEAD_S, sectionStart(markers, pos))
+        const from = sectionStart(markers, pos)
+        const line = lineAt(timePlan, pos, input.armed ? 0 : HOLYRICS_LEAD_S, from)
         if (line === st.lastLine) return
         if (input.armed && st.lastLine !== undefined && line < st.lastLine) return
         st.lastLine = line
@@ -462,7 +473,9 @@ function createFollower(initial: { input: HolyricsFollowInput; call: Call }) {
         if (slide == null || (slide === st.lastSlide && !st.forceLine)) return
         st.forceLine = false
         st.lastSlide = slide
-        enqueue(() => goToSlide(gen0, song, slide))
+        const reopen = from !== st.sentSection
+        st.sentSection = from
+        enqueue(() => goToSlide(gen0, song, slide, reopen))
         return
       }
       const lead = input.armed ? 0 : HOLYRICS_LEAD_S

@@ -602,6 +602,23 @@ describe('useHolyricsFollow: pulo e LOOP no modo pelo tempo', () => {
     expect(fake.gotos()).toEqual([8])
   })
 
+  // Rodada 1, Minor trazido pelo coordenador: o Esc pro pastor falar com o playback tocando não pode
+  // ser desfeito pela frase seguinte; a letra volta só na próxima seção ou no próximo PLAY.
+  it('Esc no meio da seção: a frase seguinte não reabre; a 1ª frase da próxima seção reabre nela', async () => {
+    const { fake, h } = await abrir()
+    for (const s of [11, 19, 30, 45]) await goTo(h, s)
+    expect(fake.gotos()).toEqual([1, 2, 3, 4])
+    fake.esc()
+    await goTo(h, 49)
+    await goTo(h, 54)
+    await flush(1000)
+    expect(fake.of('ShowLyrics').map((c) => c.body)).toEqual([{ id: '1795' }])
+    expect(fake.gotos()).toEqual([1, 2, 3, 4])
+    await goTo(h, 60)
+    await flush(1000)
+    expect(fake.of('ShowLyrics').map((c) => c.body)).toEqual([{ id: '1795' }, { id: '1795', initial_index: 7 }])
+  })
+
   it('sem seções marcadas, fica como antes (a última frase antes da posição)', async () => {
     const { fake, h } = await abrir({ markers: [] })
     await goTo(h, 70)
