@@ -49,6 +49,10 @@ vi.mock('../hooks/useAudioEngine', () => {
     sectionIntent: null, transitionView: null, landed: null, sectionSpansView: [], armSection: fn, stepSection: fn, armRepeat: fn, toggleSectionLoop: fn, cancelArm: fn,
     heardNow: () => 0, heardPosition: () => 0, precountTimes: [],
     songGrid: null, gridWarning: null, setSongMeter: fn, redetectSongGrid: fn, isReadingGrid: false,
+    // O que mais o App desestrutura do motor: a separação que desce pro aparelho e a troca do click do
+    // app (de antes), e as faixas juntas por família no celular e no iPad (T4 e T5 de 2026-11-29).
+    putStagedStem: fn, discardStagedStems: fn, replaceAppChannel: fn,
+    familyPreparing: false, retryHeldSong: fn, tooBigSongs: [], dismissTooBigSongs: fn,
   }
   return { useAudioEngine: () => engine }
 })
