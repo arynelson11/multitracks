@@ -11,6 +11,8 @@ export interface RepertoireSongItem { id: string; name: string; artist?: string;
 export interface RepertoirePanelProps {
   open: boolean; songs: RepertoireSongItem[]; activeIndex: number; isPlaying: boolean; notes: string
   onNotesChange(v: string): void; onSelect(i: number): void; onReorder(from: number, to: number): void; onRemove(id: string): void
+  /** Lápis da linha: renomear esta música (aberta ou não). */
+  onRename(id: string): void
   onNew(): void; onExport(): void; onImport(file: File): void; onClose(): void
 }
 
@@ -43,7 +45,7 @@ function findByData(root: HTMLElement | null, attr: string, value: string): HTML
 /**
  * Painel REPERTÓRIOS do palco novo: gaveta da esquerda com Novo (dois toques), Salvar e Carregar
  * .zip, a lista (capa, nome, artista, tom e BPM; toque escolhe; alça de reordenar que funciona no
- * toque e nas setas; lixeira de dois toques) e as Anotações. Diálogo sem bloqueio: o palco continua
+ * toque e nas setas; lápis de renomear; lixeira de dois toques) e as Anotações. Diálogo sem bloqueio: o palco continua
  * respondendo com ele aberto. Fecha no X e no Esc (o aberto por último fecha primeiro; com algo
  * armado, o Esc só desarma). A casca posiciona (à esquerda, altura toda); a largura é a do painel,
  * então fechado ele não ocupa nada.
@@ -56,7 +58,7 @@ export function RepertoirePanel(props: RepertoirePanelProps) {
 }
 
 function RepertoireDrawer({
-  songs, activeIndex, isPlaying, notes, onNotesChange, onSelect, onReorder, onRemove, onNew, onExport, onImport, onClose, panelRef,
+  songs, activeIndex, isPlaying, notes, onNotesChange, onSelect, onReorder, onRemove, onRename, onNew, onExport, onImport, onClose, panelRef,
 }: RepertoirePanelProps & { panelRef: React.RefObject<HTMLDivElement | null> }) {
   const notesId = useId()
   const novoId = useId()
@@ -261,6 +263,17 @@ function RepertoireDrawer({
                         {isPlaying ? 'TOCANDO' : 'ATUAL'}
                       </span>
                     )}
+                  </button>
+                  {/* Lápis: renomeia esta música, aberta ou não. A folga (mr-2, 12 px com o gap) separa
+                      ele do Tirar, que pede dois toques. */}
+                  <button
+                    type="button"
+                    aria-label={`Renomear ${s.name}`}
+                    title={`Renomear ${s.name}`}
+                    onClick={() => onRename(s.id)}
+                    className={cx(ICON_BTN, 'mr-2 text-ps-mut hover:bg-ps-s2 hover:text-ps-bone')}
+                  >
+                    <Icon name="edit" className="size-[15px]" />
                   </button>
                   <TwoTapTrashButton
                     label={`Tirar ${s.name} do repertório`}

@@ -198,7 +198,7 @@ export function repertoireProps(open: boolean): RepertoirePanelProps {
   return {
     open, songs: REPERTOIRE, activeIndex: 2, isPlaying: true,
     notes: 'Ceia depois da 3ª música. Repetir o refrão final duas vezes se o pastor pedir. Batismos no fim: Santo Espírito bem baixinho.',
-    onNotesChange: noop, onSelect: noop, onReorder: noop, onRemove: noop, onNew: noop, onExport: noop, onImport: noop, onClose: noop,
+    onNotesChange: noop, onSelect: noop, onReorder: noop, onRemove: noop, onRename: noop, onNew: noop, onExport: noop, onImport: noop, onClose: noop,
   }
 }
 

@@ -517,8 +517,8 @@ export default function App() {
   const [markerColor, setMarkerColor] = useState('#10b981')
   const [mobileView, setMobileView] = useState<'mixer' | 'pads'>('mixer')
   const [isSaving, setIsSaving] = useState(false)
-  // Pergunta de uma linha do próprio app (o Electron não tem window.prompt): renomear a música do
-  // menu FAIXAS e o BPM do metrônomo infinito, nos dois palcos.
+  // Pergunta de uma linha do próprio app (o Electron não tem window.prompt): renomear a música (do
+  // menu FAIXAS e do lápis de cada música no REPERTÓRIOS) e o BPM do metrônomo infinito, nos dois palcos.
   const [textPrompt, setTextPrompt] = useState<{ kind: 'metronome' } | { kind: 'rename'; songId: string; name: string } | null>(null)
   const [isKeyPickerOpen, setIsKeyPickerOpen] = useState(false)
   const [isPrecountOpen, setIsPrecountOpen] = useState(false)
@@ -664,6 +664,12 @@ export default function App() {
   const upgradeIf = (r: { upgrade: boolean }) => { if (r.upgrade) openPlans() }
   const clampToSong = (t: number) => Math.max(0, Math.min(duration || 0, Number.isFinite(t) ? t : 0))
   const promptEndlessMetronome = () => setTextPrompt({ kind: 'metronome' })
+  // Renomear uma música do repertório pelo id (aberta ou não): o mesmo diálogo e o mesmo renameSong
+  // do "Renomear esta música" do menu FAIXAS, que antes só valia pra música aberta.
+  const promptRenameSong = (songId: string) => {
+    const song = playlist.find((s) => s.id === songId)
+    if (song) setTextPrompt({ kind: 'rename', songId: song.id, name: song.name })
+  }
 
   // ── Livre no palco e no repertório (Parte 3, D4 com a Ruling R10) ──
   // Os dois palcos, os menus e a banda trocam de música, importam e mexem no .zip só por estas
@@ -977,6 +983,7 @@ export default function App() {
       setPlaylistOrder(list)
     },
     repRemove: (id: string) => removeSongGated(id),
+    repRename: (id: string) => promptRenameSong(id),
     repNew: () => clearSession(),
     repExport: () => exportZipGated(),
     repImport: (file: File) => importZipGated(file),
@@ -992,7 +999,7 @@ export default function App() {
     openSeparationCloudSave: () => setCloudSaveSongId(activeSong?.id ?? null),
     tracksMySeparations: () => setIsSeparatorOpen(true),
     tracksRename: () => {
-      if (activeSong) setTextPrompt({ kind: 'rename', songId: activeSong.id, name: activeSong.name })
+      if (activeSong) promptRenameSong(activeSong.id)
     },
     tracksCover: (file: File) => {
       if (!activeSong) return
@@ -1044,6 +1051,7 @@ export default function App() {
       <RepertoirePanel
         open={isRepertoireOpen} songs={repertoireSongs} activeIndex={activeSongIndex} isPlaying={isPlaying} notes={repertoireNotes}
         onNotesChange={stageCalls.notesChange} onSelect={stageCalls.repSelect} onReorder={stageCalls.repReorder} onRemove={stageCalls.repRemove}
+        onRename={stageCalls.repRename}
         onNew={stageCalls.repNew} onExport={stageCalls.repExport} onImport={stageCalls.repImport} onClose={stageCalls.repClose}
       />
     ),
@@ -2975,7 +2983,7 @@ export default function App() {
         livreTimeLeft={livre.isLivre ? livreLiveLeftText(livre.live.remainingMs) : null}
       />
 
-      {/* Renomear (menu FAIXAS do palco novo) e BPM do metrônomo infinito, nos dois palcos. */}
+      {/* Renomear (menu FAIXAS e lápis do REPERTÓRIOS do palco novo) e BPM do metrônomo infinito, nos dois palcos. */}
       {textPrompt?.kind === 'metronome' && (
         <TextPromptDialog
           title="Criar metrônomo (infinito)" label="BPM da nova faixa de Click, de 40 a 300" initialValue="120" submitLabel="Criar" inputMode="numeric"
