@@ -1,6 +1,8 @@
 // Do motor pro palco novo (T29): junta o estado do useAudioEngine e o do App na StageView da T1,
 // sem React e sem Web Audio. O App chama uma vez por mudança (useMemo) e a casca só desenha.
 import { buildChannelLabels } from '../../lib/channelNames'
+import { FAMILY_MIXER_NOTE, FAMILY_PREPARING_NOTE, familyEditNote, type FamilyDevice } from '../../lib/familyCopy'
+import { isGroupChannelId } from '../../lib/familyGroups'
 import { findClickChannel, isSilencedBySolo } from '../../lib/channelRoles'
 import { shownEndMode } from '../../lib/autoAdvance'
 import { canBandControlSections, canUseRepertoire, canUseSections } from '../../lib/plans'
@@ -26,6 +28,8 @@ export interface EngineStageState {
   playbackMode: 'continue' | 'stop' | 'fade-out'; sectionIntent: ArmIntent | null; transitionView: TransitionView | null
   landed: StageView['landed']; songGrid: SongGrid | null; gridWarning: GridWarning | null; isReadingGrid: boolean; outputPlan: OutputPlan
   masterVolume: number; masterMuted: boolean
+  /** Os grupos das famílias sendo montados de novo depois de a saída mudar (T4). */
+  familyPreparing?: boolean
 }
 
 /** O que é do App (plano, conta, janelas abertas). */
@@ -36,6 +40,8 @@ export interface StageUiState {
   livre: StageView['app']['livre']
   /** Pan automático das Configurações (trava o knob em "Tudo junto"). */
   autoPan?: boolean
+  /** O aparelho pela plataforma (iPad, celular ou tablet), pra frase do EDITAR CANAIS com as famílias juntas. */
+  familyDevice?: FamilyDevice | null
 }
 
 /** Teto do REPETIR no palco (o mesmo 9 do palco antigo; a banda ganha uma passagem a mais no motor). */
@@ -121,6 +127,7 @@ function stageChannels(song: Song | undefined): StageChannel[] {
     return {
       id: ch.id, label: l?.label ?? ch.name, color: l?.color ?? '#878792', role: l?.role ?? 'normal',
       volume: ch.volume, muted: ch.muted, soloed: ch.soloed, pan: ch.pan, silenced: isSilencedBySolo(ch, channels),
+      ...(isGroupChannelId(ch.id) ? { group: true } : {}),
     }
   })
 }
@@ -172,6 +179,10 @@ export function buildStageView(e: EngineStageState, ui: StageUiState): StageView
       livre: liveBadge(ui.livre, !e.isPlaying && !e.isCountingIn),
     },
     autoPan: ui.autoPan === true,
+    // Faixas juntas por família (T4): a linha do mixer e a frase do EDITAR CANAIS; sem grupos, nada.
+    ...(e.song?.familyAssembly
+      ? { family: { note: e.familyPreparing ? FAMILY_PREPARING_NOTE : FAMILY_MIXER_NOTE, editNote: familyEditNote(ui.familyDevice ?? null) } }
+      : {}),
   }
 }
 

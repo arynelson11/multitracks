@@ -209,3 +209,33 @@ describe('buildStageView', () => {
     expect(JSON.stringify(v)).not.toContain(TRAVESSAO)
   })
 })
+
+// T4 (faixas juntas por família no celular e no iPad): a linha do mixer, a frase do EDITAR CANAIS
+// com o aparelho e a marca do canal do grupo; sem grupos, a vista é a de sempre.
+describe('buildStageView com as famílias juntas (T4)', () => {
+  const grouped = song('abp', {
+    channels: [channel('t0', 'Click.wav'), channel('abp:grupo:bateria', 'Bateria', { customName: 'Bateria' }), channel('t5', 'Baixo.wav')],
+    familyAssembly: { originals: [], groupOf: {}, panClass: 'fixo' },
+  })
+
+  it('a linha do mixer, a do preparo e a frase com o aparelho; o grupo marcado', () => {
+    const v = build({ song: grouped }, { familyDevice: 'iPad' })
+    expect(v.family).toEqual({
+      note: 'Faixas juntas por família pra caber na memória deste aparelho.',
+      editNote: 'No iPad as faixas ficam juntas por família pra caber na memória. Pra editar faixa por faixa, use o computador.',
+    })
+    expect(v.channels.map((c) => c.group ?? false)).toEqual([false, true, false])
+    expect(build({ song: grouped, familyPreparing: true }, { familyDevice: 'celular' }).family).toEqual({
+      note: 'Preparando as multitracks...',
+      editNote: 'No celular as faixas ficam juntas por família pra caber na memória. Pra editar faixa por faixa, use o computador.',
+    })
+    expect(build({ song: grouped }).family?.editNote).toBe('Neste aparelho as faixas ficam juntas por família pra caber na memória. Pra editar faixa por faixa, use o computador.')
+    for (const t of [v.family!.note, v.family!.editNote]) expect(t).not.toContain(TRAVESSAO)
+  })
+
+  it('sem grupos (o computador e a música que cabe): nem o campo, nem a marca nos canais', () => {
+    const v = build({ song: song('a', { channels: [channel('t0', 'Click.wav'), channel('t1', 'Bateria.wav')] }), familyPreparing: true }, { familyDevice: 'iPad' })
+    expect('family' in v).toBe(false)
+    for (const c of v.channels) expect('group' in c).toBe(false)
+  })
+})

@@ -564,3 +564,31 @@ describe('Holyrics no app de computador', () => {
     expect(preload).toMatch(/holyricsCall: \(i: \{[^}]*\}\) => ipcRenderer\.invoke\('holyrics-call', i\)/)
   })
 })
+
+// T4 (faixas juntas por família no celular e no iPad): o palco antigo (o do iPhone) com a linha embaixo
+// da barra do mixer, a ordem travada e o grupo sem lápis e sem lixeira; o palco novo recebe o preparo e
+// o aparelho; o medidor do grupo remontado (mesmo id, fader novo) é refeito.
+describe('palco com as famílias juntas (T4)', () => {
+  it('palco antigo: a linha embaixo da barra do mixer, com a frase no EDITAR CANAIS', () => {
+    expect(app).toMatch(/import \{ OldFamilyNote \} from '\.\/components\/OldFamilyNote'/)
+    expect(app).toMatch(/<OldFamilyNote text=\{oldFamilyNote\} \/>/)
+    expect(app).toMatch(/isChannelEditMode \? familyEditNote\(familyDevice\) : familyPreparing \? FAMILY_PREPARING_NOTE : FAMILY_MIXER_NOTE/)
+  })
+
+  it('palco antigo: sem arrastar na música com grupos; o grupo sem lápis e sem lixeira', () => {
+    expect(app).toMatch(/draggable=\{isChannelEditMode && !familyAssembled\}/)
+    expect(app).toMatch(/isChannelEditMode && isGroupChannelId\(ch\.id\) && <div className="channel-edit-overlay" \/>/)
+    expect(app).toMatch(/isChannelEditMode && !isGroupChannelId\(ch\.id\) && \(/)
+    expect(app).toMatch(/\{!familyAssembled && <GripVertical/)
+  })
+
+  it('palco novo: o preparo e o aparelho vão pra vista', () => {
+    expect(app).toMatch(/masterVolume, masterMuted, familyPreparing,\s*\}, \{/)
+    expect(app).toMatch(/familyDevice,\s*\}\) : null\)/)
+  })
+
+  it('o analisador é refeito quando o canal troca de fader com o mesmo id', () => {
+    expect(app).toMatch(/analyserFadersRef\.current\[ch\.id\] !== ch\.gainNode/)
+    expect(app).toMatch(/analyserFadersRef\.current\[ch\.id\] = ch\.gainNode/)
+  })
+})

@@ -112,6 +112,9 @@ import { buildChannelLabels, FAMILY_COLOR, type ChannelLabel } from './lib/chann
 import { channelFaderFill, channelGain, findClickChannel, isSilencedBySolo, pickWaveformChannel, waveformMixChannels } from './lib/channelRoles'
 import { ChannelEditPanel } from './components/ChannelEditPanel'
 import { ChannelTrashButton } from './components/ChannelTrashButton'
+import { OldFamilyNote } from './components/OldFamilyNote'
+import { isGroupChannelId } from './lib/familyGroups'
+import { FAMILY_MIXER_NOTE, FAMILY_PREPARING_NOTE, familyDeviceNow, familyEditNote } from './lib/familyCopy'
 import { useTwoTapConfirm } from './hooks/useTwoTapConfirm'
 import { Button, Toast } from './components/ui'
 import { TextPromptDialog } from './components/TextPromptDialog'
@@ -421,7 +424,7 @@ export default function App() {
     outputPlan, maxOutputChannels, masterMuted, toggleMasterMute, getOutputLevels,
     sectionIntent, transitionView, landed, sectionSpansView, armSection, stepSection, armRepeat, toggleSectionLoop, cancelArm,
     heardNow, heardPosition, precountTimes,
-    songGrid, gridWarning, setSongMeter, redetectSongGrid, isReadingGrid,
+    songGrid, gridWarning, setSongMeter, redetectSongGrid, isReadingGrid, familyPreparing,
   } = useAudioEngine(user?.id, {
     autoClick: canUseGeneratedClick(userPlan), sectionGates, stageMode: useNewStage ? 'novo' : 'antigo',
     // AUTO entre músicas é do repertório, que é do pago (Parte 3, D4); o admin nunca tem limite do Livre.
@@ -590,6 +593,8 @@ export default function App() {
   const [settingsFocus, setSettingsFocus] = useState<'outputs' | null>(null)
   // Analisador de cada canal, ligado no fader (o VU do palco antigo e o medidor do palco novo).
   const analysersRef = useRef<Record<string, AnalyserNode>>({})
+  // O fader em que cada analisador está ligado (o grupo remontado, T4, troca o fader e fica com o id).
+  const analyserFadersRef = useRef<Record<string, GainNode>>({})
   const activeSong: Song | undefined = playlist[activeSongIndex]
 
   // A grade com identidade estável (Aviso T18 M4): o motor monta um objeto novo a cada mudança no
@@ -627,21 +632,29 @@ export default function App() {
   // Planos abertos com a música tocando não mostram o desconto (nada de oferta por cima do palco).
   const hidePlansOffer = livre.isLivre && !engineQuiet
   const isDesktopApp = !!window.playbackDesktop?.isElectron
+  // Faixas juntas por família (perfil de pouca memória, T4): o aparelho pra frase do EDITAR CANAIS e,
+  // no palco antigo, a linha embaixo da barra do mixer (sem grupos, nada).
+  const familyDevice = useMemo(() => familyDeviceNow(), [])
+  const familyAssembled = !!activeSong?.familyAssembly
+  const oldFamilyNote = familyAssembled
+    ? (isChannelEditMode ? familyEditNote(familyDevice) : familyPreparing ? FAMILY_PREPARING_NOTE : FAMILY_MIXER_NOTE)
+    : null
   const stageView = useMemo(() => (useNewStage ? buildStageView({
     song: activeSong, playlist, activeIndex: activeSongIndex, duration, spans: sectionSpansView, currentSection: stageSection,
     isPlaying, isCountingIn, precountEnabled, precountBeats, precountTimes, playbackMode, sectionIntent, transitionView,
-    landed, songGrid: stageGrid, gridWarning, isReadingGrid, outputPlan, masterVolume, masterMuted,
+    landed, songGrid: stageGrid, gridWarning, isReadingGrid, outputPlan, masterVolume, masterMuted, familyPreparing,
   }, {
     plan: userPlan, isAdmin, online: isOnline, isDesktop: isDesktopApp, userName, hostActive, editMode: isEditMode,
     channelEditMode: isChannelEditMode, padPanelOpen: isPadPanelOpen, activePad: activeNote, repertoireName: null,
     // Selo do Livre na barra ("LIVRE · 2 de 3 músicas este mês"); a vista tira ele tocando. Com a
     // sessão do Ao Vivo ligada, o tempo que falta hoje (Ruling relogio-livre), que fica tocando.
     livre: livre.isLivre ? { ...livre.stage, liveLeftMs: hostActive ? livre.live.remainingMs : null } : null, autoPan: settings.autoPan,
+    familyDevice,
   }) : null), [
     useNewStage, activeSong, playlist, activeSongIndex, duration, sectionSpansView, stageSection, isPlaying, isCountingIn, precountEnabled,
     precountBeats, precountTimes, playbackMode, sectionIntent, transitionView, landed, stageGrid, gridWarning, isReadingGrid, outputPlan,
     masterVolume, masterMuted, userPlan, isAdmin, isOnline, isDesktopApp, userName, hostActive, isEditMode, isChannelEditMode,
-    isPadPanelOpen, activeNote, settings.autoPan, livre.isLivre, livre.stage, livre.live,
+    isPadPanelOpen, activeNote, settings.autoPan, livre.isLivre, livre.stage, livre.live, familyPreparing, familyDevice,
   ])
 
   // Grava o compasso na nuvem quem pode editar BPM e tom daquela música (R-30): o admin nas músicas
@@ -1382,8 +1395,10 @@ export default function App() {
     }
 
     // Create AnalyserNodes for channels that don't have one yet (os dois palcos medem por eles)
+    // O grupo das faixas juntas por família montado de novo (T4) volta com o mesmo id e outro fader:
+    // o analisador é refeito no fader novo (no computador cada id tem sempre o mesmo fader).
     channels.forEach(ch => {
-      if (!analysersRef.current[ch.id]) {
+      if (!analysersRef.current[ch.id] || analyserFadersRef.current[ch.id] !== ch.gainNode) {
         try {
           const ctx = ch.gainNode.context as AudioContext
           const analyser = ctx.createAnalyser()
@@ -1391,6 +1406,7 @@ export default function App() {
           analyser.smoothingTimeConstant = 0.7
           ch.gainNode.connect(analyser)
           analysersRef.current[ch.id] = analyser
+          analyserFadersRef.current[ch.id] = ch.gainNode
         } catch (_) { /* ok */ }
       }
     })
@@ -2572,6 +2588,7 @@ export default function App() {
                 </button>
               </div>
             )}
+            {channels.length > 0 && oldFamilyNote && <OldFamilyNote text={oldFamilyNote} />}
 
             <div ref={stripsRef} className="flex-1 min-h-0 flex flex-nowrap items-stretch p-3 sm:p-4 tight:p-2 short:p-1.5 gap-1 overflow-x-auto overflow-y-hidden pointer-coarse:snap-x pointer-coarse:snap-mandatory"
               style={{ cursor: 'grab' }}
@@ -2585,12 +2602,13 @@ export default function App() {
               const isMutedByOther = ch.muted || isSilencedBySolo(ch, channels)
               return (
               <div key={ch.id}
-                draggable={isChannelEditMode}
+                // Com as famílias juntas (T4) a ordem fica travada na música inteira.
+                draggable={isChannelEditMode && !familyAssembled}
                 onDragStart={() => onChDragStart(idx)}
                 onDragOver={(e) => onChDragOver(e, idx)}
                 onDrop={() => onChDrop(idx)}
                 onDragEnd={onChDragEnd}
-                className={`channel-strip [width:var(--strip-w,6rem)] snap-start h-full min-h-0 rounded-md flex flex-col items-center p-1.5 sm:p-2 pt-1 flex-shrink-0 relative overflow-hidden ${isChannelEditMode ? 'cursor-grab active:cursor-grabbing' : ''} ${isChannelEditMode && chDragOverIdx === idx ? 'border-primary border-2' : ''} ${isChannelEditMode && chDragIdx === idx ? 'opacity-40' : ''}`}>
+                className={`channel-strip [width:var(--strip-w,6rem)] snap-start h-full min-h-0 rounded-md flex flex-col items-center p-1.5 sm:p-2 pt-1 flex-shrink-0 relative overflow-hidden ${isChannelEditMode && !familyAssembled ? 'cursor-grab active:cursor-grabbing' : ''} ${isChannelEditMode && chDragOverIdx === idx ? 'border-primary border-2' : ''} ${isChannelEditMode && chDragIdx === idx ? 'opacity-40' : ''}`}>
                 {/* Group color strip */}
                 <div className="channel-group-strip" style={{ backgroundColor: chColor }}></div>
 
@@ -2663,18 +2681,20 @@ export default function App() {
                   <button onClick={() => toggleSolo(ch.id)} className={`flex-1 h-5 sm:h-6 pointer-coarse:h-7 rounded text-[9px] font-black transition-all active:scale-90 cursor-pointer border border-[#222] ${ch.soloed ? 'bg-[#ffcc00] text-black shadow-[0_0_8px_rgba(255,204,0,0.6)]' : 'bg-[#444] text-[#999] hover:bg-[#555]'}`}>S</button>
                 </div>
 
-                {/* Channel Edit Overlay */}
-                {isChannelEditMode && (
+                {/* Channel Edit Overlay. Com as famílias juntas (T4): sem a alça (a ordem fica travada) e o
+                    grupo sem lápis e sem lixeira (a frase fica na linha embaixo da barra do mixer). */}
+                {isChannelEditMode && isGroupChannelId(ch.id) && <div className="channel-edit-overlay" />}
+                {isChannelEditMode && !isGroupChannelId(ch.id) && (
                   <div className="channel-edit-overlay">
                     {/* mt-auto aqui e na lixeira: alça e lápis no meio do espaço acima da lixeira, que fica no pé */}
-                    <GripVertical size={16} className="text-text-muted/60 mb-1 mt-auto" />
-                    <span className="text-[7px] font-mono text-text-muted/50 uppercase tracking-wider">Arrastar</span>
+                    {!familyAssembled && <GripVertical size={16} className="text-text-muted/60 mb-1 mt-auto" />}
+                    {!familyAssembled && <span className="text-[7px] font-mono text-text-muted/50 uppercase tracking-wider">Arrastar</span>}
                     <Button
                       icon={<Pencil size={16} />}
                       aria-label="Renomear e escolher papel"
                       title="Renomear e escolher papel"
                       onClick={(e) => { e.stopPropagation(); setEditing({ channelId: ch.id, songIndex: activeSongIndex }) }}
-                      className="mt-2"
+                      className={familyAssembled ? 'mt-auto' : 'mt-2'}
                     />
                     {chLabel && chLabel.role !== 'normal' && (
                       <span className="max-w-full px-1 text-center font-ps-sans text-ps-sm font-semibold text-ps-bone break-words">

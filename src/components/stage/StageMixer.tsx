@@ -8,7 +8,7 @@ import { ChannelStrip } from './ChannelStrip'
 import { MasterStrip } from './MasterStrip'
 import { useExclusiveArm } from './panelDismiss'
 
-export interface StageMixerProps { view: Pick<StageView, 'channels' | 'channelEditMode' | 'outputs' | 'click' | 'transition' | 'master' | 'autoPan'>; actions: StageActions; clock: StageClock }
+export interface StageMixerProps { view: Pick<StageView, 'channels' | 'channelEditMode' | 'outputs' | 'click' | 'transition' | 'master' | 'autoPan' | 'family'>; actions: StageActions; clock: StageClock }
 
 /** Largura mínima do canal: 14 canais inteiros em 1280 px (mockup v5). */
 const STRIP_MIN_PX = 76
@@ -46,9 +46,11 @@ function panLock(mode: StageView['outputs']['mode'], ch: StageChannel, autoPan: 
  * com mais canais do que cabem inteiros (76 px no mínimo), cada um fica com a largura de um
  * canal inteiro e a fileira rola de lado, encaixando em canais inteiros. No EDITAR CANAIS:
  * lápis, alça de arrastar (ponteiro, vale no toque; as setas também movem) e lixeira de 2 toques.
+ * Com as faixas juntas por família (`view.family`, T4): a linha em cima dos canais (no EDITAR
+ * CANAIS, a frase do grupo), sem alça em canal nenhum e o grupo sem lápis e sem lixeira.
  */
 export function StageMixer({ view, actions, clock }: StageMixerProps) {
-  const { channels, channelEditMode, outputs, click, transition, master, autoPan = false } = view
+  const { channels, channelEditMode, outputs, click, transition, master, autoPan = false, family } = view
   const scrollRef = useRef<HTMLDivElement>(null)
   const [innerWidth, setInnerWidth] = useState(0)
   // Altura da barra de rolagem de lado, medida: 5 px onde vale o ::-webkit-scrollbar do index.css
@@ -134,11 +136,17 @@ export function StageMixer({ view, actions, clock }: StageMixerProps) {
         data-mixer-box=""
         // A barra de rolagem entra na folga de baixo: os faders dos canais continuam na linha do fader do PRINCIPAL.
         style={scrollbar > 0 ? { paddingBottom: Math.max(0, SCROLL_PAD_BOTTOM_PX - scrollbar) } : undefined}
-        className="flex min-w-0 flex-1 rounded-ps-2xl bg-ps-well px-1 pt-2.5 pb-2 inset-ring inset-ring-ps-line"
+        className={cx('flex min-w-0 flex-1 rounded-ps-2xl bg-ps-well px-1 pt-2.5 pb-2 inset-ring inset-ring-ps-line', family && 'flex-col')}
       >
+        {/* Faixas juntas por família (T4): a linha em cima dos canais; no EDITAR CANAIS, a frase do grupo. */}
+        {family && (
+          <p data-family-note="" role="status" className="shrink-0 px-2 pb-1.5 text-ps-sm leading-snug text-pretty text-ps-mut">
+            {channelEditMode ? family.editNote : family.note}
+          </p>
+        )}
         {/* A folga dos lados fica na caixa, que não rola: a área que rola tem a largura exata dos canais
             inteiros, então encaixado em qualquer posição nenhum pedaço de canal vizinho aparece. */}
-        <div ref={scrollRef} data-mixer-scroll="" className="flex min-w-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden">
+        <div ref={scrollRef} data-mixer-scroll="" className={cx('flex min-w-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden', family && 'min-h-0')}>
           {channels.length === 0 && <p className="m-auto px-4 text-center text-ps-sm text-ps-mut">Os canais da música aparecem aqui.</p>}
           {channels.map((ch, i) => (
             <div
@@ -162,7 +170,8 @@ export function StageMixer({ view, actions, clock }: StageMixerProps) {
                 onEdit={() => actions.openChannelEdit(ch.id)}
                 onRemove={() => trash.press(ch.id)}
                 removeArmed={trash.armedId === ch.id}
-                dragHandle={channelEditMode ? handleFor(i) : undefined}
+                // Com as famílias juntas (T4) a ordem fica travada na música inteira: sem alça.
+                dragHandle={channelEditMode && !family ? handleFor(i) : undefined}
               />
             </div>
           ))}

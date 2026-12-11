@@ -931,3 +931,44 @@ describe('mixer inteiro', () => {
     expect(readFileSync(resolve(process.cwd(), 'src/lib/faderScale.ts'), 'utf8')).not.toContain(TRAVESSAO)
   })
 })
+
+// T4 (faixas juntas por família no celular e no iPad): a linha em cima dos canais, a frase no EDITAR
+// CANAIS, a ordem travada e o grupo sem lápis e sem lixeira; a faixa sozinha segue editável.
+describe('faixas juntas por família (T4)', () => {
+  const FAMILY = {
+    note: 'Faixas juntas por família pra caber na memória deste aparelho.',
+    editNote: 'No iPad as faixas ficam juntas por família pra caber na memória. Pra editar faixa por faixa, use o computador.',
+  }
+  const GROUPED: StageChannel[] = [
+    stageChannel('c1', 'Click'),
+    stageChannel('abp:grupo:bateria', 'Bateria', { group: true }),
+    stageChannel('b1', 'Baixo'),
+    stageChannel('abp:grupo:violoes', 'Violões', { group: true }),
+  ]
+
+  it('a linha do mixer; no EDITAR CANAIS a frase, sem alça, o grupo sem lápis e sem lixeira', () => {
+    const { actions, rerenderWith } = renderMixer(view({ channels: GROUPED, family: FAMILY }))
+    expect(screen.getByRole('status').textContent).toBe(FAMILY.note)
+    rerenderWith(view({ channels: GROUPED, family: FAMILY, channelEditMode: true }))
+    expect(screen.getByRole('status').textContent).toBe(FAMILY.editNote)
+    expect(screen.queryByRole('button', { name: /^Mover / })).toBeNull()
+    for (const label of ['Bateria', 'Violões']) {
+      expect(within(strip(label)).queryByRole('button', { name: /^Renomear/ })).toBeNull()
+      expect(within(strip(label)).queryByRole('button', { name: /^Apagar o canal/ })).toBeNull()
+    }
+    for (const label of ['Click', 'Baixo']) {
+      within(strip(label)).getByRole('button', { name: `Renomear e escolher papel de ${label}` })
+      within(strip(label)).getByRole('button', { name: `Apagar o canal ${label}` })
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Renomear e escolher papel de Baixo' }))
+    expect(actions.openChannelEdit).toHaveBeenCalledWith('b1')
+    expect(actions.reorderChannel).not.toHaveBeenCalled()
+    expect(FAMILY.editNote).not.toContain(TRAVESSAO)
+  })
+
+  it('sem grupos, nada muda: sem a linha e com a alça', () => {
+    renderMixer(view({ channelEditMode: true }))
+    expect(document.querySelector('[data-family-note]')).toBeNull()
+    expect(screen.getAllByRole('button', { name: /^Mover / })).toHaveLength(CHANNELS.length)
+  })
+})

@@ -121,13 +121,17 @@ export function ChannelStrip({
             <button type="button" data-touch-exception="ms" aria-pressed={ch.soloed} title="Solo" onClick={onSolo} tabIndex={editMode ? -1 : undefined} className={cx(MS, ch.soloed ? S_ON : MS_OFF)}>S</button>
           </div>
         </div>
+        {/* A alça só com a ordem livre (sem `dragHandle`, a ordem está travada); o grupo das faixas
+            juntas por família (T4) fica sem lápis e sem lixeira: a camada só cobre os controles. */}
         {editMode && (
           <div data-edit-layer="" className={EDIT_LAYER}>
-            <button {...dragHandle} type="button" aria-label={`Mover ${ch.label}`} title="Arraste para mudar a ordem. As setas também movem." className={GRIP}>
-              <Icon name="grip" />
-            </button>
-            <Button aria-label={`Renomear e escolher papel de ${ch.label}`} title="Renomear e escolher papel" icon={<Icon name="edit" />} onClick={onEdit} />
-            <ChannelTrashButton channelLabel={ch.label} armed={removeArmed} onPress={onRemove} />
+            {dragHandle && (
+              <button {...dragHandle} type="button" aria-label={`Mover ${ch.label}`} title="Arraste para mudar a ordem. As setas também movem." className={GRIP}>
+                <Icon name="grip" />
+              </button>
+            )}
+            {!ch.group && <Button aria-label={`Renomear e escolher papel de ${ch.label}`} title="Renomear e escolher papel" icon={<Icon name="edit" />} onClick={onEdit} />}
+            {!ch.group && <ChannelTrashButton channelLabel={ch.label} armed={removeArmed} onPress={onRemove} />}
           </div>
         )}
       </div>

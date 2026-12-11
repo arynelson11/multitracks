@@ -110,7 +110,11 @@ export interface TransitionView {
   switchAt: number | null; countTimes: number[]; countLabels: number[]; countTotal: number // tempos do contexto
   barsLeft: number | null; committed: boolean; clickAudible: boolean; hasGrid: boolean
 }
-export interface StageChannel { id: string; label: string; color: string; role: ChannelRole; volume: number; muted: boolean; soloed: boolean; pan: number; silenced: boolean }
+/**
+ * `group`: canal de um grupo de faixas juntas por família (perfil de pouca memória, T4 de 2026-11-29):
+ * no EDITAR CANAIS fica sem lápis, lixeira e alça (as faixas dele só se editam no computador).
+ */
+export interface StageChannel { id: string; label: string; color: string; role: ChannelRole; volume: number; muted: boolean; soloed: boolean; pan: number; silenced: boolean; group?: boolean }
 export interface StageSong { id: string; name: string; artist?: string; coverImage?: string; originalKey: string | null; pitch: number; bpm: number | null; signature: TimeSignature | null; duration: number; position: number; total: number; prevName: string | null; nextName: string | null; repertoireName: string | null }
 /**
  * Portões do plano no palco. `autoNext` falso: o AUTO entre músicas é do pago (o Livre), e o AUTO
@@ -136,6 +140,13 @@ export interface StageView {
   }
   /** Pan automático ligado nas Configurações. Só muda o som em "Tudo junto", onde o lado vem do papel e o knob trava. */
   autoPan?: boolean
+  /**
+   * Música com as faixas juntas por família (perfil de pouca memória, T4 de 2026-11-29): `note` é a
+   * linha do mixer (ou a do preparo, enquanto os grupos são montados de novo) e `editNote` a frase do
+   * EDITAR CANAIS, com o aparelho. Com o campo, a ordem dos canais fica travada na música inteira.
+   * Sem ele, a música está faixa por faixa, como sempre.
+   */
+  family?: { note: string; editNote: string }
 }
 export interface StageActions {
   togglePlay(): void; goToStart(): void; setEndMode(m: StageView['endMode']): void; togglePrecount(): void; cyclePrecountBeats(): void
