@@ -11,6 +11,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.4.33',
+    date: '2026-12-11',
+    title: 'Músicas grandes no celular e no iPad',
+    items: [
+      'No celular e no iPad, a música que não cabe na memória abre com as faixas juntas por família.',
+      'As faixas originais e a mistura delas continuam guardadas. No computador nada muda.',
+      'Se a música for grande demais pro aparelho, aparece um aviso em vez de travar.',
+    ],
+  },
+  {
     version: '1.4.32',
     date: '2026-12-11',
     title: 'Click sem susto e renomear pela lista',
