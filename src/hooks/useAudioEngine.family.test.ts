@@ -28,6 +28,10 @@ const mem = vi.hoisted(() => ({
   keyBuffers: [] as AudioBuffer[],
   // Segura cada decodificação até o teste liberar (a remontagem no meio).
   decodeGate: null as Promise<void> | null,
+  // Arquivo -> segundos de um buffer longo e preguiçoso (as amostras não existem até alguém ler).
+  lazy: new Map<string, number>(),
+  // A marca de preparo (T5) vista em cada decodificação.
+  marksAtDecode: [] as unknown[],
 }))
 
 const isMetaKey = (key: string) => key.startsWith('mt_meta_playlist')
@@ -100,6 +104,8 @@ beforeEach(() => {
   mem.decoded.length = 0
   mem.keyBuffers.length = 0
   mem.decodeGate = null
+  mem.lazy.clear()
+  mem.marksAtDecode.length = 0
   mem.settings = { autoPan: false, audioDeviceId: 'default', outputs: { mode: 'split2', earOnSecond: false, multi: { vsPair: 0, click: 2, guide: 3 } } }
   localStorage.setItem('mt_legacy_pans_reset:u1', '1')
   setDevice(IPAD_AS_MAC, 5)
@@ -114,6 +120,9 @@ beforeEach(() => {
         mem.inFlight--
         if (mem.failDecode?.test(key)) throw new Error(`arquivo estragado (teste): ${key}`)
         mem.decoded.push(key)
+        mem.marksAtDecode.push(structuredClone(mem.db.get('mt_preparing_u1')))
+        const lazy = mem.lazy.get(key)
+        if (lazy) return new FakeAudioBuffer(1, Math.round(lazy * SR), SR)
         const sides = mem.audio.get(key) ?? [signal(99)]
         const b = new FakeAudioBuffer(sides.length, sides[0].length, SR)
         sides.forEach((x, c) => b.copyToChannel(x, c))
@@ -266,7 +275,8 @@ describe('restauração no perfil de pouca memória', () => {
 
   it('"Tudo junto" sem o pan automático: grupos de 2 lados, com o pan de cada faixa aplicado', async () => {
     mem.settings = { ...mem.settings, outputs: { mode: 'stereo', earOnSecond: false, multi: { vsPair: 0, click: 2, guide: 3 } }, autoPan: false }
-    seed([{ ...ABP, channels: ABP_CHANNELS.map((c) => (c.id === 't2' ? { ...c, pan: 1 } : c)) }])
+    // 5:00: no knob ela cabe juntando no iPad (806 MB mais o pico); a de 6:00 passa do teto com o pico (T5).
+    seed([{ ...ABP, duration: 300, channels: ABP_CHANNELS.map((c) => (c.id === 't2' ? { ...c, pan: 1 } : c)) }])
     const hook = await openApp()
     const song = hook.result.current.playlist[0]
     expect(song.familyAssembly?.panClass).toBe('knob')
@@ -349,6 +359,8 @@ describe('palco com grupos (T4)', () => {
   const STEREO = { mode: 'stereo', earOnSecond: false, multi: { vsPair: 0, click: 2, guide: 3 } }
   const gBat = groupChannelId('abp', 'bateria')
   const song = (hook: Hook) => hook.result.current.playlist.find((s) => s.id === 'abp')!
+  // 5:00: cabe juntando no iPad nas duas classes (no knob, 806 MB mais o pico de uma faixa).
+  const ABP5: SavedSong = { ...ABP, duration: 300 }
 
   it('o grupo não sai, não muda de nome nem de papel; a ordem fica travada; a faixa sozinha segue editável', async () => {
     seed([ABP])
@@ -370,7 +382,7 @@ describe('palco com grupos (T4)', () => {
   })
 
   it('"separados" pra "Tudo junto" sem o pan automático: tocando nada muda; na parada os grupos voltam com 2 lados', async () => {
-    seed([ABP])
+    seed([ABP5])
     const hook = await openApp()
     await act(async () => { hook.result.current.updateVolume(gBat, 0.6) })
     act(() => { hook.result.current.toggleSolo(groupChannelId('abp', 'violoes')) })
@@ -418,7 +430,7 @@ describe('palco com grupos (T4)', () => {
   })
 
   it('a saída muda com a VS parada: monta na hora; voltar pro lado fixo volta a 1 lado', async () => {
-    seed([ABP])
+    seed([ABP5])
     const hook = await openApp()
     mem.settings = { ...mem.settings, outputs: STEREO, autoPan: false }
     await act(async () => { hook.rerender() })
@@ -429,6 +441,20 @@ describe('palco com grupos (T4)', () => {
     await waitFor(() => expect(song(hook).familyAssembly?.panClass).toBe('fixo'), { timeout: 5000 })
     for (const c of song(hook).channels.filter((c) => isGroupChannelId(c.id))) expect(c.buffer.numberOfChannels).toBe(1)
     await waitFor(() => expect(hook.result.current.familyPreparing).toBe(false))
+  })
+
+  it('a A Boa Parte (6:00) no knob passa do teto com o pico: os grupos ficam como estão (toca aproximada), sem ler nada', async () => {
+    seed([ABP])
+    const hook = await openApp()
+    const before = song(hook).channels
+    mem.decoded.length = 0
+    mem.settings = { ...mem.settings, outputs: STEREO, autoPan: false }
+    await act(async () => { hook.rerender() })
+    await act(async () => { await new Promise((r) => setTimeout(r, 40)) })
+    expect(mem.decoded).toEqual([])
+    expect(song(hook).channels).toBe(before)
+    expect(song(hook).familyAssembly?.panClass).toBe('fixo')
+    expect(hook.result.current.familyPreparing).toBe(false)
   })
 
   it('fora do perfil nada disso: trocar a saída não lê faixa nenhuma, e o arrastar grava a ordem como hoje', async () => {
@@ -445,5 +471,95 @@ describe('palco com grupos (T4)', () => {
     act(() => { hook.result.current.reorderChannels([...before].reverse()) })
     expect(song(hook).channelOrder).toBe('manual')
     expect(song(hook).channels[0].id).toBe(before[before.length - 1].id)
+  })
+})
+
+// T5: o teto antes de decodificar, o aviso e a marca de preparo (só no perfil de pouca memória).
+describe('teto, aviso e marca de preparo (T5)', () => {
+  const MARKS = 'mt_preparing_u1'
+  // 2 horas: nem juntando cabe no iPad (só o Click e a Guia, com 2 lados cada, já passam do teto).
+  const HUGE: SavedSong = { ...ABP, id: 'big', name: 'Medley de 2 horas', duration: 7200, channels: ABP_CHANNELS.map((c) => ({ ...c, id: `b${c.id}` })), familyMix: { bateria: { volume: 0.5, muted: false } } }
+  const SMALL: SavedSong = { ...ABP, id: 'pq', name: 'Curta', duration: 20, channels: ABP_CHANNELS.slice(0, 4).map((c) => ({ ...c, id: `p${c.id}` })) }
+
+  it('a música que nem juntando cabe fica guardada sem decodificar nada; o registro dela continua igual; a que cabe abre', async () => {
+    seed([HUGE, SMALL])
+    const hook = await openApp()
+    expect(mem.decoded).toEqual(SMALL.channels.map((c) => c.id))
+    const big = hook.result.current.playlist[0]
+    expect(big.held?.reason).toBe('grande')
+    expect(big.channels).toEqual([])
+    expect(big.duration).toBe(7200)
+    expect(hook.result.current.playlist[1].held).toBeUndefined()
+    expect(hook.result.current.playlist[1].channels).toHaveLength(4)
+    // Play na guardada não faz nada.
+    await act(async () => { await hook.result.current.play() })
+    expect(hook.result.current.isPlaying).toBe(false)
+    await act(async () => { hook.result.current.renameSong('pq', 'Curta 2') })
+    const rec = saved()
+    expect(rec[0]).toMatchObject({ id: 'big', name: HUGE.name, duration: 7200, channels: HUGE.channels, familyMix: HUGE.familyMix })
+    expect(rec[1].name).toBe('Curta 2')
+    // A marca de preparo: a que cabe preparou com a marca dela; no fim, a marca sai.
+    expect(mem.marksAtDecode).toEqual(SMALL.channels.map(() => ({ preparing: 'pq', crashed: [] })))
+    expect(mem.db.has(MARKS)).toBe(false)
+  })
+
+  it('a página caiu no preparo: na abertura seguinte ela não prepara sozinha, fica com o aviso; "Tentar abrir" prepara', async () => {
+    seed([ABP, SMALL])
+    mem.db.set(MARKS, { preparing: 'abp', crashed: [] })
+    const hook = await openApp()
+    expect(mem.decoded).toEqual(SMALL.channels.map((c) => c.id))
+    expect(hook.result.current.playlist[0].held?.reason).toBe('caiu')
+    expect(mem.db.get(MARKS)).toEqual({ preparing: null, crashed: ['abp'] })
+    // Recarregar de novo: continua guardada (a marca fica até um preparo dela terminar).
+    cleanup()
+    mem.decoded.length = 0
+    const again = await openApp()
+    expect(again.result.current.playlist[0].held?.reason).toBe('caiu')
+    expect(mem.decoded).toEqual(SMALL.channels.map((c) => c.id))
+    expect(saved()[0]).toEqual(ABP)
+
+    mem.marksAtDecode.length = 0
+    let ok = false
+    await act(async () => { ok = await again.result.current.retryHeldSong('abp') })
+    expect(ok).toBe(true)
+    const abp = again.result.current.playlist[0]
+    expect(abp.held).toBeUndefined()
+    expect(abp.channels.map((c) => c.name)).toEqual(['Click', 'Guia', 'Bateria', 'Baixo', 'Violões', 'Guitarras', 'Teclados'])
+    expect(mem.marksAtDecode).toEqual(ABP_CHANNELS.map(() => ({ preparing: 'abp', crashed: [] })))
+    expect(mem.db.has(MARKS)).toBe(false)
+    expect(again.result.current.isLoading).toBe(false)
+  })
+
+  it('música nova grande demais: a 1ª faixa decide, nada mais é lido, ela não entra e o aviso aparece', async () => {
+    mem.lazy.set('click', 7200)
+    const hook = await openApp()
+    const files = [['Click.wav', 'click'], ['Kick.wav', 'kick'], ['Snare.wav', 'snare'], ['Violao.wav', 'violao']].map(([n, c]) => new File([c], n, { type: 'audio/wav' }))
+    let ok = true
+    await act(async () => { ok = await hook.result.current.loadFiles(files as unknown as FileList, 'Medley') })
+    expect(ok).toBe(false)
+    expect(mem.decoded).toEqual(['click'])
+    expect(hook.result.current.playlist).toEqual([])
+    expect(saved()).toEqual([])
+    expect([...mem.db.keys()].filter((k) => k.startsWith('mt_files_u1:ch:'))).toEqual([])
+    expect(hook.result.current.tooBigSongs).toEqual(['Medley'])
+    act(() => { hook.result.current.dismissTooBigSongs() })
+    expect(hook.result.current.tooBigSongs).toEqual([])
+
+    // Pela Biblioteca, quem chama recebe pelo onTooBig (a frase na janela dela).
+    const onTooBig = vi.fn()
+    await act(async () => { ok = await hook.result.current.loadFiles(files as unknown as FileList, 'Medley', undefined, undefined, undefined, undefined, { onTooBig }) })
+    expect(ok).toBe(false)
+    expect(onTooBig).toHaveBeenCalledTimes(1)
+    expect(hook.result.current.tooBigSongs).toEqual([])
+  })
+
+  it('no computador nada disso: a música de 2 horas abre faixa por faixa e nenhuma marca é gravada', async () => {
+    setDevice(MAC_CHROME, 0)
+    seed([HUGE])
+    const hook = await openApp()
+    expect(hook.result.current.playlist[0].held).toBeUndefined()
+    expect(hook.result.current.playlist[0].channels).toHaveLength(17)
+    expect(mem.marksAtDecode.every((m) => m === undefined)).toBe(true)
+    expect(mem.db.has(MARKS)).toBe(false)
   })
 })

@@ -50,6 +50,11 @@ export interface AssembleInput {
   yieldSlice?: () => Promise<void> | null
   /** Juntar as famílias? Chamado uma vez, com a duração (s) da primeira faixa que decodificou. */
   shouldGroup: (firstSeconds: number) => boolean
+  /**
+   * Grande demais pro aparelho, nem juntando (T5)? Chamado uma vez, na primeira faixa que decodificou,
+   * antes de qualquer outra coisa com ela: verdadeiro para a montagem ali, sem ler as outras faixas.
+   */
+  tooBig?: (firstSeconds: number) => boolean
   /** A mistura salva dos grupos (familyMix do registro): fader, mute, pan e saída de cada um. */
   familyMix?: FamilyMix
   /** Tom da faixa principal (a primeira Normal que decodifica, como o pickMainChannel), antes de ela ser solta. */
@@ -78,6 +83,8 @@ export interface AssembledSong {
   duration: number
   /** O tom detectado na faixa principal; ausente sem `keyOf` ou sem faixa Normal que decodificou. */
   detectedKey?: string | null
+  /** A montagem parou na primeira faixa: a música é grande demais pro aparelho (`tooBig`); sem canais. */
+  tooBig?: true
 }
 
 // Abaixo de um passo de 16 bits: o WAV de lados iguais dá igualdade exata; o MP3 e o AAC em "joint
@@ -197,6 +204,11 @@ export async function assembleSong(input: AssembleInput): Promise<AssembledSong>
       input.onTrackError?.(saved, e)
     }
     if (buffer) {
+      // A primeira faixa decide (T5): grande demais pro aparelho, nada mais é lido nem somado.
+      if (grouping === null && input.tooBig?.(buffer.duration)) {
+        input.onProgress?.(i + 1, tracks.length)
+        return { channels: [], decodedIds: new Set([saved.id]), duration: buffer.duration, tooBig: true }
+      }
       decodedIds.add(saved.id)
       duration = Math.max(duration, buffer.duration)
       if (grouping === null) grouping = input.shouldGroup(buffer.duration)

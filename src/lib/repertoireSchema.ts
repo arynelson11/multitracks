@@ -118,6 +118,8 @@ export function toSavedChannel(ch: ChannelLike): SavedChannel {
  * gerado, a voz guia) entra no fim. O canal de grupo nunca sai, nem fora da montagem.
  */
 export function savedChannelsOf(song: SongLike): SavedChannel[] {
+  // Guardada sem abrir (perfil de pouca memória, T5): as faixas como estão no registro.
+  if (song.held) return song.held.saved.channels.map((ch) => ({ ...ch }))
   const live = song.channels.filter((ch) => !isGroupChannelId(ch.id))
   const assembly = song.familyAssembly
   if (!assembly) return live.map(toSavedChannel)
@@ -176,6 +178,11 @@ const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Num
 // A mistura dos grupos que estão no palco, só com a montagem. Sem grupo, nenhuma chave: o registro
 // de quem não juntou (o computador) fica igual ao de antes. O Solo do grupo não é guardado.
 function liveFamilyMixField(song: SongLike): Pick<SavedSong, 'familyMix'> {
+  // Guardada sem abrir (T5): a mistura dos grupos do registro fica como estava.
+  if (song.held) {
+    const kept = sanitizeFamilyMix(song.held.saved.familyMix)
+    return kept ? { familyMix: kept } : {}
+  }
   if (!song.familyAssembly) return {}
   const mix: Record<string, unknown> = {}
   for (const ch of song.channels) {

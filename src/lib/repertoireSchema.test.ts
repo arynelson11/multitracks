@@ -529,3 +529,30 @@ describe('gravação pelas faixas originais (juntar por família, T2)', () => {
     expect(new Set(semOpts.channels.map((c) => c.id)).size).toBe(3)
   })
 })
+
+// T5: a música guardada sem abrir no aparelho com pouca memória (sem canais na memória) sai do
+// registro e do .zip com as faixas e a mistura dos grupos como estavam.
+describe('música guardada sem abrir (held, T5)', () => {
+  const saved: SavedSong = {
+    id: 'big', name: 'Medley', duration: 7200, pitch: 0, originalKey: 'D', bpm: 72, schemaVersion: REPERTOIRE_SCHEMA_VERSION, channelOrder: 'manual',
+    channels: [
+      { id: 'a', name: 'Click', volume: 1, muted: false, soloed: false, pan: 0, bus: '1/2' },
+      { id: 'b', name: 'Bateria', volume: 0.7, muted: true, soloed: false, pan: -0.2, bus: '1/2', customName: 'Batera' },
+    ],
+    familyMix: { bateria: { volume: 0.5, muted: false } },
+  }
+  const held = { id: 'big', name: 'Medley renomeado', duration: 7200, pitch: 0, originalKey: 'D', bpm: 72, channelOrder: 'manual' as const, channels: [], held: { reason: 'grande' as const, saved } }
+
+  it('as faixas e a mistura do registro; o resto pelo estado de agora (o nome trocado vale)', () => {
+    const out = toSavedSong(held)
+    expect(out.channels).toEqual(saved.channels)
+    expect(out.channels[0]).not.toBe(saved.channels[0])
+    expect(out.familyMix).toEqual(saved.familyMix)
+    expect(out.name).toBe('Medley renomeado')
+    expect(savedChannelsOf(held)).toEqual(saved.channels)
+    // O manifest do .zip leva as faixas, nunca a mistura dos grupos.
+    const manifest = toManifestSong(held)
+    expect(manifest.channels).toEqual(saved.channels)
+    expect('familyMix' in manifest).toBe(false)
+  })
+})

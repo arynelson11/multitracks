@@ -3,7 +3,7 @@ import { get, set, del, keys } from 'idb-keyval';
 import JSZip from 'jszip';
 import * as Tone from 'tone';
 import SignalsmithStretch, { type SignalsmithStretchNode } from 'signalsmith-stretch';
-import type { Channel, ChannelRole, ChannelStartState, Song, Marker, SeparationLink } from '../types';
+import type { Channel, ChannelRole, ChannelStartState, HeldSong, Song, Marker, SeparationLink } from '../types';
 import { GENERATED_CLICK_NAME, METRONOME_CLICK_NAME, SEPARATOR_CLICK_NAME } from '../lib/generatedChannels';
 import { useSettings } from '../contexts/SettingsContext';
 import { detectKey, generateEndlessClickTrackFromSample } from '../lib/AudioAnalyzer';
@@ -28,7 +28,7 @@ import { arrangeChannels, resolveChannelRole, type ChannelIdentity } from '../li
 import { REPERTOIRE_SCHEMA_VERSION, migrateManifestSong, migrateSavedSong, sanitizeSeparationLink, savedChannelsOf, toManifestSong, toSavedSong, type SavedSong } from '../lib/repertoireSchema';
 import { isTouchDevice } from '../lib/touchDevice';
 import { forceGroupingNow, lowMemoryProfile, memoryClassNow } from '../lib/memoryProfile';
-import { estimateSong, fits, generatedClickBytes, GROUP_SIDES, panClassFor, type PanClass } from '../lib/memoryBudget';
+import { fits, generatedClickBytes, GROUP_SIDES, panClassFor, songFit, type PanClass, type SongFit } from '../lib/memoryBudget';
 import { GROUPS, groupChannelId, groupMemberOf, isGroupChannelId, type GroupKey } from '../lib/familyGroups';
 import { assembleSong, type AssembledSong, type ChannelSpec } from '../audio/songAssembly';
 import { makeSliceYield } from '../components/stage/wavePeaks';
@@ -259,6 +259,46 @@ function buildVoice(ctx: BaseAudioContext, spec: VoiceSpec, rate: number): Voice
 
 // O metrônomo infinito (createEndlessMetronomeSong) toca em loop.
 const isEndlessLoop = (ch: { name: string }): boolean => ch.name.toLowerCase().includes('metronomo loop');
+
+// A música do registro na memória, sem os canais, a duração e o tom (quem restaura põe). O mesmo
+// pro computador, pra montagem por família do perfil de pouca memória e pra música guardada sem
+// abrir (T5).
+const songShell = (metaSong: SavedSong): Omit<Song, 'channels' | 'duration' | 'originalKey'> => ({
+    id: metaSong.id,
+    sourceId: metaSong.sourceId,
+    name: metaSong.name,
+    // Capas antigas podem ter sido salvas como blob: URL (object URL de sessão). Ao reabrir o app
+    // esse blob está morto e a imagem quebra (no desktop, ERR_FILE_NOT_FOUND). Descarta pra cair no
+    // placeholder; novas capas já vêm como data: URL durável.
+    coverImage: metaSong.coverImage?.startsWith('blob:') ? undefined : metaSong.coverImage,
+    channelOrder: metaSong.channelOrder,
+    pitch: metaSong.pitch || 0,
+    bpm: metaSong.bpm ?? undefined,
+    artist: metaSong.artist,
+    markers: metaSong.markers,
+    lyrics: metaSong.lyrics ?? null,
+    lyricsSynced: metaSong.lyricsSynced ?? null,
+    chords: metaSong.chords ?? null,
+    // Grade e compasso do v3 (já limpos pelo migrateSavedSong). Sem eles, o primeiro save de um v3
+    // reaberto apagaria a grade (achado 67 do preflight); a grade salva não é lida de novo ao reabrir.
+    grid: metaSong.grid,
+    timeSignature: metaSong.timeSignature,
+    // O 1 não provado (Ruling T27-campo): o COMPASSO ASSUMIDO volta com a música.
+    downbeatAssumed: metaSong.downbeatAssumed,
+    // O usuário apagou o click dela: o click gerado não volta (Ruling X1-critical).
+    clickRemoved: metaSong.clickRemoved === true ? true : undefined,
+    // De qual separação ela veio (Parte 3, já limpa pelo migrateSavedSong).
+    ...(metaSong.separation ? { separation: metaSong.separation } : {}),
+});
+// Perfil de pouca memória (T5): a música fica no repertório guardada, sem canais na memória, com o
+// aviso; o registro dela sai como estava (toSavedSong pelo `held`).
+const heldSong = (metaSong: SavedSong, reason: HeldSong['reason']): Song => ({
+    ...songShell(metaSong),
+    channels: [],
+    duration: metaSong.duration > 0 ? metaSong.duration : 0,
+    originalKey: metaSong.originalKey || null,
+    held: { reason, saved: metaSong },
+});
 
 // Latência que o navegador informa; valor estranho conta 0.
 const latencyOf = (v: number | undefined): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
@@ -720,6 +760,31 @@ const sameGrid = (a: SongGrid | null | undefined, b: SongGrid | null | undefined
 export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; sectionGates?: StageGates; stageMode?: StageMode; autoNext?: boolean }) {
     const autoNext = opts?.autoNext ?? true;
     const DB_KEY_META = userId ? `mt_meta_playlist_${userId}` : 'mt_meta_playlist';
+    // Perfil de pouca memória (T5): a marca de preparo das músicas do repertório no aparelho. `preparing`
+    // é a música decodificando agora (a página que cai deixa ela aqui); `crashed`, as que derrubaram a
+    // página e esperam o "Tentar abrir". O computador nunca escreve.
+    const DB_KEY_PREP = userId ? `mt_preparing_${userId}` : 'mt_preparing';
+    type PrepMarks = { preparing: string | null; crashed: string[] };
+    const readPrepMarks = async (): Promise<PrepMarks> => {
+        try {
+            const v = await get<Partial<PrepMarks>>(DB_KEY_PREP);
+            return {
+                preparing: typeof v?.preparing === 'string' ? v.preparing : null,
+                crashed: Array.isArray(v?.crashed) ? v.crashed.filter((id): id is string => typeof id === 'string') : [],
+            };
+        } catch (e) {
+            console.error('[memória] não deu pra ler a marca de preparo', e);
+            return { preparing: null, crashed: [] };
+        }
+    };
+    const writePrepMarks = async (marks: PrepMarks) => {
+        try {
+            if (marks.preparing === null && marks.crashed.length === 0) await del(DB_KEY_PREP);
+            else await set(DB_KEY_PREP, { preparing: marks.preparing, crashed: [...marks.crashed] });
+        } catch (e) {
+            console.error('[memória] não deu pra gravar a marca de preparo', e);
+        }
+    };
     const DB_KEY_FILES = userId ? `mt_files_${userId}` : 'mt_files';
     // Marca "os pans antigos desta conta já voltaram ao centro" (Ruling T25-legacy).
     const LEGACY_PANS_DONE_KEY = `mt_legacy_pans_reset:${userId ?? 'anonimo'}`;
@@ -844,6 +909,10 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
     // o palco mostra a frase com o nome delas e tira quando ela some.
     const [unfinishedSongs, setUnfinishedSongs] = useState<string[]>([]);
     const dismissUnfinishedSongs = useCallback(() => setUnfinishedSongs([]), []);
+    // Perfil de pouca memória (T5): as músicas novas que não entraram por serem grandes demais pro
+    // aparelho (o palco mostra o aviso e tira quando ele some). A Biblioteca recebe pelo `onTooBig`.
+    const [tooBigSongs, setTooBigSongs] = useState<string[]>([]);
+    const dismissTooBigSongs = useCallback(() => setTooBigSongs([]), []);
     // A restauração do repertório salvo em curso (v1.4.27-fix, item 1, revisão do motor I1 e M4).
     // Antes, abrir ou importar no meio dela montava a lista sobre o repertório ainda vazio e gravava;
     // no fim a restauração trocava a lista inteira, e o palco ficava sem a música nova e o aparelho sem
@@ -1720,15 +1789,73 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
     // (o mesmo do connectChannel: com troca na fila, o plano novo).
     const assemblyPanClass = (ctx: BaseAudioContext, graph: OutputGraph): PanClass =>
         panClassFor(routeJobsRef.current > 0 ? planOutputs(outputsRef.current, deviceChannels(ctx)) : graph.plan, autoPanRef.current);
-    // Juntar só quando a música faixa por faixa passa do teto do aparelho (memoryBudget.ts): pela
-    // duração do registro ou, sem ela (música nova), pela da primeira faixa que decodificou. A chave
-    // de teste "on-group" junta sempre (o cenário FAMILIA do verify-pitch, com faixas curtas).
-    const groupWhen = (channels: readonly SavedSong['channels'][number][], savedSeconds: number, sampleRate: number) => (firstSeconds: number): boolean => {
-        if (forceGroupingNow()) return true;
+    // Como a música abre no perfil (memoryBudget.ts, songFit): faixa por faixa, juntando ou grande demais
+    // (T5), pela conta do que fica na memória mais o pico da montagem (uma faixa solta e o maior arquivo).
+    // A duração do registro ou, sem ela (música nova), a da primeira faixa que decodificou. O metrônomo
+    // infinito conta pelo loop, nunca pelas 10 horas do registro. A chave de teste "on-group" junta
+    // sempre, sem a conta (o cenário FAMILIA do verify-pitch, com faixas curtas, e a medida da Fase 0,
+    // que abre a música mesmo acima do teto provisório).
+    const songFitWhen = (channels: readonly SavedSong['channels'][number][], savedSeconds: number, sampleRate: number, panClass: PanClass, largestFile: number) => (firstSeconds: number): SongFit => {
+        if (forceGroupingNow()) return 'juntar';
         const cls = memoryClassNow();
-        if (!cls) return false;
         const seconds = savedSeconds > 0 ? savedSeconds : firstSeconds;
-        return !fits(estimateSong(channels.map(groupMemberOf), seconds, sampleRate).perTrack, cls);
+        return cls && !channels.some(isEndlessLoop)
+            ? songFit(channels.map(groupMemberOf), seconds, sampleRate, panClass, cls, largestFile)
+            : 'faixas';
+    };
+
+    // Perfil de pouca memória (T3 e T5): a música do registro pela montagem por família (songAssembly.ts),
+    // uma faixa por vez, com a mistura salva dos grupos. Antes de decodificar, a conta pela duração do
+    // registro; sem ela, na primeira faixa. Grande demais: fica guardada sem abrir, com o aviso. As
+    // originais são o registro já migrado (com a volta dos pans antigos); o membro de grupo que não abrir
+    // fica nele e tenta de novo na próxima abertura. Nulo: nenhuma faixa abriu (sai, como hoje).
+    const assembleSavedSong = async (metaSong: SavedSong, legacyFiles?: Map<string, File> | null): Promise<Song | null> => {
+        const ctx = audioCtxRef.current;
+        const graph = graphRef.current;
+        const cuts = routeCutsRef.current;
+        if (!ctx || !graph || !cuts) return null;
+        // Só as alças dos arquivos no aparelho (nada é lido aqui): o maior entra no pico da conta.
+        const files = new Map<string, File | undefined>();
+        for (const metaCh of metaSong.channels) files.set(metaCh.id, await getChannelFile(metaCh.id, legacyFiles ?? undefined, metaCh.srcId, metaCh.srcIdx));
+        const largest = Math.max(0, ...[...files.values()].map((f) => f?.size ?? 0));
+        const panClass = assemblyPanClass(ctx, graph);
+        const fitFor = songFitWhen(metaSong.channels, metaSong.duration, ctx.sampleRate, panClass, largest);
+        if (metaSong.duration > 0 && fitFor(metaSong.duration) === 'grande') return heldSong(metaSong, 'grande');
+        const assembled = await assembleSong({
+            songId: metaSong.id,
+            tracks: metaSong.channels.map((metaCh) => ({
+                saved: metaCh,
+                read: async () => {
+                    const file = files.get(metaCh.id);
+                    files.delete(metaCh.id);
+                    return file ? file.arrayBuffer() : null;
+                },
+            })),
+            panClass,
+            ctx,
+            yieldSlice: makeSliceYield(),
+            shouldGroup: (first) => fitFor(first) === 'juntar',
+            tooBig: (first) => fitFor(first) === 'grande',
+            familyMix: metaSong.familyMix,
+            keyOf: metaSong.originalKey ? undefined : (buffer) => detectKey(buffer),
+            onTrackError: (metaCh, e) => console.error(`Failed to restore channel ${metaCh.name}`, e),
+            keepFailed: true,
+            makeChannel: (spec, all) => channelFromSpec(ctx, cuts, graph, spec, all),
+        });
+        if (assembled.tooBig) return heldSong(metaSong, 'grande');
+        if (assembled.channels.length === 0) return null;
+        // Ordem automática volta na ordem padrão; manual mantém a do usuário.
+        const channels = arrangeChannels(assembled.channels, metaSong.channelOrder);
+        return {
+            ...songShell(metaSong),
+            // Meta salvo antes do decode entra com duração 0: a das faixas que abriram.
+            duration: metaSong.duration > 0 ? metaSong.duration : Math.max(0, ...channels.map((c) => c.buffer.duration)),
+            // O tom saiu da faixa principal antes de ela entrar no grupo.
+            originalKey: metaSong.originalKey || assembled.detectedKey || null,
+            channels,
+            // Montada por família: as originais pro registro e pro .zip (savedChannelsOf).
+            ...(assembled.familyAssembly ? { familyAssembly: assembled.familyAssembly } : {}),
+        };
     };
 
     // Pan efetivo no panner do canal, só se mudou. `smooth` só pro knob (a rampa curta de
@@ -2102,6 +2229,9 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
                     const profile = lowMemoryProfile();
                     const oneChannelAtATime = isTouchDevice() || profile;
                     const restoreSongs = async (metaSong: SavedSong): Promise<Song | null> => {
+                        // Perfil de pouca memória (T3 e T5): a montagem por família, com a conta antes de
+                        // decodificar (assembleSavedSong). O computador segue daqui pra baixo, como antes.
+                        if (profile) return assembleSavedSong(metaSong, savedFiles);
                         const restoreChannel = async (metaCh: SavedSong['channels'][number]): Promise<Channel | null> => {
                             const file = await getChannelFile(metaCh.id, savedFiles, metaCh.srcId, metaCh.srcIdx);
                             if (!file || !ctx) return null;
@@ -2146,34 +2276,8 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
                             }
                         };
 
-                        // Perfil de pouca memória (T3): a montagem por família (songAssembly.ts), uma faixa por
-                        // vez, com a mistura salva dos grupos. As originais são o registro já migrado (com a
-                        // volta dos pans antigos); o membro de grupo que não abrir fica nele e tenta de novo
-                        // na próxima abertura.
-                        const assembled: AssembledSong | null = profile ? await assembleSong({
-                            songId: metaSong.id,
-                            tracks: metaSong.channels.map((metaCh) => ({
-                                saved: metaCh,
-                                read: async () => {
-                                    const file = await getChannelFile(metaCh.id, savedFiles, metaCh.srcId, metaCh.srcIdx);
-                                    return file ? file.arrayBuffer() : null;
-                                },
-                            })),
-                            panClass: assemblyPanClass(ctx, graph),
-                            ctx,
-                            yieldSlice: makeSliceYield(),
-                            shouldGroup: groupWhen(metaSong.channels, metaSong.duration, ctx.sampleRate),
-                            familyMix: metaSong.familyMix,
-                            keyOf: metaSong.originalKey ? undefined : (buffer) => detectKey(buffer),
-                            onTrackError: (metaCh, e) => console.error(`Failed to restore channel ${metaCh.name}`, e),
-                            keepFailed: true,
-                            makeChannel: (spec, all) => channelFromSpec(ctx, cuts, graph, spec, all),
-                        }) : null;
-
                         let restoredChannels: (Channel | null)[] = [];
-                        if (assembled) {
-                            restoredChannels = assembled.channels;
-                        } else if (oneChannelAtATime) {
+                        if (oneChannelAtATime) {
                             for (const metaCh of metaSong.channels) restoredChannels.push(await restoreChannel(metaCh));
                         } else {
                             restoredChannels = await Promise.all(metaSong.channels.map(restoreChannel));
@@ -2184,15 +2288,11 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
                         const channels = arrangeChannels(decoded, metaSong.channelOrder);
 
                         // O tom é detectado na ordem salva, como antes: a ordem padrão
-                        // põe a bateria na frente, que é ruim pra achar o tom. Na montagem, ele já
-                        // saiu da faixa principal antes de ela entrar no grupo.
-                        const mainCh = assembled ? undefined : pickMainChannel(decoded);
+                        // põe a bateria na frente, que é ruim pra achar o tom.
+                        const mainCh = pickMainChannel(decoded);
 
                         let originalKey = metaSong.originalKey || null;
-                        if (!originalKey && assembled) originalKey = assembled.detectedKey ?? null;
                         if (!originalKey && mainCh) originalKey = detectKey(mainCh.buffer);
-
-                        const bpm = metaSong.bpm ?? undefined;
 
                         // Meta salvo ANTES do decode (loadFiles persiste cedo p/ a
                         // música sobreviver a um reload no celular) entra com duration
@@ -2202,48 +2302,35 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
                             ? metaSong.duration
                             : Math.max(0, ...channels.map((c) => c.buffer.duration));
 
-                        // Capas antigas podem ter sido salvas como blob: URL (object
-                        // URL de sessão). Ao reabrir o app esse blob está morto e a
-                        // imagem quebra (no desktop, ERR_FILE_NOT_FOUND). Descarta pra
-                        // cair no placeholder; novas capas já vêm como data: URL durável.
-                        const coverImage = metaSong.coverImage?.startsWith('blob:')
-                            ? undefined
-                            : metaSong.coverImage;
-
-                        return {
-                            id: metaSong.id,
-                            sourceId: metaSong.sourceId,
-                            name: metaSong.name,
-                            coverImage,
-                            channelOrder: metaSong.channelOrder,
-                            duration: restoredDuration,
-                            pitch: metaSong.pitch || 0,
-                            originalKey,
-                            bpm,
-                            channels,
-                            artist: metaSong.artist,
-                            markers: metaSong.markers,
-                            lyrics: metaSong.lyrics ?? null,
-                            lyricsSynced: metaSong.lyricsSynced ?? null,
-                            chords: metaSong.chords ?? null,
-                            // Grade e compasso do v3 (já limpos pelo migrateSavedSong). Sem eles, o
-                            // primeiro save de um v3 reaberto apagaria a grade (achado 67 do preflight);
-                            // a grade salva não é lida de novo ao reabrir.
-                            grid: metaSong.grid,
-                            timeSignature: metaSong.timeSignature,
-                            // O 1 não provado (Ruling T27-campo): o COMPASSO ASSUMIDO volta com a música.
-                            downbeatAssumed: metaSong.downbeatAssumed,
-                            // O usuário apagou o click dela: o click gerado não volta (Ruling X1-critical).
-                            clickRemoved: metaSong.clickRemoved === true ? true : undefined,
-                            // De qual separação ela veio (Parte 3, já limpa pelo migrateSavedSong).
-                            ...(metaSong.separation ? { separation: metaSong.separation } : {}),
-                            // Montada por família (T3): as originais pro registro e pro .zip (savedChannelsOf).
-                            ...(assembled?.familyAssembly ? { familyAssembly: assembled.familyAssembly } : {})
-                        };
+                        return { ...songShell(metaSong), duration: restoredDuration, originalKey, channels };
                     };
 
                     const songResults: (Song | null)[] = [];
-                    for (const metaSong of savedMeta) songResults.push(await restoreSongs(metaSong));
+                    // Perfil de pouca memória (T5): a marca de preparo. A música que estava preparando
+                    // quando a página caiu não prepara sozinha de novo (cairia em toda abertura): fica
+                    // guardada, com o aviso e o "Tentar abrir". Nada sai do repertório nem do aparelho.
+                    const marks = profile ? await readPrepMarks() : null;
+                    if (marks) {
+                        if (marks.preparing) marks.crashed = [...new Set([...marks.crashed, marks.preparing])];
+                        marks.preparing = null;
+                        marks.crashed = marks.crashed.filter((id) => savedMeta.some((song) => song.id === id));
+                    }
+                    for (const metaSong of savedMeta) {
+                        if (marks?.crashed.includes(metaSong.id)) {
+                            songResults.push(heldSong(metaSong, 'caiu'));
+                            continue;
+                        }
+                        if (marks) {
+                            marks.preparing = metaSong.id;
+                            await writePrepMarks(marks);
+                        }
+                        songResults.push(await restoreSongs(metaSong));
+                    }
+                    // A marca sai quando o preparo termina.
+                    if (marks) {
+                        marks.preparing = null;
+                        await writePrepMarks(marks);
+                    }
                     const restoredPlaylist = songResults.filter((s): s is Song => s !== null);
 
                     if (restoredPlaylist.length > 0) {
@@ -2841,7 +2928,7 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
     // `files`: o FileList do seletor ou uma lista (vazia quando as faixas já estão no aparelho, storedStems).
     // `onProgress(feitas, total)` (v1.4.27, item 6): o andamento da decodificação, pra Biblioteca mostrar
     // "Preparando as multitracks (3 de 9)..."; (0 de N) no começo e uma a mais por faixa, também a que falha.
-    const loadFilesNow = async (files: FileList | readonly File[], overrideSongName?: string, coverImage?: string, songMarkers?: Marker[], overrideOriginalKey?: string | null, overrideBpm?: number, meta?: { artist?: string; lyrics?: string | null; lyricsSynced?: string | null; chords?: string | null; sourceId?: string; timeSignature?: TimeSignature | null; separation?: SeparationLink; channelStates?: readonly (ChannelStartState | undefined)[]; storedStems?: readonly { id: string; name: string }[]; onProgress?: (done: number, total: number) => void }): Promise<boolean> => {
+    const loadFilesNow = async (files: FileList | readonly File[], overrideSongName?: string, coverImage?: string, songMarkers?: Marker[], overrideOriginalKey?: string | null, overrideBpm?: number, meta?: { artist?: string; lyrics?: string | null; lyricsSynced?: string | null; chords?: string | null; sourceId?: string; timeSignature?: TimeSignature | null; separation?: SeparationLink; channelStates?: readonly (ChannelStartState | undefined)[]; storedStems?: readonly { id: string; name: string }[]; onProgress?: (done: number, total: number) => void; onTooBig?: () => void }): Promise<boolean> => {
         if (!audioCtxRef.current || !masterGainRef.current) return false;
         const timeSignature = sanitizeTimeSignature(meta?.timeSignature) ?? undefined;
         const separation = sanitizeSeparationLink(meta?.separation);
@@ -3013,14 +3100,24 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         const assemblyGraph = graphRef.current;
         const assemblyCuts = routeCutsRef.current;
         if (profile && assemblyCtx && assemblyGraph && assemblyCuts) {
+            // As alças dos arquivos (nada é lido aqui): o maior entra no pico da conta (T5).
+            const sources = new Map<string, Blob | null>();
+            for (const p of prepared) {
+                sources.set(p.uuid, p.file
+                    ?? (cacheSrcId ? await getCachedStem(cacheSrcId, p.idx) ?? null : null)
+                    ?? (p.stored ? await get<File>(fileKey(p.uuid)) ?? null : null));
+            }
+            const largest = Math.max(0, ...[...sources.values()].map((b) => b?.size ?? 0));
+            const panClass = assemblyPanClass(assemblyCtx, assemblyGraph);
+            // A música nova não tem duração no registro: a conta sai da primeira faixa que abrir.
+            const fitFor = songFitWhen(preliminarySaved.channels, 0, assemblyCtx.sampleRate, panClass, largest);
             assembled = await assembleSong({
                 songId: newSongId,
                 tracks: prepared.map((p, i) => ({
                     saved: preliminarySaved.channels[i],
                     read: async () => {
-                        const srcFile = p.file
-                            ?? (cacheSrcId ? await getCachedStem(cacheSrcId, p.idx) : null)
-                            ?? (p.stored ? await get<File>(fileKey(p.uuid)) ?? null : null);
+                        const srcFile = sources.get(p.uuid) ?? null;
+                        sources.delete(p.uuid);
                         if (!srcFile) {
                             console.error(`Sem fonte para o stem ${p.idx} (${p.name})`);
                             return null;
@@ -3028,10 +3125,11 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
                         return srcFile.arrayBuffer();
                     },
                 })),
-                panClass: assemblyPanClass(assemblyCtx, assemblyGraph),
+                panClass,
                 ctx: assemblyCtx,
                 yieldSlice: makeSliceYield(),
-                shouldGroup: groupWhen(preliminarySaved.channels, 0, assemblyCtx.sampleRate),
+                shouldGroup: (first) => fitFor(first) === 'juntar',
+                tooBig: (first) => fitFor(first) === 'grande',
                 keyOf: overrideOriginalKey !== undefined ? undefined : (buffer) => detectKey(buffer),
                 onProgress: (done) => reportDecoded(done),
                 onTrackError: (saved, e) => console.error(`Failed to decode ${saved.name}`, e),
@@ -3039,6 +3137,14 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
                 makeChannel: (spec, all) => channelFromSpec(assemblyCtx, assemblyCuts, assemblyGraph, spec, all),
             });
             results.push(...assembled.channels);
+            // Grande demais pro aparelho, nem juntando (T5): ela não entra no repertório (o registro
+            // provisório e as cópias próprias dela saem) e o aviso aparece onde ela foi pedida.
+            if (assembled.tooBig) {
+                await undo();
+                if (meta?.onTooBig) meta.onTooBig();
+                else setTooBigSongs((list) => [...list, songName]);
+                return false;
+            }
         } else for (let i = 0; i < prepared.length; i += BATCH_SIZE) {
             const batch = prepared.slice(i, i + BATCH_SIZE);
             const batchPromises = batch.map(async (p) => {
@@ -3995,6 +4101,16 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         await getChannelFile(saved.id, null, saved.srcId, saved.srcIdx)
             ?? (await get<Map<string, File>>(DB_KEY_FILES))?.get(saved.id);
 
+    // A música inteira na classe `cls` cabe no teto (a mesma conta da abertura, songFit: as originais,
+    // a duração e o maior arquivo)? Sem classe de aparelho (fora do perfil), cabe.
+    const fitsInClass = async (song: Song, cls: PanClass): Promise<boolean> => {
+        const ctx = audioCtxRef.current;
+        const assembly = song.familyAssembly;
+        if (!ctx || !assembly) return true;
+        let largest = 0;
+        for (const saved of assembly.originals) largest = Math.max(largest, (await readOriginalFile(saved))?.size ?? 0);
+        return songFitWhen(assembly.originals, song.duration, ctx.sampleRate, cls, largest)(song.duration) !== 'grande';
+    };
     // Um grupo, montado de novo na classe `cls`. 'feito': trocado; 'espera': a VS foi tocar (ou a classe
     // mudou de novo) e o grupo da vez fica pra depois; 'falhou': nenhuma faixa dele abriu.
     const remountGroup = async (songId: string, groupId: string, cls: PanClass): Promise<'feito' | 'espera' | 'falhou'> => {
@@ -4074,10 +4190,15 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
                 let target: { songId: string; groupId: string } | null = null;
                 for (const song of songs) {
                     const group = staleGroups(song, cls)[0];
-                    if (group) {
-                        target = { songId: song.id, groupId: group.id };
-                        break;
+                    if (!group) continue;
+                    // Nem juntando cabe na classe nova (T5, a conta da abertura): os grupos ficam como
+                    // estão e a música toca aproximada nesta saída, em vez de arriscar a página.
+                    if (!(await fitsInClass(song, cls))) {
+                        for (const g of staleGroups(song, cls)) familyRemountFailedRef.current.add(`${g.id}|${cls}`);
+                        continue;
                     }
+                    target = { songId: song.id, groupId: group.id };
+                    break;
                 }
                 if (!target) return;
                 setFamilyPreparing(true);
@@ -4106,6 +4227,45 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
     // O kick só lê refs: a mesma função de qualquer renderização serve.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [playlist, outputPlan, settings.autoPan, isPlaying, isCountingIn]);
+
+    // "Tentar abrir" (T5): a música guardada porque a página caiu no preparo dela da última vez prepara
+    // de novo, na fila dos carregamentos, com a marca de preparo (se cair de novo, volta guardada na
+    // próxima abertura). Abriu: entra no lugar dela, com a grade lida na fila. Grande demais pela conta:
+    // fica guardada com esse aviso. Nenhuma faixa abriu: continua guardada como estava.
+    const retryHeldSong = (songId: string): Promise<boolean> => enqueueLoad(async () => {
+        const song = playlistRef.current.find((s) => s.id === songId);
+        if (!song?.held || song.held.reason !== 'caiu') return false;
+        const marks = await readPrepMarks();
+        marks.crashed = marks.crashed.filter((id) => id !== songId);
+        marks.preparing = songId;
+        await writePrepMarks(marks);
+        setIsLoading(true);
+        let restored: Song | null = null;
+        try {
+            restored = await assembleSavedSong(song.held.saved, await get<Map<string, File>>(DB_KEY_FILES));
+        } finally {
+            marks.preparing = null;
+            await writePrepMarks(marks);
+            setIsLoading(false);
+        }
+        const opened = restored;
+        if (!opened) return false;
+        if (!playlistRef.current.some((s) => s.id === songId)) {
+            // Saiu do repertório enquanto preparava: os canais saem do grafo.
+            for (const ch of opened.channels) { ch.pannerNode.disconnect(); ch.gainNode.disconnect(); }
+            return false;
+        }
+        const next = playlistRef.current.map((s) => (s.id === songId ? opened : s));
+        playlistRef.current = next;
+        setPlaylist(next);
+        if (lastActiveIdRef.current === songId) setDuration(opened.duration);
+        if (opened.held) return false;
+        const generate = lastActiveIdRef.current === songId && !engineBusy();
+        gridReadSeenRef.current.add(songId);
+        if (generate) gridGenSeenRef.current.add(songId);
+        scheduleSongGrid(opened, { read: true, generate });
+        return true;
+    });
 
     // Músicas com o compasso trocado no EDITAR esperando a releitura do click (o aviso fica até ela).
     const [meterRereads, setMeterRereads] = useState<readonly string[]>([]);
@@ -5093,5 +5253,9 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
 
         // Faixas juntas por família (T4): os grupos sendo montados de novo depois de a saída mudar.
         familyPreparing,
+        // Perfil de pouca memória (T5): a música guardada sem abrir e as novas grandes demais.
+        retryHeldSong,
+        tooBigSongs,
+        dismissTooBigSongs,
     };
 }

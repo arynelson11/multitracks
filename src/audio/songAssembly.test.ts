@@ -377,3 +377,33 @@ describe('as originais, a mistura salva dos grupos e a decisão de juntar', () =
     expect(specs.filter((s) => s.id.includes(':grupo:')).map((s) => s.name)).toEqual([GROUPS.violoes.label, GROUPS.outros.label, GROUPS.vozes.label])
   })
 })
+
+// T5: a música grande demais pro aparelho, vista na primeira faixa (música nova, sem duração no
+// registro): a montagem para ali, sem ler as outras e sem canal nenhum.
+describe('grande demais (T5)', () => {
+  it('para na primeira faixa que abriu: nada mais é lido, sem canais nem campo de execução', async () => {
+    const log: string[] = []
+    const asked: number[] = []
+    const progress: [number, number][] = []
+    const defs = MUSIC.map((d) => (d.id === 'k' ? { ...d, fail: true } : d))
+    const { out, specs, stats } = await assemble(defs, {
+      log, tooBig: (s) => { asked.push(s); return true }, shouldGroup: () => { throw new Error('não devia') },
+      onTrackError: () => {}, onProgress: (d, t) => progress.push([d, t]),
+    })
+    expect(out.tooBig).toBe(true)
+    expect(out.channels).toEqual([])
+    expect(out.familyAssembly).toBeUndefined()
+    expect(specs).toEqual([])
+    expect(asked).toEqual([N / SR])
+    // O Click não abriu; a Guia abriu e decidiu: nada depois dela.
+    expect(log).toEqual(['leu:k', 'leu:gu', 'decodificou:gu'])
+    expect(stats.decodes).toBe(2)
+    expect(progress).toEqual([[1, MUSIC.length], [2, MUSIC.length]])
+  })
+
+  it('cabe: segue como antes, com a decisão de juntar depois', async () => {
+    const { out } = await assemble(MUSIC, { tooBig: () => false })
+    expect(out.tooBig).toBeUndefined()
+    expect(out.familyAssembly).toBeDefined()
+  })
+})

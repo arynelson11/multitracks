@@ -1,6 +1,6 @@
 import type { SongGrid, TimeSignature } from './lib/stageContracts'
 import type { HolyricsAction, HolyricsResult } from './lib/holyrics/request'
-import type { SavedChannel } from './lib/repertoireSchema'
+import type { SavedChannel, SavedSong } from './lib/repertoireSchema'
 import type { PanClass } from './lib/memoryBudget'
 
 // Papel do canal no palco. Click e Guia continuam tocando com outro canal em
@@ -75,6 +75,20 @@ export interface Song {
     // Faixas juntas por família no celular e no iPad (plano de 2026-11-29): só de execução, nunca
     // gravado. Ausente quer dizer faixa por faixa, como sempre (o computador nunca tem).
     familyAssembly?: FamilyAssembly;
+    // Perfil de pouca memória (T5 de 2026-11-29): a música ficou guardada no repertório sem abrir (sem
+    // canais na memória), com o aviso. Só de execução: o registro sai dela como estava (`saved`).
+    held?: HeldSong;
+}
+
+/**
+ * Música do repertório que não abriu no aparelho com pouca memória e ficou guardada, com o aviso:
+ * `grande`, nem juntando as famílias ela cabe no teto do aparelho; `caiu`, a página caiu no meio do
+ * preparo dela da última vez (ela não abre sozinha; "Tentar abrir" tenta de novo).
+ */
+export interface HeldSong {
+    reason: 'grande' | 'caiu';
+    // O registro dela como estava: os canais, a mistura e o resto voltam iguais no save.
+    saved: SavedSong;
 }
 
 /**
