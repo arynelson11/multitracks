@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Verificador de texto cortado e de alvos de toque do palco novo (T20), no Chrome headless.
 // Uso: node scripts/verify-layout/run.mjs [--only 1280x800[,1440x900]] [--estado normal[,tom]] [--jobs 3] [--no-build]
-//   sem --estado: 456 combinações. Nos 8 tamanhos, 40 estados (320): os 11 do palco e das Configurações
+//   sem --estado: 509 combinações (a conta abaixo é de antes; o README tem a tabela de hoje). Nos 8 tamanhos, 40 estados (320): os 11 do palco e das Configurações
 //   da T19, os 4 da gaveta SEPARAÇÃO, os 2 da tela inicial e 23 dos 24 da faixa C (com os 5 da
 //   manutenção de 2026-11-27). Em 390x844, 23 (a tela inicial, os 20 da faixa C que abrem no celular e
 //   o download-celular, só de celular); em
@@ -32,6 +32,8 @@ const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/M
 const SIZES = ['1024x740', '1024x768', '1280x760', '1280x800', '1440x900', '1920x1080', '900x740', '810x1080']
 /** Estados da rodada normal: a mesma lista de ESTADOS em fixture.ts. */
 const ESTADOS = ['normal', 'contando', 'pads', 'editar', 'livre', 'selo', 'repertorio', 'tom', 'semtom', 'compasso', 'config', 'inicio', 'inicio-anuncio',
+  // Faixas juntas por família (T4 de 2026-11-29): o palco novo do iPad e a linha do palco antigo do iPhone.
+  'familia', 'familia-editar', 'familia-antigo',
   // Gaveta SEPARAÇÃO do palco (Parte 3, faixa D), nos 8 tamanhos do palco.
   'separacao', 'separacao-voz', 'separacao-bpm', 'separacao-publicar',
   // Demais telas da Parte 3 (faixa C), a mesma lista de telasEstados.ts.
@@ -59,6 +61,13 @@ const ESTADOS_CELULAR = ['inicio', 'inicio-anuncio']
  */
 const AVISOS_PALCO = ['aviso-nao-abriu']
 const DEITADO = '844x390'
+/**
+ * Faixas juntas por família (T4): o palco novo com os grupos nos 8 tamanhos e no iPad Air deitado
+ * (1180x820); a linha do palco antigo no celular em pé e deitado.
+ */
+const FAMILIA_PALCO = ['familia', 'familia-editar']
+const FAMILIA_PALCO_SIZES = [...SIZES, '1180x820']
+const FAMILIA_ANTIGO = ['familia-antigo']
 /** Telas da faixa C que só existem no celular (navegador de celular simulado): só em 390x844. */
 const TELAS_C_SO_CELULAR = ['download-celular']
 /**
@@ -235,6 +244,8 @@ const sizesFor = (estado) => {
   if (JANELAS_SEPARADOR.includes(estado)) return JANELAS_SEPARADOR_SIZES
   if (JANELAS_INICIO.includes(estado)) return JANELAS_INICIO_SIZES
   if (TELAS_C_SO_CELULAR.includes(estado)) return [CELULAR]
+  if (FAMILIA_PALCO.includes(estado)) return FAMILIA_PALCO_SIZES
+  if (FAMILIA_ANTIGO.includes(estado)) return [CELULAR, DEITADO]
   if (ESTADOS_CELULAR.includes(estado) || AVISOS_PALCO.includes(estado)) return [...SIZES, CELULAR, DEITADO]
   if (TELAS_C_CELULAR.includes(estado)) return [...SIZES, CELULAR]
   return SIZES

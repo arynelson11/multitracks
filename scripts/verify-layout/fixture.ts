@@ -10,13 +10,14 @@ import type { StageSeparation } from '../../src/hooks/useStageSeparation'
 import type { RepertoirePanelProps, RepertoireSongItem } from '../../src/components/stage/RepertoirePanel'
 import type { StageShellActions } from '../../src/components/stage/StageShell'
 import { stageGatesFor } from '../../src/components/stage/buildStageView'
+import { FAMILY_MIXER_NOTE, familyEditNote } from '../../src/lib/familyCopy'
 import type { OutputWarning } from '../../src/lib/outputPlan'
 import type {
   OutputPlan, OutputSettings, SongGrid, StageChannel, StageClock, StageGates, StageSection, StageSong, StageView, TransitionView,
 } from '../../src/lib/stageContracts'
 
 /** Estados da rodada normal, nessa ordem (o run.mjs tem a mesma lista); os das demais telas vêm de telasEstados.ts. */
-export const ESTADOS = ['normal', 'contando', 'pads', 'editar', 'livre', 'selo', 'repertorio', 'tom', 'semtom', 'compasso', 'config', 'inicio', 'inicio-anuncio', 'separacao', 'separacao-voz', 'separacao-bpm', 'separacao-publicar', ...TELA_ESTADOS] as const
+export const ESTADOS = ['normal', 'contando', 'pads', 'editar', 'livre', 'selo', 'repertorio', 'tom', 'semtom', 'compasso', 'config', 'inicio', 'inicio-anuncio', 'separacao', 'separacao-voz', 'separacao-bpm', 'separacao-publicar', 'familia', 'familia-editar', 'familia-antigo', ...TELA_ESTADOS] as const
 /** Estado de prova: um botão de largura fixa com texto longo, que o verificador tem de acusar. */
 export const ESTADO_PROVA = 'quebrado'
 export type Estado = (typeof ESTADOS)[number] | typeof ESTADO_PROVA
@@ -87,6 +88,24 @@ export const CHANNELS: StageChannel[] = [
   ch('c13', 'Voz Principal Ministração', '#ffb4a2', 'normal', 0.75, 0, { soloed: true }),
   ch('c14', 'Ambiência Reverso', '#b5838d', 'normal', 0.45, 0.2),
 ]
+
+/**
+ * Faixas juntas por família (T4 de 2026-11-29): a A Boa Parte no iPad, com Click e Guia sozinhos e os
+ * grupos no plural (todas as famílias, o pior caso de canais), e a linha do mixer. No EDITAR CANAIS
+ * a frase mais comprida, a de "Neste aparelho" (a do iPad, a do celular e a do tablet são mais curtas).
+ */
+export const FAMILY_CHANNELS: StageChannel[] = [
+  ch('c01', 'Click', '#94a3b8', 'click', 0.9),
+  ch('c02', 'Guia', '#a8a29e', 'guide', 0.85),
+  ch('abp:grupo:bateria', 'Bateria', '#d4a373', 'normal', 0.8, 0, { group: true }),
+  ch('abp:grupo:baixo', 'Baixo', '#22c55e', 'normal', 0.82, 0, { group: true }),
+  ch('abp:grupo:violoes', 'Violões', '#2dd4bf', 'normal', 0.6, 0, { group: true }),
+  ch('abp:grupo:guitarras', 'Guitarras', '#14b8a6', 'normal', 0.66, 0, { group: true, muted: true }),
+  ch('abp:grupo:teclados', 'Teclados', '#818cf8', 'normal', 0.7, 0, { group: true }),
+  ch('abp:grupo:vozes', 'Vozes', '#06b6d4', 'normal', 0.75, 0, { group: true }),
+  ch('abp:grupo:outros', 'Outros', '#878792', 'normal', 0.5, 0, { group: true }),
+]
+export const FAMILY_VIEW = { note: FAMILY_MIXER_NOTE, editNote: familyEditNote(null) }
 
 const SPLIT: OutputPlan = { mode: 'split2', channels: 2, vs: [1], click: [0], guide: [0], panByRole: true, fellBackFrom: null }
 
@@ -165,6 +184,12 @@ export function viewFor(estado: Estado): StageView {
     case 'separacao-publicar':
       // Gaveta SEPARAÇÃO aberta (Parte 3, faixa D): o painel só faz tudo com o palco parado.
       return { ...BASE, isPlaying: false }
+    case 'familia':
+      // A música com as famílias juntas, tocando: a linha em cima dos canais.
+      return { ...BASE, channels: FAMILY_CHANNELS, click: { channelId: 'c01', on: true }, family: FAMILY_VIEW }
+    case 'familia-editar':
+      // O EDITAR CANAIS dela, parado: a frase no lugar da linha, sem alça, o grupo sem lápis e sem lixeira.
+      return { ...BASE, channels: FAMILY_CHANNELS, isPlaying: false, channelEditMode: true, family: FAMILY_VIEW }
     case 'semtom':
       // Grade de tons sem tom original (a maior): semitons em 3 linhas, com "Definir o tom original" ao lado do 0.
       return { ...BASE, song: { ...SONG, originalKey: null, pitch: 3 } }

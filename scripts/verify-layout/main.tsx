@@ -11,12 +11,14 @@ import { AudioOutputsSection } from '../../src/components/settings/AudioOutputsS
 import { StageVersionSetting } from '../../src/components/settings/StageVersionSetting'
 import { RepertoirePanel } from '../../src/components/stage/RepertoirePanel'
 import { StageShell } from '../../src/components/stage/StageShell'
+import { OldFamilyNote } from '../../src/components/OldFamilyNote'
+import { FAMILY_PREPARING_NOTE } from '../../src/lib/familyCopy'
 import { describe, reportFatal, verifyPage } from './check'
 import { TelaPage } from './telas'
 import { isTela, TELA_EXPECT, TELA_PREPARE } from './telasEstados'
 import type { Failure } from './check'
 import type { Estado } from './fixture'
-import { ACTIONS, CLOCK, CLOUD_FORM_PROPS, OUTPUT_CASES, PADS, makePeaks, outputWarningFor, parseEstado, repertoireProps, separationPanelProps, viewFor } from './fixture'
+import { ACTIONS, CLOCK, CLOUD_FORM_PROPS, FAMILY_VIEW, OUTPUT_CASES, PADS, makePeaks, outputWarningFor, parseEstado, repertoireProps, separationPanelProps, viewFor } from './fixture'
 import { SeparationPanel } from '../../src/components/separation/SeparationPanel'
 import { CloudSaveForm } from '../../src/components/separation/CloudSaveForm'
 import { CLOUD_COPY } from '../../src/components/separation/toolsCopy'
@@ -41,6 +43,21 @@ export function ConfigPage() {
           </div>
         ))}
       </div>
+    </div>
+  )
+}
+
+/**
+ * O palco antigo (o do iPhone e do celular deitado) com as famílias juntas (T4): as três linhas que
+ * aparecem embaixo da barra do mixer (a do mixer, a do preparo e a frase do EDITAR CANAIS, a mais
+ * comprida), cada uma no componente de verdade, na largura do mixer (a tela inteira, como no celular).
+ */
+export function FamiliaAntigoPage() {
+  return (
+    <div className="flex min-h-dvh w-full flex-col bg-[#111113] text-text-main">
+      <OldFamilyNote text={FAMILY_VIEW.note} />
+      <OldFamilyNote text={FAMILY_PREPARING_NOTE} />
+      <OldFamilyNote text={FAMILY_VIEW.editNote} />
     </div>
   )
 }
@@ -186,6 +203,9 @@ const EXPECT: Record<Estado, { sel: string; text?: string; count?: number }> = {
   'separacao-voz': { sel: '[data-stage-drawer-right] [data-cue-row]', count: 14 },
   'separacao-bpm': { sel: '[data-stage-drawer-right] button[aria-label="Atrasar o click 10 ms"]' },
   'separacao-publicar': { sel: '[role="dialog"] [data-cloud-form] [role="switch"]' },
+  familia: { sel: '[data-stage-mixer] [data-family-note]', text: FAMILY_VIEW.note, count: 1 },
+  'familia-editar': { sel: '[data-stage-mixer] [data-family-note]', text: FAMILY_VIEW.editNote, count: 1 },
+  'familia-antigo': { sel: '[data-family-bar] [data-family-note]', text: FAMILY_VIEW.note, count: 3 },
   quebrado: { sel: '[data-prova]' },
 }
 
@@ -285,8 +305,8 @@ if (estadoB) {
 } else {
   window.addEventListener('error', (e) => reportFatal(name, estado, `erro na página: ${e.message}`))
   createRoot(document.getElementById('root')!).render(
-    <StrictMode>{isTela(estado) ? <TelaPage estado={estado} /> : estado === 'config' ? <ConfigPage /> : estado === 'inicio' || estado === 'inicio-anuncio' ? <InicioPage anuncio={estado === 'inicio-anuncio'} /> : <Stage estado={estado} />}</StrictMode>,
+    <StrictMode>{isTela(estado) ? <TelaPage estado={estado} /> : estado === 'config' ? <ConfigPage /> : estado === 'familia-antigo' ? <FamiliaAntigoPage /> : estado === 'inicio' || estado === 'inicio-anuncio' ? <InicioPage anuncio={estado === 'inicio-anuncio'} /> : <Stage estado={estado} />}</StrictMode>,
   )
-  const semPalco = estado === 'config' || estado === 'inicio' || estado === 'inicio-anuncio' || isTela(estado)
+  const semPalco = estado === 'config' || estado === 'familia-antigo' || estado === 'inicio' || estado === 'inicio-anuncio' || isTela(estado)
   void verifyPage(name, estado, { prepare: PREPARE[estado], expect: () => expectState(estado), checks: semPalco ? undefined : () => stageStructure(estado) })
 }
