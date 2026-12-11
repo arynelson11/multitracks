@@ -5,7 +5,7 @@
 // faixa não cabe no teto (ou com a chave de teste "on-group"); o registro guarda sempre as faixas
 // originais e a mistura dos grupos à parte. No computador nada muda (os outros testes do motor).
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
-import { act, cleanup, renderHook } from '@testing-library/react'
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { asFake, createFakeAudioContext, FakeAudioBuffer } from '../test/fakeAudio'
 import { groupChannelId, isGroupChannelId } from '../lib/familyGroups'
 import { MEMORY_PROFILE_KEY } from '../lib/memoryProfile'
@@ -26,6 +26,8 @@ const mem = vi.hoisted(() => ({
   decoded: [] as string[],
   // O buffer que o detectKey recebeu (o tom da faixa principal).
   keyBuffers: [] as AudioBuffer[],
+  // Segura cada decodificação até o teste liberar (a remontagem no meio).
+  decodeGate: null as Promise<void> | null,
 }))
 
 const isMetaKey = (key: string) => key.startsWith('mt_meta_playlist')
@@ -97,6 +99,7 @@ beforeEach(() => {
   mem.maxInFlight = 0
   mem.decoded.length = 0
   mem.keyBuffers.length = 0
+  mem.decodeGate = null
   mem.settings = { autoPan: false, audioDeviceId: 'default', outputs: { mode: 'split2', earOnSecond: false, multi: { vsPair: 0, click: 2, guide: 3 } } }
   localStorage.setItem('mt_legacy_pans_reset:u1', '1')
   setDevice(IPAD_AS_MAC, 5)
@@ -106,6 +109,7 @@ beforeEach(() => {
         const key = new TextDecoder().decode(data)
         mem.inFlight++
         mem.maxInFlight = Math.max(mem.maxInFlight, mem.inFlight)
+        if (mem.decodeGate) await mem.decodeGate
         await new Promise((r) => setTimeout(r, 1))
         mem.inFlight--
         if (mem.failDecode?.test(key)) throw new Error(`arquivo estragado (teste): ${key}`)
@@ -336,5 +340,110 @@ describe('carregamento novo no perfil', () => {
     expect(song.channels.map((c) => c.name)).toEqual(['Click', 'Kick', 'Snare', 'Violao'])
     expect(song.channels[3].buffer.numberOfChannels).toBe(1)
     expect(saved()[0].channels.map((c) => c.name)).toEqual(['Click', 'Kick', 'Snare', 'Violao'])
+  })
+})
+
+// T4: o palco com grupos. As travas do EDITAR CANAIS no motor e a remontagem dos grupos quando a classe
+// da saída muda (lado fixo, grupo de 1 lado; knob, de 2), na próxima parada.
+describe('palco com grupos (T4)', () => {
+  const STEREO = { mode: 'stereo', earOnSecond: false, multi: { vsPair: 0, click: 2, guide: 3 } }
+  const gBat = groupChannelId('abp', 'bateria')
+  const song = (hook: Hook) => hook.result.current.playlist.find((s) => s.id === 'abp')!
+
+  it('o grupo não sai, não muda de nome nem de papel; a ordem fica travada; a faixa sozinha segue editável', async () => {
+    seed([ABP])
+    const hook = await openApp()
+    const before = song(hook).channels
+    await act(async () => { await hook.result.current.removeChannel(gBat) })
+    act(() => { hook.result.current.setChannelMeta(gBat, { customName: 'Batera', role: 'click' }) })
+    act(() => { hook.result.current.reorderChannels([...before].reverse()) })
+    expect(song(hook).channels).toBe(before)
+    expect(song(hook).channelOrder).toBe('auto')
+    // A faixa sozinha (a Guia) muda de nome e sai, como hoje; o registro segue com as originais.
+    act(() => { hook.result.current.setChannelMeta('t1', { customName: 'Voz guia' }) })
+    expect(song(hook).channels.find((c) => c.id === 't1')!.customName).toBe('Voz guia')
+    await act(async () => { await hook.result.current.removeChannel('t1') })
+    expect(names(hook)).toEqual(['Click', 'Bateria', 'Baixo', 'Violões', 'Guitarras', 'Teclados'])
+    await waitFor(() => expect(saved()[0].channels.map((c) => c.id)).toEqual(ABP_CHANNELS.filter((c) => c.id !== 't1').map((c) => c.id)))
+    expect(mem.db.has(stemKey('t1'))).toBe(false)
+    for (const c of ABP_CHANNELS.filter((c) => c.id !== 't1')) expect(mem.db.has(stemKey(c.id))).toBe(true)
+  })
+
+  it('"separados" pra "Tudo junto" sem o pan automático: tocando nada muda; na parada os grupos voltam com 2 lados', async () => {
+    seed([ABP])
+    const hook = await openApp()
+    await act(async () => { hook.result.current.updateVolume(gBat, 0.6) })
+    act(() => { hook.result.current.toggleSolo(groupChannelId('abp', 'violoes')) })
+    const click = song(hook).channels.find((c) => c.id === 't0')!
+    await act(async () => { await hook.result.current.play() })
+    mem.decoded.length = 0
+    mem.settings = { ...mem.settings, outputs: STEREO, autoPan: false }
+    await act(async () => { hook.rerender() })
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)) })
+    expect(mem.decoded).toEqual([])
+    expect(song(hook).channels.find((c) => c.id === gBat)!.buffer.numberOfChannels).toBe(1)
+    expect(hook.result.current.familyPreparing).toBe(false)
+
+    // Parou: "Preparando as multitracks", um grupo por vez, só os membros, uma faixa por vez.
+    let release!: () => void
+    mem.decodeGate = new Promise<void>((resolve) => { release = resolve })
+    act(() => { hook.result.current.pause() })
+    await waitFor(() => expect(hook.result.current.familyPreparing).toBe(true))
+    expect(song(hook).channels.find((c) => c.id === gBat)!.buffer.numberOfChannels).toBe(1)
+    mem.decodeGate = null
+    release()
+    await waitFor(() => expect(hook.result.current.familyPreparing).toBe(false), { timeout: 5000 })
+    expect(mem.maxInFlight).toBe(1)
+    // Click e Guia não são lidos de novo; os 15 membros, cada um uma vez.
+    expect([...mem.decoded].sort()).toEqual(ABP_CHANNELS.slice(2).map((c) => c.id).sort())
+    const after = song(hook)
+    expect(after.familyAssembly?.panClass).toBe('knob')
+    expect(after.channels.map((c) => c.name)).toEqual(['Click', 'Guia', 'Bateria', 'Baixo', 'Violões', 'Guitarras', 'Teclados'])
+    expect(after.channels.find((c) => c.id === 't0')).toBe(click)
+    for (const c of after.channels.filter((c) => isGroupChannelId(c.id))) expect(c.buffer.numberOfChannels).toBe(2)
+    // A mistura do grupo fica: fader, e o Solo de volta (ele cala quem não é Click nem Guia).
+    const bat = after.channels.find((c) => c.id === gBat)!
+    expect(bat.volume).toBe(0.6)
+    expect(after.channels.find((c) => c.id === groupChannelId('abp', 'violoes'))!.soloed).toBe(true)
+    expect(asFake(bat.gainNode).gain.value).toBe(0)
+    expect(asFake(after.channels.find((c) => c.id === groupChannelId('abp', 'violoes'))!.gainNode).gain.value).toBeCloseTo(1, 6)
+    // Soma de 2 lados no knob, com o pan de cada faixa: Bateria e Percussão (0,5) no centro.
+    const d = mem.audio.get('t2')![0][100], p = mem.audio.get('t3')![0][100]
+    expect(bat.buffer.getChannelData(0)[100]).toBeCloseTo(Math.SQRT1_2 * (d + 0.5 * p), 6)
+    // O registro continua com as originais e a mistura dos grupos.
+    await act(async () => { hook.result.current.renameSong('abp', 'A Boa Parte') })
+    expect(saved()[0].channels).toEqual(ABP_CHANNELS)
+    expect(saved()[0].familyMix?.bateria).toEqual({ volume: 0.6, muted: false })
+    expect(error).not.toHaveBeenCalled()
+  })
+
+  it('a saída muda com a VS parada: monta na hora; voltar pro lado fixo volta a 1 lado', async () => {
+    seed([ABP])
+    const hook = await openApp()
+    mem.settings = { ...mem.settings, outputs: STEREO, autoPan: false }
+    await act(async () => { hook.rerender() })
+    await waitFor(() => expect(song(hook).familyAssembly?.panClass).toBe('knob'), { timeout: 5000 })
+    // "Tudo junto" com o pan automático é lado fixo.
+    mem.settings = { ...mem.settings, autoPan: true }
+    await act(async () => { hook.rerender() })
+    await waitFor(() => expect(song(hook).familyAssembly?.panClass).toBe('fixo'), { timeout: 5000 })
+    for (const c of song(hook).channels.filter((c) => isGroupChannelId(c.id))) expect(c.buffer.numberOfChannels).toBe(1)
+    await waitFor(() => expect(hook.result.current.familyPreparing).toBe(false))
+  })
+
+  it('fora do perfil nada disso: trocar a saída não lê faixa nenhuma, e o arrastar grava a ordem como hoje', async () => {
+    setDevice(MAC_CHROME, 0)
+    seed([ABP])
+    const hook = await openApp()
+    const before = song(hook).channels
+    mem.decoded.length = 0
+    mem.settings = { ...mem.settings, outputs: STEREO, autoPan: false }
+    await act(async () => { hook.rerender() })
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)) })
+    expect(mem.decoded).toEqual([])
+    expect(hook.result.current.familyPreparing).toBe(false)
+    act(() => { hook.result.current.reorderChannels([...before].reverse()) })
+    expect(song(hook).channelOrder).toBe('manual')
+    expect(song(hook).channels[0].id).toBe(before[before.length - 1].id)
   })
 })

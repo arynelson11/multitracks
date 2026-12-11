@@ -28,8 +28,8 @@ import { arrangeChannels, resolveChannelRole, type ChannelIdentity } from '../li
 import { REPERTOIRE_SCHEMA_VERSION, migrateManifestSong, migrateSavedSong, sanitizeSeparationLink, savedChannelsOf, toManifestSong, toSavedSong, type SavedSong } from '../lib/repertoireSchema';
 import { isTouchDevice } from '../lib/touchDevice';
 import { forceGroupingNow, lowMemoryProfile, memoryClassNow } from '../lib/memoryProfile';
-import { estimateSong, fits, panClassFor, type PanClass } from '../lib/memoryBudget';
-import { groupMemberOf } from '../lib/familyGroups';
+import { estimateSong, fits, generatedClickBytes, GROUP_SIDES, panClassFor, type PanClass } from '../lib/memoryBudget';
+import { GROUPS, groupChannelId, groupMemberOf, isGroupChannelId, type GroupKey } from '../lib/familyGroups';
 import { assembleSong, type AssembledSong, type ChannelSpec } from '../audio/songAssembly';
 import { makeSliceYield } from '../components/stage/wavePeaks';
 import { ownChannelIds, splitUnfinished } from '../lib/unfinishedSong';
@@ -3187,8 +3187,11 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
             // Grade (T27): a leitura do click (e, sem click, o click gerado) entra na fila, que só
             // anda com a VS parada e depois deste carregamento: nada pesado aqui nem no play.
             gridReadSeenRef.current.add(newSongId);
-            gridGenSeenRef.current.add(newSongId);
-            scheduleSongGrid(newSong, { read: true, generate: true });
+            // No perfil de pouca memória (T4) o click gerado só nasce pra música aberta: a que só
+            // entrou no repertório gera quando ficar aberta com a VS parada.
+            const generate = !profile || current.length === 0;
+            if (generate) gridGenSeenRef.current.add(newSongId);
+            scheduleSongGrid(newSong, { read: true, generate });
         } catch (e) {
             console.error('loadFiles: a fila da grade não aceitou a música nova', e);
         }
@@ -3683,6 +3686,25 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         }
         return out;
     };
+    // A cópia pro Worker em 1 lado só (perfil de pouca memória, T4): a média dos lados, nos mesmos
+    // pedaços que cedem a vez. Faixa de 1 lado vai como está.
+    const copyMonoForGridWorker = async (buffer: AudioBuffer): Promise<Float32Array | null> => {
+        const sides = buffer.numberOfChannels;
+        if (sides === 1) return copyForGridWorker(buffer.getChannelData(0));
+        const data = Array.from({ length: sides }, (_, c) => buffer.getChannelData(c));
+        const out = new Float32Array(buffer.length);
+        for (let i = 0; i < out.length; i += GRID_COPY_CHUNK) {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            if (engineBusy()) return null;
+            const end = Math.min(out.length, i + GRID_COPY_CHUNK);
+            for (let j = i; j < end; j++) {
+                let sum = 0;
+                for (let c = 0; c < sides; c++) sum += data[c][j];
+                out[j] = sum / sides;
+            }
+        }
+        return out;
+    };
 
     const enqueueGridJob = (songId: string, want: { read: boolean; generate: boolean }): Promise<void> => new Promise((resolve) => {
         const job = gridJobsRef.current.get(songId) ?? { read: false, generate: false, done: [] };
@@ -3791,6 +3813,13 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
     const generateMissingClick = async (songId: string, job: GridJob): Promise<'feita' | 'espera'> => {
         const song = playlistRef.current.find((s) => s.id === songId);
         if (!song || !mayGenerateClick() || !wantsGeneratedClick(song)) return 'feita';
+        // Perfil de pouca memória (T4): o click gerado só na música aberta (e parada, pela fila); a que
+        // deixou de ser a aberta tenta de novo quando ficar aberta parada.
+        const profile = lowMemoryProfile();
+        if (profile && lastActiveIdRef.current !== songId) {
+            gridGenSeenRef.current.delete(songId);
+            return 'feita';
+        }
         const before = sanitizeGrid(song.grid);
         const signature = (before?.meterSource === 'manual' ? before.signature : sanitizeTimeSignature(song.timeSignature)) ?? undefined;
         let plan = job.plan;
@@ -3798,10 +3827,21 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
             const picked = tempoChannelsForPlan(song.channels);
             // Sem bateria, percussão nem baixo: o "sem-faixa" do planAutoClick, sem acordar o Worker.
             if (picked.length === 0) return 'feita';
+            // No perfil, antes de copiar: a música, as cópias do plano (1 lado cada) e o click novo
+            // (mono, do tamanho da música) têm de caber no teto do aparelho; senão não gera.
+            const cls = profile ? memoryClassNow() : null;
+            const rate = audioCtxRef.current?.sampleRate ?? picked[0].buffer.sampleRate;
+            if (cls && !fits(generatedClickBytes(song.channels.map((ch) => ch.buffer), picked.map((ch) => ch.buffer), song.duration, rate), cls)) return 'feita';
             const sent: GridWorkerChannel[] = [];
             for (const ch of picked) {
                 const data: Float32Array[] = [];
-                for (let c = 0; c < ch.buffer.numberOfChannels; c++) {
+                if (profile) {
+                    // A média dos lados num lado só, metade do peso: o plano soma os lados em mono
+                    // (onsetBands), então sai o mesmo.
+                    const copy = await copyMonoForGridWorker(ch.buffer);
+                    if (!copy) return 'espera';
+                    data.push(copy);
+                } else for (let c = 0; c < ch.buffer.numberOfChannels; c++) {
                     // A VS vai tocar no meio: desiste das cópias (refaz na parada).
                     const copy = await copyForGridWorker(ch.buffer.getChannelData(c));
                     if (!copy) return 'espera';
@@ -3919,6 +3959,153 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         if (generate) gridGenSeenRef.current.add(activeSong.id);
         if (read || generate) scheduleSongGrid(activeSong, { read, generate });
     }, [activeSong, isPlaying, shouldAutoPlayNext]);
+
+    // === Faixas juntas por família: a troca da classe da saída (T4 do plano de 2026-11-29) ===
+    // O grupo é montado pela classe da saída (songAssembly.ts): 1 lado no lado fixo ("Click e Guia
+    // separados", o trocado, "Tudo junto" com o pan automático), 2 lados no knob ("Tudo junto" sem o
+    // pan automático, a VS de "4 ou mais"). Quando a classe muda nas Configurações, os grupos são
+    // montados de novo na próxima parada (até lá a música toca aproximada), com "Preparando as
+    // multitracks...": só os grupos (as faixas sozinhas ficam), um grupo por vez, cada um com as faixas
+    // dele lidas e decodificadas uma por vez. O grupo novo entra no lugar do velho só com a VS parada,
+    // com a mistura dele (fader, M, Solo, pan e saída) e o ganho pela regra central com a lista
+    // inteira; o velho sai do grafo e solta o worklet de tom. Um play no meio desiste do grupo da vez
+    // (a faixa que estava sendo lida termina e é descartada) e a remontagem volta na parada seguinte.
+    // Fora do perfil não existe grupo, então nada daqui roda.
+    const [familyPreparing, setFamilyPreparing] = useState(false);
+    const familyRemountRef = useRef(false);
+    // Grupo cujas faixas não abriram nesta classe: fica o de antes (tocando aproximado) nesta sessão.
+    const familyRemountFailedRef = useRef(new Set<string>());
+    // A classe da saída em que os canais nascem agora (com troca na fila, a do plano novo).
+    const wantedPanClass = (): PanClass | null => {
+        const ctx = audioCtxRef.current;
+        const graph = graphRef.current;
+        return ctx && graph ? assemblyPanClass(ctx, graph) : null;
+    };
+    // Os grupos da música em outra classe: o de 1 lado é do lado fixo, o de 2, do knob.
+    const staleGroups = (song: Song, cls: PanClass): Channel[] => (song.familyAssembly
+        ? song.channels.filter((ch) => isGroupChannelId(ch.id) && ch.buffer.numberOfChannels !== GROUP_SIDES[cls]
+            && !familyRemountFailedRef.current.has(`${ch.id}|${cls}`))
+        : []);
+    const needsFamilyRemount = (): boolean => {
+        const cls = wantedPanClass();
+        return cls !== null && playlistRef.current.some((song) => staleGroups(song, cls).length > 0);
+    };
+    // O arquivo de uma faixa original, como na restauração (o Map antigo só se faltar nos outros dois lugares).
+    const readOriginalFile = async (saved: SavedSong['channels'][number]): Promise<File | undefined> =>
+        await getChannelFile(saved.id, null, saved.srcId, saved.srcIdx)
+            ?? (await get<Map<string, File>>(DB_KEY_FILES))?.get(saved.id);
+
+    // Um grupo, montado de novo na classe `cls`. 'feito': trocado; 'espera': a VS foi tocar (ou a classe
+    // mudou de novo) e o grupo da vez fica pra depois; 'falhou': nenhuma faixa dele abriu.
+    const remountGroup = async (songId: string, groupId: string, cls: PanClass): Promise<'feito' | 'espera' | 'falhou'> => {
+        const ctx = audioCtxRef.current;
+        const graph = graphRef.current;
+        const cuts = routeCutsRef.current;
+        const song = playlistRef.current.find((s) => s.id === songId);
+        const assembly = song?.familyAssembly;
+        const old = song?.channels.find((c) => c.id === groupId);
+        const key = (Object.keys(GROUPS) as GroupKey[]).find((k) => groupChannelId(songId, k) === groupId);
+        if (!ctx || !graph || !cuts || !song || !assembly || !old || !key) return 'falhou';
+        const members = assembly.originals.filter((o) => assembly.groupOf[o.id] === groupId);
+        let gaveUp = false;
+        const assembled = await assembleSong({
+            songId,
+            tracks: members.map((saved) => ({
+                saved,
+                read: async () => {
+                    // A VS vai tocar: nada mais é lido; o grupo da vez fica pra próxima parada.
+                    if (engineBusy() || wantedPanClass() !== cls) {
+                        gaveUp = true;
+                        return null;
+                    }
+                    const file = await readOriginalFile(saved);
+                    return file ? file.arrayBuffer() : null;
+                },
+            })),
+            panClass: cls,
+            ctx,
+            yieldSlice: makeSliceYield(),
+            shouldGroup: () => true,
+            familyMix: { [key]: { volume: old.volume, muted: old.muted, pan: old.pan, bus: old.bus } },
+            onTrackError: (saved, e) => console.error(`Failed to restore channel ${saved.name}`, e),
+            keepFailed: true,
+            makeChannel: (spec, all) => channelFromSpec(ctx, cuts, graph, spec, all),
+        });
+        const fresh = assembled.channels.find((c) => c.id === groupId) ?? null;
+        // Só o grupo entra: o resto (um membro que mudou de jeito e ficaria sozinho) sai do grafo.
+        const unplug = (ch: Channel) => {
+            ch.pannerNode.disconnect();
+            ch.gainNode.disconnect();
+        };
+        for (const ch of assembled.channels) if (ch !== fresh) unplug(ch);
+        const latest = playlistRef.current.find((s) => s.id === songId);
+        const current = latest?.channels.find((c) => c.id === groupId);
+        if (gaveUp || engineBusy() || wantedPanClass() !== cls || !latest || !current) {
+            if (fresh) unplug(fresh);
+            return gaveUp || engineBusy() || wantedPanClass() !== cls ? 'espera' : 'falhou';
+        }
+        if (!fresh) return 'falhou';
+        // A mistura de agora (o fader pode ter andado durante a montagem) e o Solo de volta.
+        const swapped: Channel = { ...fresh, volume: current.volume, muted: current.muted, soloed: current.soloed, pan: current.pan, bus: current.bus };
+        syncChannelPan(ctx, swapped, graph.plan, autoPanRef.current, false);
+        const channels = latest.channels.map((c) => (c.id === groupId ? swapped : c));
+        swapped.gainNode.gain.value = channelGain(swapped, channels);
+        // O velho sai do grafo e solta o worklet de tom (o novo, com o mesmo id, pega outro no play).
+        releasePitchNode(groupId);
+        unplug(current);
+        const done = !channels.some((c) => isGroupChannelId(c.id) && c.buffer.numberOfChannels !== GROUP_SIDES[cls]);
+        const next = playlistRef.current.map((s) => (s.id === songId
+            ? { ...s, channels, ...(done && s.familyAssembly ? { familyAssembly: { ...s.familyAssembly, panClass: cls } } : {}) }
+            : s));
+        playlistRef.current = next;
+        setPlaylist(next);
+        return 'feito';
+    };
+
+    // Monta de novo os grupos que estão na classe errada, a música aberta primeiro, enquanto a VS fica parada.
+    const runFamilyRemount = async () => {
+        try {
+            for (;;) {
+                if (!engineAliveRef.current || engineBusy()) return;
+                const cls = wantedPanClass();
+                if (!cls) return;
+                const active = lastActiveIdRef.current;
+                const songs = [...playlistRef.current].sort((a, b) => Number(b.id === active) - Number(a.id === active));
+                let target: { songId: string; groupId: string } | null = null;
+                for (const song of songs) {
+                    const group = staleGroups(song, cls)[0];
+                    if (group) {
+                        target = { songId: song.id, groupId: group.id };
+                        break;
+                    }
+                }
+                if (!target) return;
+                setFamilyPreparing(true);
+                const outcome = await remountGroup(target.songId, target.groupId, cls);
+                if (outcome === 'falhou') familyRemountFailedRef.current.add(`${target.groupId}|${cls}`);
+                if (outcome === 'espera') return;
+            }
+        } finally {
+            setFamilyPreparing(false);
+        }
+    };
+    // Põe a remontagem na fila dos carregamentos (depois da restauração e de quem já esperava), uma por
+    // vez. Chamado quando a saída, o pan automático, o repertório ou o play mudam, e no fim de cada uma.
+    const kickFamilyRemount = () => {
+        if (familyRemountRef.current || engineBusy() || !needsFamilyRemount()) return;
+        familyRemountRef.current = true;
+        void enqueueLoad(runFamilyRemount)
+            .catch((e) => { console.error('[família] os grupos não foram montados de novo', e); })
+            .finally(() => {
+                familyRemountRef.current = false;
+                if (engineAliveRef.current && !engineBusy()) kickFamilyRemount();
+            });
+    };
+    useEffect(() => {
+        if (!isPlaying && !isCountingIn) kickFamilyRemount();
+    // O kick só lê refs: a mesma função de qualquer renderização serve.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [playlist, outputPlan, settings.autoPan, isPlaying, isCountingIn]);
 
     // Músicas com o compasso trocado no EDITAR esperando a releitura do click (o aviso fica até ela).
     const [meterRereads, setMeterRereads] = useState<readonly string[]>([]);
@@ -4241,6 +4428,9 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
     const removeChannel = async (channelId: string) => {
         const song = playlist[activeSongIndex];
         if (!song) return;
+        // O canal do grupo (faixas juntas por família, T4) não sai: ele não tem arquivo e voltaria na
+        // abertura seguinte. As faixas dele só se editam no computador.
+        if (isGroupChannelId(channelId)) return;
         await dropChannel(song.id, channelId);
     };
 
@@ -4249,6 +4439,9 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         // Sem música atual, nada a reordenar (e nunca grava no índice -1).
         const current = newPlaylist[activeSongIndex];
         if (!current) return;
+        // Música com as famílias juntas (T4): a ordem fica travada na música inteira. O registro segue
+        // a ordem das faixas originais, e a ordem arrastada no palco não teria onde ficar.
+        if (current.familyAssembly) return;
         const song = { ...current };
         song.channels = newOrder;
         // Arrastar fixa a ordem do usuário: manual vence a ordem padrão.
@@ -4263,6 +4456,8 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
     const setChannelMeta = (channelId: string, patch: ChannelMetaPatch) => {
         const song = playlist[activeSongIndex];
         if (!song) return;
+        // Nome e papel do grupo (T4) não têm onde ficar: o grupo nunca vai pro registro.
+        if (isGroupChannelId(channelId)) return;
         const { channels: next, before, after, roleChanged } = applyChannelMetaToList(song.channels, channelId, patch, song.channelOrder);
         if (!before || !after) return;
 
@@ -4895,5 +5090,8 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         setSongMeter,
         redetectSongGrid,
         isReadingGrid,
+
+        // Faixas juntas por família (T4): os grupos sendo montados de novo depois de a saída mudar.
+        familyPreparing,
     };
 }

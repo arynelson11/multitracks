@@ -65,6 +65,9 @@ const mem = vi.hoisted(() => ({
   ctxOpts: {} as FakeAudioContextOptions,
   // Segura a decodificação do WAV do click gerado (o motor no meio de gravar o "Click gerado").
   genGate: null as Promise<void> | null,
+  // Perfil de pouca memória (T4): a conta contra o teto que o motor pede (bytes, classe) e a resposta forçada.
+  fitsCalls: [] as [number, string][],
+  fits: null as ((bytes: number) => boolean) | null,
 }))
 
 class FakeGridWorker {
@@ -118,6 +121,16 @@ vi.mock('../lib/clickLibrary', async (importOriginal) => ({
   loadClickSelection: () => ({ type: 'Percussive', subdivision: 'quarter' }),
 }))
 vi.mock('../lib/offlineCache', () => ({ getCachedStem: async () => undefined, getCachedStemNames: async () => null, isSongCached: async () => false }))
+vi.mock('../lib/memoryBudget', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../lib/memoryBudget')>()
+  return {
+    ...real,
+    fits: (bytes: number, cls: Parameters<typeof real.fits>[1]) => {
+      mem.fitsCalls.push([bytes, cls])
+      return mem.fits ? mem.fits(bytes) : real.fits(bytes, cls)
+    },
+  }
+})
 vi.mock('../lib/clickMeter', async (importOriginal) => {
   const real = await importOriginal<typeof import('../lib/clickMeter')>()
   return {
@@ -244,6 +257,8 @@ beforeEach(() => {
   mem.renderDecoded = false
   mem.renderFinished = false
   mem.genGate = null
+  mem.fitsCalls.length = 0
+  mem.fits = null
   mem.settings = { autoPan: false, audioDeviceId: 'default', outputs: { mode: 'split2', earOnSecond: false, multi: { vsPair: 0, click: 2, guide: 3 } } }
   localStorage.setItem('mt_legacy_pans_reset:u1', '1')
   mem.buffers.clear()
@@ -257,6 +272,13 @@ beforeEach(() => {
     // O WAV do gerador sai a 44,1 kHz.
     // 5 min de bateria muda a 8 kHz (pouca memória): a duração da música do click gerado.
     if (key === 'longo') return new FakeAudioBuffer(1, 300 * 8000, 8000)
+    // Bateria estéreo de lados diferentes (o perfil manda a média dos lados pro plano).
+    if (key === 'estereo') {
+      const b = new FakeAudioBuffer(2, 20 * SR, SR)
+      b.copyToChannel(Float32Array.from({ length: 20 * SR }, (_, i) => (i % 7) / 10), 0)
+      b.copyToChannel(Float32Array.from({ length: 20 * SR }, (_, i) => (i % 3) / 10), 1)
+      return b
+    }
     const samples = key === 'percussive' ? mem.percussive : mem.buffers.get(key)
     const buffer = new FakeAudioBuffer(1, samples?.length ?? 20 * SR, key === 'percussive' ? 44100 : SR)
     if (samples) buffer.copyToChannel(samples, 0)
@@ -765,6 +787,59 @@ describe('click que falta (planos pagos)', () => {
     await waitFor(() => expect(hook.result.current.playlist[1].channels.some((c) => c.name === 'Click gerado')).toBe(true), { timeout: 5000 })
     await settled(hook)
     expect(mem.planCalls.map((c) => c.ids)).toEqual([['s1-d', 's1-b'], ['s2-d', 's2-b']])
+  })
+})
+
+// T4 (faixas juntas por família): no perfil de pouca memória o click gerado só nasce pra música
+// aberta e parada, cabendo no teto do aparelho, e as cópias pro plano vão com 1 lado (a média).
+describe('click gerado no perfil de pouca memória (T4)', () => {
+  beforeEach(() => {
+    // A chave de teste liga o perfil no site no computador (o teto do iPad, 1100 MB).
+    localStorage.setItem('ps-memory-profile', 'on')
+    mem.opts = { autoClick: true, stageMode: 'novo' }
+    mem.plan = okPlan()
+  })
+
+  it('a música que só entrou no repertório não gera; gera quando fica aberta com a VS parada', async () => {
+    const hook = await openApp()
+    await load(hook, [['DRUMS.wav', 'bateria'], ['BASS.wav', 'bateria']], { bpm: 120, timeSignature: '4/4' })
+    await settled(hook)
+    expect(mem.planCalls).toHaveLength(1)
+    await load(hook, [['DRUMS.wav', 'bateria'], ['BASS.wav', 'bateria']], { name: 'Segunda', bpm: 120, timeSignature: '4/4' })
+    await wait(150)
+    await settled(hook)
+    expect(mem.planCalls).toHaveLength(1)
+    expect(hook.result.current.playlist[1].channels.map((c) => c.name)).toEqual(['DRUMS', 'BASS'])
+    act(() => { hook.result.current.jumpToSong(1) })
+    await waitFor(() => expect(hook.result.current.playlist[1].channels.some((c) => c.name === 'Click gerado')).toBe(true), { timeout: 5000 })
+    expect(mem.planCalls).toHaveLength(2)
+  })
+
+  it('cópias pro plano com 1 lado (a média dos lados) e a conta da música, das cópias e do click contra o teto', async () => {
+    const hook = await openApp()
+    await load(hook, [['DRUMS.wav', 'estereo'], ['BASS.wav', 'bateria']], { bpm: 120, timeSignature: '4/4' })
+    await settled(hook)
+    const { req } = mem.requests.find((r) => r.req.kind === 'plano')!
+    if (req.kind !== 'plano') throw new Error(req.kind)
+    expect(req.channels.map((c) => c.data.length)).toEqual([1, 1])
+    const drums = hook.result.current.playlist[0].channels.find((c) => c.name === 'DRUMS')!
+    const mean = (i: number) => (drums.buffer.getChannelData(0)[i] + drums.buffer.getChannelData(1)[i]) / 2
+    for (const i of [0, 1, 5, 6, 12345]) expect(req.channels[0].data[0][i]).toBeCloseTo(mean(i), 6)
+    // A música (bateria estéreo e baixo de 20 s), as 2 cópias de 1 lado e o click mono de 20 s.
+    const n = 20 * SR * 4
+    expect(mem.fitsCalls).toContainEqual([2 * n + n + 2 * n + n, 'ipad'])
+    expect(hook.result.current.playlist[0].channels.some((c) => c.name === 'Click gerado')).toBe(true)
+  })
+
+  it('não cabe no teto: não copia, não pede o plano e não gera', async () => {
+    mem.fits = (bytes) => bytes !== 5 * 20 * SR * 4
+    const hook = await openApp()
+    await load(hook, [['DRUMS.wav', 'bateria'], ['BASS.wav', 'bateria']], { bpm: 120, timeSignature: '4/4' })
+    await wait(150)
+    await settled(hook)
+    expect(mem.fitsCalls).toContainEqual([5 * 20 * SR * 4, 'ipad'])
+    expect(mem.requests.filter((r) => r.req.kind === 'plano')).toHaveLength(0)
+    expect(hook.result.current.playlist[0].channels.map((c) => c.name)).toEqual(['DRUMS', 'BASS'])
   })
 })
 
