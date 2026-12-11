@@ -54,8 +54,12 @@ describe('ligações do palco novo', () => {
     expect(start).toBeGreaterThan(-1)
     const fn = app.slice(start, app.indexOf('\n  }', start))
     expect(fn).toMatch(/playlist\.find\(\(s\) => s\.id === songId\)/)
-    expect(fn).toMatch(/setTextPrompt\(\{ kind: 'rename', songId: song\.id, name: song\.name \}\)/)
-    expect(app).toMatch(/title="Renomear esta música"[\s\S]{0,300}renameSong\(songId, v\)/)
+    // Revisão da v1.4.32 (Minor 1): com uma pergunta aberta, o lápis de outra música não troca a
+    // música do diálogo; o diálogo é montado de novo por música (key) e o título leva o nome.
+    expect(fn).toMatch(/const \{ title \} = splitSongName\(song\)/)
+    expect(fn).toMatch(/setTextPrompt\(\(open\) => open \?\? \{ kind: 'rename', songId: song\.id, name: song\.name, title \}\)/)
+    expect(app).toMatch(/<TextPromptDialog\s+key=\{textPrompt\.songId\}\s+title=\{`Renomear \$\{textPrompt\.title\}`\}[\s\S]{0,300}renameSong\(songId, v\)/)
+    expect(app).not.toContain('title="Renomear esta música"')
   })
 
   it('o palco novo define e redefine o tom original com a ação do palco antigo (setOriginalKey e tom de volta pro 0)', () => {

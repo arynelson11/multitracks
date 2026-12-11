@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // v1.4.32: o lápis de cada música do REPERTÓRIOS abre o diálogo de renomear daquela música (aberta
 // ou não). As peças de verdade (o painel e o diálogo) montadas como o App monta: o estado do
-// diálogo guarda a id da música e o Salvar renomeia por ela (o renameSong do motor). O App inteiro
+// diálogo guarda a id da música, o lápis de outra música não troca o diálogo aberto, o diálogo
+// remonta por música (key) e o Salvar renomeia pela id (o renameSong do motor). O App inteiro
 // não monta no teste; a ligação no texto do App fica no appWiring.test.ts.
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -22,10 +23,11 @@ const INICIO: Song[] = [
 /** O pedaço do App: o painel, o estado do diálogo pela id e o renameSong. */
 function Palco({ onPanelClose }: { onPanelClose: () => void }) {
   const [playlist, setPlaylist] = useState(INICIO)
-  const [textPrompt, setTextPrompt] = useState<{ songId: string; name: string } | null>(null)
+  const [textPrompt, setTextPrompt] = useState<{ songId: string; name: string; title: string } | null>(null)
   const promptRenameSong = (songId: string) => {
     const song = playlist.find((s) => s.id === songId)
-    if (song) setTextPrompt({ songId: song.id, name: song.name })
+    if (!song) return
+    setTextPrompt((open) => open ?? { songId: song.id, name: song.name, title: song.name })
   }
   const renameSong = (id: string, name: string) => setPlaylist((list) => list.map((s) => (s.id === id ? { ...s, name } : s)))
   return (
@@ -37,7 +39,8 @@ function Palco({ onPanelClose }: { onPanelClose: () => void }) {
       />
       {textPrompt && (
         <TextPromptDialog
-          title="Renomear esta música" label="Nome da música" initialValue={textPrompt.name}
+          key={textPrompt.songId}
+          title={`Renomear ${textPrompt.title}`} label="Nome da música" initialValue={textPrompt.name}
           validate={songNameError} onCancel={() => setTextPrompt(null)}
           onSubmit={(v) => { const { songId } = textPrompt; setTextPrompt(null); renameSong(songId, v) }}
         />
@@ -56,11 +59,11 @@ describe('renomear pelo lápis do REPERTÓRIOS', () => {
     const lapis = screen.getByRole('button', { name: 'Renomear Ousado Amor' })
     lapis.focus()
     fireEvent.click(lapis)
-    expect(screen.getByRole('dialog', { name: 'Renomear esta música' })).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: 'Renomear Ousado Amor' })).toBeTruthy()
     expect(campo().value).toBe('Ousado Amor')
     fireEvent.change(campo(), { target: { value: '  Ousado Amor (ao vivo) ' } })
     fireEvent.submit(campo().form!)
-    expect(screen.queryByRole('dialog', { name: 'Renomear esta música' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: /^Renomear/ })).toBeNull()
     expect(screen.getByRole('button', { name: 'Renomear Ousado Amor (ao vivo)' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Renomear Fé' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Renomear Eu era Órfão' })).toBeTruthy()
@@ -77,7 +80,7 @@ describe('renomear pelo lápis do REPERTÓRIOS', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Renomear Eu era Órfão' }))
     fireEvent.change(campo(), { target: { value: 'Outro nome' } })
     fireEvent.keyDown(campo(), { key: 'Escape' })
-    expect(screen.queryByRole('dialog', { name: 'Renomear esta música' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: /^Renomear/ })).toBeNull()
     expect(onPanelClose).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Renomear Eu era Órfão' })).toBeTruthy()
     // Sem o diálogo, o Esc volta a fechar o painel.
@@ -92,5 +95,25 @@ describe('renomear pelo lápis do REPERTÓRIOS', () => {
     fireEvent.submit(campo().form!)
     expect(screen.getByRole('alert')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Renomear Fé' })).toBeTruthy()
+  })
+
+  // Revisão da v1.4.32 (Minor 1): com o diálogo aberto pra A, o lápis de B (pelo teclado, antes
+  // do Tab preso) trocava a música do diálogo e mantinha o texto de A: o Salvar dava a B o nome de A.
+  it('o lápis de outra música com o diálogo aberto não troca a música: o Salvar renomeia só a de antes', () => {
+    render(<Palco onPanelClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Renomear Fé' }))
+    expect(screen.getByRole('dialog', { name: 'Renomear Fé' })).toBeTruthy()
+    fireEvent.change(campo(), { target: { value: 'Fé (versão nova)' } })
+    // O lápis de B, ainda na página por baixo do diálogo.
+    fireEvent.click(screen.getByRole('button', { name: 'Renomear Eu era Órfão' }))
+    expect(screen.getByRole('dialog', { name: 'Renomear Fé' })).toBeTruthy()
+    expect(campo().value).toBe('Fé (versão nova)')
+    fireEvent.submit(campo().form!)
+    expect(screen.getByRole('button', { name: 'Renomear Fé (versão nova)' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Renomear Eu era Órfão' })).toBeTruthy()
+    // Fechado, o lápis de B abre o diálogo de B com o nome de B (o diálogo remonta por música).
+    fireEvent.click(screen.getByRole('button', { name: 'Renomear Eu era Órfão' }))
+    expect(screen.getByRole('dialog', { name: 'Renomear Eu era Órfão' })).toBeTruthy()
+    expect(campo().value).toBe('Eu era Órfão')
   })
 })

@@ -519,7 +519,7 @@ export default function App() {
   const [isSaving, setIsSaving] = useState(false)
   // Pergunta de uma linha do próprio app (o Electron não tem window.prompt): renomear a música (do
   // menu FAIXAS e do lápis de cada música no REPERTÓRIOS) e o BPM do metrônomo infinito, nos dois palcos.
-  const [textPrompt, setTextPrompt] = useState<{ kind: 'metronome' } | { kind: 'rename'; songId: string; name: string } | null>(null)
+  const [textPrompt, setTextPrompt] = useState<{ kind: 'metronome' } | { kind: 'rename'; songId: string; name: string; title: string } | null>(null)
   const [isKeyPickerOpen, setIsKeyPickerOpen] = useState(false)
   const [isPrecountOpen, setIsPrecountOpen] = useState(false)
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false)
@@ -665,10 +665,14 @@ export default function App() {
   const clampToSong = (t: number) => Math.max(0, Math.min(duration || 0, Number.isFinite(t) ? t : 0))
   const promptEndlessMetronome = () => setTextPrompt({ kind: 'metronome' })
   // Renomear uma música do repertório pelo id (aberta ou não): o mesmo diálogo e o mesmo renameSong
-  // do "Renomear esta música" do menu FAIXAS, que antes só valia pra música aberta.
+  // do "Renomear esta música" do menu FAIXAS, que antes só valia pra música aberta. Com uma pergunta
+  // já aberta, nada muda (o lápis de outra música não troca a música do diálogo aberto). O título
+  // leva o nome como a lista mostra ("Renomear <nome>"); o campo, o nome inteiro guardado.
   const promptRenameSong = (songId: string) => {
     const song = playlist.find((s) => s.id === songId)
-    if (song) setTextPrompt({ kind: 'rename', songId: song.id, name: song.name })
+    if (!song) return
+    const { title } = splitSongName(song)
+    setTextPrompt((open) => open ?? { kind: 'rename', songId: song.id, name: song.name, title })
   }
 
   // ── Livre no palco e no repertório (Parte 3, D4 com a Ruling R10) ──
@@ -2993,7 +2997,8 @@ export default function App() {
       )}
       {textPrompt?.kind === 'rename' && (
         <TextPromptDialog
-          title="Renomear esta música" label="Nome da música" initialValue={textPrompt.name}
+          key={textPrompt.songId}
+          title={`Renomear ${textPrompt.title}`} label="Nome da música" initialValue={textPrompt.name}
           validate={songNameError} onCancel={() => setTextPrompt(null)}
           onSubmit={(v) => { const { songId } = textPrompt; setTextPrompt(null); renameSong(songId, v) }}
         />

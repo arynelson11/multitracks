@@ -127,6 +127,38 @@ describe('Metrônomo: Gerar click IA', () => {
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
   })
 
+  // Revisão da v1.4.32 (Minor 3): o aviso velho ficava junto do resultado novo e na música nova.
+  it('o aviso de falha sai na análise nova (½×, 2×, Gerar click IA) e não aparece em outra música', async () => {
+    const AVISO = 'O click não entrou na música. Tente de novo.'
+    const onAddClick = vi.fn<(file: File) => Promise<Channel | null>>(async () => null)
+    const { trocar } = abrir({ onAddClick })
+    const falhar = async () => {
+      await vi.waitFor(() => expect(texto()).toContain('BPM'))
+      await act(async () => { fireEvent.click(noResultado('Inserir click')) })
+      await vi.waitFor(() => expect(screen.getByRole('alert').textContent).toBe(AVISO))
+    }
+    await gerarIA()
+    await falhar()
+    // ½× refaz a análise: o resultado novo vem sem o aviso de antes.
+    await act(async () => { fireEvent.click(noResultado('½×')) })
+    await vi.waitFor(() => expect(texto()).toContain('BPM 67.5'))
+    expect(screen.queryByRole('alert')).toBeNull()
+    await falhar()
+    await act(async () => { fireEvent.click(noResultado('2×')) })
+    await vi.waitFor(() => expect(texto()).toContain('BPM 135.0'))
+    expect(screen.queryByRole('alert')).toBeNull()
+    await falhar()
+    await act(async () => { fireEvent.click(botao('Gerar click IA')) })
+    await vi.waitFor(() => expect(detect).toHaveBeenCalledTimes(4))
+    await vi.waitFor(() => expect(texto()).toContain('BPM 135.0'))
+    expect(screen.queryByRole('alert')).toBeNull()
+    // O aviso é da música em que aconteceu: outra música não mostra.
+    await falhar()
+    trocar({ playlistCurrentSong: song({ id: 's2', bpm: 90, channels: [channel('k2', 'Drums')] }) })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(texto()).not.toContain(AVISO)
+  })
+
   it('Inserir click: a geração que falha mostra o aviso na janela, sem alert', async () => {
     generate.mockImplementationOnce(async () => { throw new Error('Click sample not found: x') })
     vi.spyOn(console, 'error').mockImplementation(() => {})

@@ -183,8 +183,9 @@ export function MetronomeModal({ isOpen, onClose, playlistCurrentSong, onAddClic
   // Click gerado que não entrou porque a música mudou no meio (fica até a próxima geração).
   const [discarded, setDiscarded] = useState(false);
   // Click que não entrou ou não foi gerado: o aviso dentro da janela (no lugar do alert, que trava
-  // a janela no app de computador). Fica até a próxima tentativa.
-  const [failure, setFailure] = useState<string | null>(null);
+  // a janela no app de computador). É da música em que aconteceu (como o resultado do click IA) e
+  // sai na próxima tentativa: gerar de novo, analisar, ½×, 2× ou Gerar click IA.
+  const [failure, setFailure] = useState<{ songId: string | undefined; text: string } | null>(null);
   const [auto, setAuto] = useState<AutoState>({ step: 'parado' });
 
   // Click library selection (persisted in localStorage)
@@ -196,6 +197,8 @@ export function MetronomeModal({ isOpen, onClose, playlistCurrentSong, onAddClic
   const timeSignature: TimeSignature = meter.songId === songId ? meter.ts : initialMeter(songId, initialSignature);
   // Só o resultado desta música aparece (e só ele pode ser inserido).
   const shownAuto: AutoState = auto.step !== 'parado' && auto.songId === songId ? auto : PARADO;
+  // O aviso de falha também só aparece na música em que aconteceu.
+  const shownFailure = failure && failure.songId === songId ? failure.text : null;
 
   // Música e "tocando" de agora, pra quem volta de um await (a análise e o click gerado).
   const liveRef = useRef({ songId, isPlaying });
@@ -317,10 +320,10 @@ export function MetronomeModal({ isOpen, onClose, playlistCurrentSong, onAddClic
       }
       const file = new File([blob], `Click_${clickSel.type}_${bpm}bpm.wav`, { type: 'audio/wav' });
       added = await addToSong(file);
-      if (!added) setFailure(NOT_ADDED_TEXT);
+      if (!added) setFailure({ songId: forSong, text: NOT_ADDED_TEXT });
     } catch (e) {
       console.error(e);
-      setFailure(generateErrorText(e));
+      setFailure({ songId: forSong, text: generateErrorText(e) });
     } finally {
       setIsSynthesizing(false);
       setStatusMsg('');
@@ -338,6 +341,8 @@ export function MetronomeModal({ isOpen, onClose, playlistCurrentSong, onAddClic
   const analyze = async (nearBpm?: number) => {
     if (!playlistCurrentSong || isPlaying) return;
     setActiveTab('ai');
+    // Análise nova (Gerar click IA, ½×, 2×...): o aviso da tentativa de antes sai.
+    setFailure(null);
     setIsSynthesizing(true);
     setStatusMsg(nearBpm ? `Refazendo a grade em ${formatBpm(nearBpm)} BPM...` : 'Analisando o tempo da música...');
     const forSong = songId;
@@ -374,10 +379,10 @@ export function MetronomeModal({ isOpen, onClose, playlistCurrentSong, onAddClic
         return;
       }
       added = await addToSong(new File([blob], `Click_IA_${formatBpm(plan.detection.bpm)}bpm.wav`, { type: 'audio/wav' }));
-      if (!added) setFailure(NOT_ADDED_TEXT);
+      if (!added) setFailure({ songId: forSong, text: NOT_ADDED_TEXT });
     } catch (e) {
       console.error(e);
-      setFailure(generateErrorText(e));
+      setFailure({ songId: forSong, text: generateErrorText(e) });
     } finally {
       setIsSynthesizing(false);
       setStatusMsg('');
@@ -490,9 +495,9 @@ export function MetronomeModal({ isOpen, onClose, playlistCurrentSong, onAddClic
           <Notice tone="alert" role="status">{DISCARDED_TEXT}</Notice>
         )}
         {/* Rola até o aviso quando ele surge (o Inserir click fica embaixo, no resultado). */}
-        {failure && !isSynthesizing && (
+        {shownFailure && !isSynthesizing && (
           <div ref={revealResult}>
-            <Notice tone="alert" role="alert">{failure}</Notice>
+            <Notice tone="alert" role="alert">{shownFailure}</Notice>
           </div>
         )}
 
