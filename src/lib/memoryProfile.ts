@@ -1,17 +1,21 @@
 // Perfil de pouca memória (juntar as faixas por família no celular e no iPad, T1 do plano de
-// 2026-11-29). Regra pura de que aparelho é, mais a leitura do aparelho de agora. Ninguém chama
-// ainda: a montagem por família (T3) liga só com o perfil.
+// 2026-11-29). Regra pura de que aparelho é, mais a leitura do aparelho de agora. O motor
+// (useAudioEngine) chama no começo da restauração e do carregamento: com o perfil, a música passa
+// pela montagem por família (src/audio/songAssembly.ts, T3).
 //
 // O teste do iPad é o mesmo do installPlatform: o iPadOS no Safari se apresenta como Mac, e a
 // diferença é a tela de toque (maxTouchPoints maior que 1, o iPad dá 5). O teclado e o trackpad
 // encaixados não mudam esse número, ao contrário do (pointer: coarse) do touchDevice, que vira fine.
 import { isElectron } from './desktop'
 import { installPlatformFrom } from './installPlatform'
+import type { MemoryClass } from './memoryBudget'
 
 export type DeviceClass = 'computador' | 'ipad' | 'celular'
 
 // Chave de teste no armazenamento local: "on" liga o perfil e "off" desliga, em qualquer aparelho
-// (o verify-pitch e o QA usam). Sem efeito no app de computador. Outro valor não força nada.
+// (o verify-pitch e o QA usam). "on-group" (T3) liga o perfil e junta as famílias sempre, mesmo com
+// a música cabendo no teto: o cenário FAMILIA do verify-pitch usa faixas curtas, que sempre cabem.
+// Sem efeito no app de computador. Outro valor não força nada.
 export const MEMORY_PROFILE_KEY = 'ps-memory-profile'
 
 // O app de computador nunca entra no perfil, mesmo com toque emulado ou num user agent estranho.
@@ -32,27 +36,51 @@ export function deviceClass(ua: string, maxTouchPoints: number): DeviceClass {
   return 'computador'
 }
 
+type ForcedProfile = 'on' | 'off' | 'on-group'
+
 // A chave de teste. Armazenamento que falta ou lança (aba privada) conta como sem chave.
-function forcedProfile(): boolean | null {
+function forcedProfile(): ForcedProfile | null {
   let raw: string | null = null
   try {
     raw = localStorage.getItem(MEMORY_PROFILE_KEY)
   } catch {
     return null
   }
-  if (raw === 'on') return true
-  if (raw === 'off') return false
-  return null
+  return raw === 'on' || raw === 'off' || raw === 'on-group' ? raw : null
+}
+
+// O aparelho de agora pelo navigator (sem navigator, computador).
+function deviceNow(): DeviceClass {
+  if (typeof navigator === 'undefined') return 'computador'
+  return deviceClass(navigator.userAgent ?? '', navigator.maxTouchPoints ?? 0)
 }
 
 /**
  * O aparelho de agora está no perfil de pouca memória? Nunca no app de computador. Fora dele, a
- * chave de teste decide quando tem "on" ou "off"; sem ela, liga no iPad e no celular.
+ * chave de teste decide quando tem "on", "on-group" ou "off"; sem ela, liga no iPad e no celular.
  */
 export function lowMemoryProfile(): boolean {
   if (isElectron) return false
   const forced = forcedProfile()
-  if (forced !== null) return forced
+  if (forced !== null) return forced !== 'off'
   if (typeof navigator === 'undefined') return false
-  return deviceClass(navigator.userAgent ?? '', navigator.maxTouchPoints ?? 0) !== 'computador'
+  return deviceNow() !== 'computador'
+}
+
+/**
+ * A classe do teto de memória do aparelho de agora (CEILING_MB em memoryBudget.ts), ou nulo fora do
+ * perfil. Com a chave de teste ligando o perfil num computador, vale o teto do iPad (Ruling T1-chave).
+ */
+export function memoryClassNow(): MemoryClass | null {
+  if (!lowMemoryProfile()) return null
+  const cls = deviceNow()
+  return cls === 'computador' ? 'ipad' : cls
+}
+
+/**
+ * Juntar as famílias mesmo com a música cabendo: só com a chave de teste em "on-group" (o cenário
+ * FAMILIA do verify-pitch) e nunca no app de computador. No uso normal, juntar depende da conta.
+ */
+export function forceGroupingNow(): boolean {
+  return !isElectron && forcedProfile() === 'on-group'
 }

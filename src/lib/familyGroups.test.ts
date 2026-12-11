@@ -3,10 +3,10 @@
 // família de uma faixa só sem grupo. A tabela tem de bater com as classes de cor do mixer.
 import { describe, expect, it } from 'vitest'
 import { channelFamily, FAMILY_COLOR, resolveChannelRole, type ChannelFamily, type ChannelIdentity } from './channelNames'
-import { GROUPS, groupChannelId, groupKeyFor, isGroupChannelId, planGroups, type GroupKey, type GroupMember } from './familyGroups'
+import { GROUPS, groupChannelId, groupKeyFor, groupMemberOf, isGroupChannelId, planGroups, type GroupKey } from './familyGroups'
 
-// Como a montagem vai ler cada faixa: a família e o papel pelas regras do mixer.
-const member = (ch: ChannelIdentity): GroupMember => ({ id: ch.id, family: channelFamily(ch), role: resolveChannelRole(ch) })
+// Como a montagem lê cada faixa: a família e o papel pelas regras do mixer (groupMemberOf, T3).
+const member = groupMemberOf
 const keyOf = (ch: ChannelIdentity) => {
   const m = member(ch)
   return groupKeyFor(m.family, m.role)
@@ -56,6 +56,17 @@ describe('GROUPS', () => {
       expect(group.families, group.label).toContain(channelFamily(ch))
       expect(keyOf(ch), group.label).toBe(key)
     }
+  })
+})
+
+describe('groupMemberOf (T3)', () => {
+  it('a família pelo channelFamily e o papel pelo resolveChannelRole, com o papel manual e o nome do usuário', () => {
+    expect(groupMemberOf({ id: 'a', name: 'BASS_1' })).toEqual({ id: 'a', family: 'baixo', role: 'normal' })
+    expect(groupMemberOf({ id: 'b', name: 'CLICK 13' })).toEqual({ id: 'b', family: 'click', role: 'click' })
+    expect(groupMemberOf({ id: 'c', name: 'Faixa 7', customName: 'Contralto' })).toEqual({ id: 'c', family: 'backing', role: 'normal' })
+    expect(groupMemberOf({ id: 'd', name: 'BASS_1', role: 'guide' })).toEqual({ id: 'd', family: 'guia', role: 'guide' })
+    const ch = { id: 'e', name: 'Strings Hi', srcIdx: 4 }
+    expect(groupMemberOf(ch)).toEqual({ id: 'e', family: channelFamily(ch), role: resolveChannelRole(ch) })
   })
 })
 

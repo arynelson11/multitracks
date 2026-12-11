@@ -1,11 +1,13 @@
 // A conta do peso da música na memória e os tetos por classe de aparelho (T1 do perfil de pouca
-// memória, plano de 2026-11-29). Puro, e ninguém chama ainda: a T5 faz a conta antes de decodificar.
+// memória, plano de 2026-11-29). Puro. O motor faz a conta na montagem por família (T3): junta só
+// quando a música faixa por faixa passa do teto.
 //
 // O áudio decodificado fica em Float32 (4 bytes por amostra), na taxa do contexto de áudio. MB aqui
 // é 1.000.000 de bytes, a mesma conta do levantamento: 6:00 a 48 kHz dá 69 MB por lado e 138 MB
 // por faixa estéreo.
 import { planGroups, type GroupMember } from './familyGroups'
 import type { DeviceClass } from './memoryProfile'
+import type { OutputPlan } from './stageContracts'
 
 // Classe da saída. Lado fixo ("Click e Guia separados", o "trocado" e o "Tudo junto" com o pan
 // automático): a VS vai inteira pra um lado e o grupo monta com 1 lado. Knob ("Tudo junto" sem o
@@ -15,6 +17,16 @@ export type PanClass = 'fixo' | 'knob'
 export type MemoryClass = Exclude<DeviceClass, 'computador'>
 
 export const GROUP_SIDES: Readonly<Record<PanClass, number>> = Object.freeze({ fixo: 1, knob: 2 })
+
+/**
+ * A classe da saída pelo plano e pelo pan automático, com a mesma regra do pan efetivo do motor
+ * (channelPanFor e effectivePan em outputPlan.ts): em "Click e Guia separados" (e o trocado) a VS
+ * vai pro lado dela, e em "Tudo junto" com o pan automático vai pro lado do PA; nos dois o knob não
+ * vale e a classe é `fixo`. "Tudo junto" sem o pan automático e a VS de "4 ou mais" usam o knob.
+ */
+export function panClassFor(plan: Pick<OutputPlan, 'mode'>, autoPan: boolean): PanClass {
+  return plan.mode === 'split2' || (plan.mode === 'stereo' && autoPan) ? 'fixo' : 'knob'
+}
 
 // Tetos provisórios, num lugar só, até a medida no iPad 9 (Fase 0 da T5).
 export const CEILING_MB: Readonly<Record<MemoryClass, number>> = Object.freeze({ ipad: 1100, celular: 700 })

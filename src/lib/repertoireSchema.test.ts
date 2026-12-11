@@ -497,4 +497,35 @@ describe('gravação pelas faixas originais (juntar por família, T2)', () => {
       .toStrictEqual({ ...registro, familyMix: { bateria: { volume: 0.5, muted: false } } })
     expect(migrateSavedSong(noAparelho(registro))).toStrictEqual(registro)
   })
+
+  // Ruling T2-M2 (T3): a saída do grupo na aba Buses fica lembrada, só quando não é a "1/2".
+  it('a saída do grupo (bus) entra na mistura só quando é 1 ou 2, e passa pela regra na abertura', () => {
+    const song = montada({ channels: [vivo(byId('k')), grupo('bateria', 'Bateria', { bus: '2' }), grupo('guitarras', 'Guitarras', { bus: '1/2' }), grupo('teclados', 'Teclados', { bus: '1', pan: -0.5 })] })
+    const salvo = toSavedSong(song)
+    expect(salvo.familyMix).toStrictEqual({ bateria: { volume: 1, muted: false, bus: '2' }, guitarras: { volume: 1, muted: false }, teclados: { volume: 1, muted: false, pan: -0.5, bus: '1' } })
+    expect(migrateSavedSong(noAparelho(salvo)).familyMix).toStrictEqual(salvo.familyMix)
+    expect(sanitizeFamilyMix({ bateria: { volume: 1, muted: false, bus: '1/2' }, baixo: { volume: 1, muted: false, bus: '3' }, vozes: { volume: 1, muted: false, bus: 2 } }))
+      .toStrictEqual({ bateria: { volume: 1, muted: false }, baixo: { volume: 1, muted: false }, vozes: { volume: 1, muted: false } })
+  })
+
+  // Ruling T2-M1 (T3): o .zip nunca grava grupo; o canal que chega com id de grupo (manifest de fora
+  // ou mexido à mão) fica, com um id novo, e o mapa diz de qual arquivo do ZIP vem o áudio dele.
+  it('canal do ZIP com id de grupo ganha id novo e o mapa aponta o arquivo de áudio dele', () => {
+    const renamed = new Map<string, string>()
+    let n = 0
+    const entry: SavedSong = { ...registro, channels: [orig('k', 'Click'), orig(gid('bateria'), 'Bateria'), orig('x:grupo:qualquer', 'Loop')] }
+    const out = migrateManifestSong(entry, { newId: () => `novo-${++n}`, renamed })
+    expect(out.channels.map((c) => c.id)).toEqual(['k', 'novo-1', 'novo-2'])
+    expect([...renamed]).toEqual([['novo-1', gid('bateria')], ['novo-2', 'x:grupo:qualquer']])
+    expect(out.channels[1]).toMatchObject({ name: 'Bateria', volume: 1, muted: false })
+    semGrupo(out.channels.map((c) => c.id))
+    // Idempotente: de novo, nada muda e nada é renomeado.
+    const again = new Map<string, string>()
+    expect(migrateManifestSong(out, { renamed: again })).toStrictEqual(out)
+    expect(again.size).toBe(0)
+    // Sem opções, o id novo é um uuid.
+    const semOpts = migrateManifestSong(entry)
+    semGrupo(semOpts.channels.map((c) => c.id))
+    expect(new Set(semOpts.channels.map((c) => c.id)).size).toBe(3)
+  })
 })

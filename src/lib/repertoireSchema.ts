@@ -76,11 +76,15 @@ export interface SavedSong {
   schemaVersion?: number
 }
 
-/** Mistura de um grupo: o fader e o mute dele, e o pan do knob quando sai do centro. */
+/**
+ * Mistura de um grupo: o fader e o mute dele, o pan do knob quando sai do centro e a saída da aba
+ * Buses quando não é a "1/2" (Ruling T2-M2).
+ */
 export interface FamilyMixEntry {
   volume: number
   muted: boolean
   pan?: number
+  bus?: '1' | '2'
 }
 export type FamilyMix = Partial<Record<GroupKey, FamilyMixEntry>>
 
@@ -176,7 +180,14 @@ function liveFamilyMixField(song: SongLike): Pick<SavedSong, 'familyMix'> {
   const mix: Record<string, unknown> = {}
   for (const ch of song.channels) {
     const key = GROUP_KEYS.find((k) => groupChannelId(song.id, k) === ch.id)
-    if (key) mix[key] = { volume: ch.volume, muted: ch.muted, ...(isFiniteNumber(ch.pan) && ch.pan !== 0 ? { pan: ch.pan } : {}) }
+    if (key) {
+      mix[key] = {
+        volume: ch.volume,
+        muted: ch.muted,
+        ...(isFiniteNumber(ch.pan) && ch.pan !== 0 ? { pan: ch.pan } : {}),
+        ...(ch.bus === '1' || ch.bus === '2' ? { bus: ch.bus } : {}),
+      }
+    }
   }
   return familyMixField(mix)
 }
@@ -188,8 +199,9 @@ function familyMixField(v: unknown): Pick<SavedSong, 'familyMix'> {
 
 /**
  * Mistura dos grupos que pode entrar no aparelho: só as chaves do GROUPS, fader em número finito e
- * não negativo, mute em sim ou não e o pan, quando vem, em número finito (fora disso ele sai e o
- * grupo fica no centro). Grupo estragado sai; sem nenhum bom, nada.
+ * não negativo, mute em sim ou não, o pan, quando vem, em número finito (fora disso ele sai e o
+ * grupo fica no centro) e a saída só "1" ou "2" (outra sai e o grupo fica na "1/2"). Grupo
+ * estragado sai; sem nenhum bom, nada.
  */
 export function sanitizeFamilyMix(v: unknown): FamilyMix | undefined {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined
@@ -197,9 +209,14 @@ export function sanitizeFamilyMix(v: unknown): FamilyMix | undefined {
   for (const key of GROUP_KEYS) {
     const entry = (v as Record<string, unknown>)[key]
     if (!entry || typeof entry !== 'object') continue
-    const { volume, muted, pan } = entry as { volume?: unknown; muted?: unknown; pan?: unknown }
+    const { volume, muted, pan, bus } = entry as { volume?: unknown; muted?: unknown; pan?: unknown; bus?: unknown }
     if (!isFiniteNumber(volume) || volume < 0 || typeof muted !== 'boolean') continue
-    out[key] = isFiniteNumber(pan) ? { volume, muted, pan } : { volume, muted }
+    out[key] = {
+      volume,
+      muted,
+      ...(isFiniteNumber(pan) ? { pan } : {}),
+      ...(bus === '1' || bus === '2' ? { bus } : {}),
+    }
   }
   return Object.keys(out).length > 0 ? out : undefined
 }
@@ -277,15 +294,32 @@ function sanitizeManifestChannel(ch: SavedChannel): SavedChannel {
   return out
 }
 
+// O canal do ZIP com id de grupo (`:grupo:`, Ruling T2-M1): o .zip nunca grava grupo, então é um
+// manifest de fora ou mexido à mão. O canal fica, com um id novo (o áudio dele também, pelo mapa
+// `renamed`: id novo pro id do arquivo dentro do ZIP); com o id de grupo, o primeiro save tiraria
+// ele do registro e a faixa sumiria.
+function withoutGroupId(ch: SavedChannel, opts: ManifestMigrateOptions): SavedChannel {
+  if (!isGroupChannelId(ch.id)) return ch
+  const id = (opts.newId ?? (() => crypto.randomUUID()))()
+  opts.renamed?.set(id, ch.id)
+  return { ...ch, id }
+}
+
+/** `newId`: o gerador do id novo (padrão, uuid). `renamed`: recebe id novo -> id do arquivo no ZIP. */
+export interface ManifestMigrateOptions {
+  newId?: () => string
+  renamed?: Map<string, string>
+}
+
 // Música lida do manifest.json de um ZIP importado. O manifest da versão antiga
 // não tem channelOrder nem srcIdx: a ordem do arquivo é a que o usuário deixou,
 // então ela fica manual em vez de virar a ordem padrão. O ZIP não leva a grade (nem
 // marcadores nem tom): a que vier num manifest mexido à mão sai, e a grade é lida de
 // novo do click depois do import. Idempotente.
-export function migrateManifestSong(entry: SavedSong): SavedSong {
+export function migrateManifestSong(entry: SavedSong, opts: ManifestMigrateOptions = {}): SavedSong {
   const out: SavedSong = {
     ...entry,
-    channels: Array.isArray(entry.channels) ? entry.channels.map(sanitizeManifestChannel) : entry.channels,
+    channels: Array.isArray(entry.channels) ? entry.channels.map((ch) => withoutGroupId(sanitizeManifestChannel(ch), opts)) : entry.channels,
     channelOrder: entry.channelOrder ?? 'manual',
     schemaVersion: REPERTOIRE_SCHEMA_VERSION,
   }

@@ -2,14 +2,14 @@
 // por faixa e com as famílias juntas, pela classe da saída (lado fixo: grupo de 1 lado; knob: de 2),
 // e os tetos provisórios por classe de aparelho. MB aqui é 1.000.000 de bytes, a conta do levantamento.
 import { describe, expect, it } from 'vitest'
-import { channelFamily, resolveChannelRole, type ChannelIdentity } from './channelNames'
-import type { GroupMember } from './familyGroups'
-import { bytesFor, CEILING_MB, estimateSong, fits, GROUP_SIDES } from './memoryBudget'
+import { autoPanFor } from './channelRoles'
+import { groupMemberOf, type GroupMember } from './familyGroups'
+import { bytesFor, CEILING_MB, estimateSong, fits, GROUP_SIDES, panClassFor } from './memoryBudget'
+import { DEFAULT_OUTPUTS, effectivePan, planOutputs } from './outputPlan'
+import type { OutputSettings } from './stageContracts'
 
-const member = (id: string, name: string): GroupMember => {
-  const ch: ChannelIdentity = { id, name }
-  return { id, family: channelFamily(ch), role: resolveChannelRole(ch) }
-}
+// A mesma conta da montagem (groupMemberOf, T3).
+const member = (id: string, name: string): GroupMember => groupMemberOf({ id, name })
 
 // A Boa Parte (o iPad 9 do dono trava com ela): 17 faixas, 6:00.
 const A_BOA_PARTE: GroupMember[] = [
@@ -113,5 +113,46 @@ describe('estimateSong', () => {
 
   it('música sem faixa nenhuma', () => {
     expect(estimateSong([], 360, 48_000)).toEqual({ perTrack: 0, grouped: { fixo: 0, knob: 0 }, groupedChannels: 0 })
+  })
+})
+
+describe('panClassFor (T3: a classe da saída da montagem)', () => {
+  const outputs = (mode: OutputSettings['mode'], earOnSecond = false): OutputSettings => ({ mode, earOnSecond, multi: { ...DEFAULT_OUTPUTS.multi } })
+  // O pan que o motor põe no panner de uma faixa da VS (channelPanFor em useAudioEngine.ts).
+  const vsPan = (s: OutputSettings, channels: number, autoPan: boolean, knob: number) => {
+    const plan = planOutputs(s, channels)
+    return effectivePan(plan.mode === 'stereo' && autoPan ? autoPanFor({ id: 'b', name: 'Bass.wav' }, true).pan : knob, 'normal', plan)
+  }
+
+  it('lado fixo em "Click e Guia separados", no trocado e em "Tudo junto" com o pan automático', () => {
+    expect(panClassFor(planOutputs(outputs('split2'), 2), false)).toBe('fixo')
+    expect(panClassFor(planOutputs(outputs('split2', true), 2), true)).toBe('fixo')
+    expect(panClassFor(planOutputs(outputs('stereo'), 2), true)).toBe('fixo')
+    // "4 ou mais" numa placa de 2 canais cai em "Click e Guia separados".
+    expect(panClassFor(planOutputs(outputs('multi'), 2), false)).toBe('fixo')
+  })
+
+  it('knob em "Tudo junto" sem o pan automático e na VS de "4 ou mais"', () => {
+    expect(panClassFor(planOutputs(outputs('stereo'), 2), false)).toBe('knob')
+    expect(panClassFor(planOutputs(outputs('multi'), 8), false)).toBe('knob')
+    expect(panClassFor(planOutputs(outputs('multi'), 8), true)).toBe('knob')
+  })
+
+  it('bate com o pan efetivo do motor: no lado fixo a VS sai em ±1 com qualquer knob; no knob, o knob vale', () => {
+    const cases: [OutputSettings, number, boolean][] = []
+    for (const mode of ['stereo', 'split2', 'multi'] as const) {
+      for (const earOnSecond of [false, true]) for (const channels of [1, 2, 3, 8]) for (const autoPan of [false, true]) cases.push([outputs(mode, earOnSecond), channels, autoPan])
+    }
+    for (const [s, channels, autoPan] of cases) {
+      const cls = panClassFor(planOutputs(s, channels), autoPan)
+      const pans = [-1, -0.4, 0, 0.7, 1].map((knob) => vsPan(s, channels, autoPan, knob))
+      const tag = `${s.mode} ${s.earOnSecond ? 'trocado' : ''} ${channels} canais, pan automático ${autoPan}`
+      if (cls === 'fixo') {
+        expect(new Set(pans).size, tag).toBe(1)
+        expect(Math.abs(pans[0]), tag).toBe(1)
+      } else {
+        expect(pans, tag).toEqual([-1, -0.4, 0, 0.7, 1])
+      }
+    }
   })
 })

@@ -2,7 +2,7 @@
 // Perfil de pouca memória (juntar as faixas por família, T1): que aparelho é, pela mesma regra de
 // iPad do installPlatform, e a chave de teste ps-memory-profile, que nunca vale no app de computador.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { deviceClass, lowMemoryProfile, MEMORY_PROFILE_KEY, type DeviceClass } from './memoryProfile'
+import { deviceClass, forceGroupingNow, lowMemoryProfile, memoryClassNow, MEMORY_PROFILE_KEY, type DeviceClass } from './memoryProfile'
 import { isTouchDevice } from './touchDevice'
 
 const desktop = vi.hoisted(() => ({ isElectron: false }))
@@ -156,8 +156,64 @@ describe('lowMemoryProfile', () => {
     try {
       expect(typeof navigator).toBe('undefined')
       expect(lowMemoryProfile()).toBe(false)
+      expect(memoryClassNow()).toBe(null)
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+
+  // T3: a classe do teto e o "on-group" do cenário FAMILIA do verify-pitch.
+  it('memoryClassNow: nulo fora do perfil; ipad ou celular pelo aparelho; ipad com a chave no computador', () => {
+    setDevice(MAC_CHROME, 0)
+    expect(memoryClassNow()).toBe(null)
+    setDevice(IPAD_AS_MAC, 5)
+    setFinePointer()
+    expect(memoryClassNow()).toBe('ipad')
+    setDevice(IPHONE, 5)
+    expect(memoryClassNow()).toBe('celular')
+    setDevice(ANDROID_TABLET, 10)
+    expect(memoryClassNow()).toBe('ipad')
+    setDevice(MAC_CHROME, 0)
+    localStorage.setItem(MEMORY_PROFILE_KEY, 'on')
+    expect(memoryClassNow()).toBe('ipad')
+    localStorage.setItem(MEMORY_PROFILE_KEY, 'on-group')
+    expect(memoryClassNow()).toBe('ipad')
+    setDevice(IPHONE, 5)
+    localStorage.setItem(MEMORY_PROFILE_KEY, 'off')
+    expect(memoryClassNow()).toBe(null)
+  })
+
+  it('on-group liga o perfil e junta sempre; on, off, sem chave e os outros valores não forçam juntar', () => {
+    setDevice(MAC_CHROME, 0)
+    localStorage.setItem(MEMORY_PROFILE_KEY, 'on-group')
+    expect(lowMemoryProfile()).toBe(true)
+    expect(forceGroupingNow()).toBe(true)
+    setDevice(IPAD_AS_MAC, 5)
+    expect(forceGroupingNow()).toBe(true)
+    localStorage.removeItem(MEMORY_PROFILE_KEY)
+    expect(lowMemoryProfile()).toBe(true)
+    expect(forceGroupingNow()).toBe(false)
+    for (const value of ['on', 'off', '', 'ON', 'sim', '1', 'true', 'ON-GROUP', 'on-group ']) {
+      localStorage.setItem(MEMORY_PROFILE_KEY, value)
+      expect(forceGroupingNow(), value).toBe(false)
+    }
+  })
+
+  it('on-group não vale no app de computador', () => {
+    desktop.isElectron = true
+    setDevice(ELECTRON_MAC, 0)
+    localStorage.setItem(MEMORY_PROFILE_KEY, 'on-group')
+    expect(lowMemoryProfile()).toBe(false)
+    expect(memoryClassNow()).toBe(null)
+    expect(forceGroupingNow()).toBe(false)
+  })
+
+  it('o armazenamento que lança na leitura não força juntar', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('SecurityError')
+    })
+    setDevice(IPAD_AS_MAC, 5)
+    expect(forceGroupingNow()).toBe(false)
+    expect(memoryClassNow()).toBe('ipad')
   })
 })

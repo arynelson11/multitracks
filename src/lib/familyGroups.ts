@@ -1,5 +1,5 @@
 // A tabela das famílias que juntam no perfil de pouca memória (T1 do plano de 2026-11-29). Puro:
-// sem React nem Web Audio, e ninguém chama ainda (a montagem por família da T3 usa).
+// sem React nem Web Audio. A montagem por família (src/audio/songAssembly.ts, T3) usa.
 //
 // Os grupos são as classes de cor do mixer (FAMILY_COLOR em channelNames.ts, paleta aprovada pelo
 // dono em 2026-11-16): o teste confere que a tabela bate com elas. Click e Guia nunca juntam, cada
@@ -7,7 +7,7 @@
 // família de cada faixa vem do channelFamily (papel manual e nome do usuário valem), nunca só do
 // nome do arquivo. Família com uma faixa só não vira grupo: fica a faixa original, editável.
 import type { ChannelRole } from '../types'
-import type { ChannelFamily } from './channelNames'
+import { channelFamily, resolveChannelRole, type ChannelFamily, type ChannelIdentity } from './channelNames'
 
 export type GroupKey = 'bateria' | 'baixo' | 'violoes' | 'guitarras' | 'teclados' | 'vozes' | 'outros'
 
@@ -38,6 +38,15 @@ export interface GroupMember {
   id: string
   family: ChannelFamily
   role: ChannelRole
+}
+
+/**
+ * A faixa como a montagem e a conta do peso enxergam: a família pelo channelFamily e o papel pelo
+ * resolveChannelRole (papel manual e nome do usuário valem), sem precisar do áudio. A mesma conta
+ * pra montagem (songAssembly.ts) e pro teto (memoryBudget.ts).
+ */
+export function groupMemberOf(ch: ChannelIdentity): GroupMember {
+  return { id: ch.id, family: channelFamily(ch), role: resolveChannelRole(ch) }
 }
 
 export interface GroupPlan {
