@@ -1,7 +1,7 @@
 // Os textos da junção por família no palco (T4): a frase do EDITAR CANAIS diz o aparelho pela
 // plataforma (iPad, celular ou tablet), sem travessão.
 import { describe, expect, it } from 'vitest'
-import { FAMILY_MIXER_NOTE, FAMILY_PREPARING_NOTE, familyDeviceFor, familyEditNote } from './familyCopy'
+import { CRASHED_NOTE, FAMILY_MIXER_NOTE, FAMILY_PREPARING_NOTE, familyDeviceFor, familyEditNote, heldNote, RETRY_HELD_LABEL, TOO_BIG_NOTE } from './familyCopy'
 
 const TRAVESSAO = String.fromCharCode(0x2014)
 
@@ -20,6 +20,9 @@ describe('textos da junção por família', () => {
     expect(familyDeviceFor(ANDROID_PHONE, 5)).toBe('celular')
     expect(familyDeviceFor(ANDROID_TABLET, 10)).toBe('tablet')
     expect(familyDeviceFor(MAC_CHROME, 0)).toBe(null)
+    // O iPhone em "Solicitar site para computador" (T5): o lado menor da tela diz que é celular.
+    expect(familyDeviceFor(IPAD_AS_MAC, 5, 390)).toBe('celular')
+    expect(familyDeviceFor(IPAD_AS_MAC, 5, 810)).toBe('iPad')
   })
 
   it('a frase do EDITAR CANAIS em cada aparelho', () => {
@@ -33,5 +36,14 @@ describe('textos da junção por família', () => {
     expect(FAMILY_MIXER_NOTE).toBe('Faixas juntas por família pra caber na memória deste aparelho.')
     expect(FAMILY_PREPARING_NOTE).toBe('Preparando as multitracks...')
     for (const t of [FAMILY_MIXER_NOTE, FAMILY_PREPARING_NOTE, familyEditNote('iPad'), familyEditNote(null)]) expect(t).not.toContain(TRAVESSAO)
+  })
+})
+
+describe('avisos da música que não abre no aparelho (T5)', () => {
+  it('grande demais e a que caiu da última vez, sem travessão', () => {
+    expect(heldNote('grande')).toBe('Essa música é grande demais pra este aparelho. No computador ela abre normal.')
+    expect(heldNote('caiu')).toBe('Essa música não coube na memória deste aparelho da última vez.')
+    expect(RETRY_HELD_LABEL).toBe('Tentar abrir')
+    for (const t of [TOO_BIG_NOTE, CRASHED_NOTE, RETRY_HELD_LABEL]) expect(t).not.toContain(TRAVESSAO)
   })
 })

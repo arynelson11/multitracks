@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { autoPanFor } from './channelRoles'
 import { groupMemberOf, type GroupMember } from './familyGroups'
-import { bytesFor, CEILING_MB, estimateSong, fits, generatedClickBytes, GROUP_SIDES, panClassFor } from './memoryBudget'
+import { bytesFor, CEILING_MB, estimateSong, fits, generatedClickBytes, GROUP_SIDES, panClassFor, songFit } from './memoryBudget'
 import { DEFAULT_OUTPUTS, effectivePan, planOutputs } from './outputPlan'
 import type { OutputSettings } from './stageContracts'
 
@@ -175,5 +175,32 @@ describe('generatedClickBytes (T4: o click gerado no perfil, antes de copiar)', 
   it('faixa estéreo da música conta os 2 lados; sem plano e sem duração, só a música', () => {
     expect(generatedClickBytes([{ length: 100, numberOfChannels: 2 }], [], 0, 48000)).toBe(800)
     expect(generatedClickBytes([], [], 1, 48000)).toBe(48000 * 4)
+  })
+})
+
+describe('songFit (T5: faixa por faixa, juntando ou grande demais, com o pico da montagem)', () => {
+  // O arquivo WAV de 16 bits estéreo de 6:00 tem a metade do decodificado de 2 lados: 69,12 MB.
+  const WAV = SIDE_6MIN_48K
+  it('A Boa Parte: no iPad junta no lado fixo e é grande demais no knob; no celular, grande demais', () => {
+    // Lado fixo: 622 MB montada + 138 MB da faixa solta + 69 MB do arquivo = 829 MB.
+    expect(songFit(A_BOA_PARTE, 360, 48_000, 'fixo', 'ipad', WAV)).toBe('juntar')
+    // Knob: 968 + 207 = 1175 MB, acima dos 1100 do iPad (teto provisório até a Fase 0).
+    expect(songFit(A_BOA_PARTE, 360, 48_000, 'knob', 'ipad', WAV)).toBe('grande')
+    expect(songFit(A_BOA_PARTE, 360, 48_000, 'fixo', 'celular', WAV)).toBe('grande')
+  })
+
+  it('a música pequena abre faixa por faixa; o pico entra na conta de juntar', () => {
+    expect(songFit(A_BOA_PARTE, 20, 48_000, 'fixo', 'celular', 1000)).toBe('faixas')
+    // 1:40: faixa por faixa 652,8 MB, abaixo dos 700 do celular; com o pico (38,4 MB da faixa solta e
+    // 19,2 MB do arquivo) passa deles e junta.
+    const side = 100 * 48_000 * 4
+    expect(estimateSong(A_BOA_PARTE, 100, 48_000).perTrack).toBe(17 * 2 * side)
+    expect(fits(17 * 2 * side, 'celular')).toBe(true)
+    expect(songFit(A_BOA_PARTE, 100, 48_000, 'fixo', 'celular', side)).toBe('juntar')
+  })
+
+  it('sem duração (música nova antes da 1ª faixa) só conta o arquivo; arquivo inválido não soma', () => {
+    expect(songFit(A_BOA_PARTE, 0, 48_000, 'fixo', 'celular', 1000)).toBe('faixas')
+    expect(songFit(A_BOA_PARTE, 360, 48_000, 'fixo', 'ipad', Number.NaN)).toBe('juntar')
   })
 })

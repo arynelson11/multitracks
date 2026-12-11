@@ -91,3 +91,21 @@ export function generatedClickBytes(channels: readonly DecodedSize[], planSource
   const copies = planSources.reduce((sum, b) => sum + Math.max(0, b.length) * BYTES_PER_SAMPLE, 0)
   return held + copies + bytesFor(clickSeconds, sampleRate, 1)
 }
+
+/** Como a música abre no perfil (T5): faixa por faixa, com as famílias juntas, ou grande demais (o aviso). */
+export type SongFit = 'faixas' | 'juntar' | 'grande'
+
+/**
+ * A decisão da música no perfil de pouca memória, antes de decodificar (pela duração do registro) ou
+ * na primeira faixa (música nova). A conta é o que fica na memória (faixa por faixa, 2 lados cada; ou
+ * juntando, pela classe da saída) mais o pico da montagem: uma faixa decodificada solta (2 lados) e o
+ * arquivo dela (o maior da música, lido inteiro antes do decode). Cabe faixa por faixa: abre assim;
+ * senão, cabe juntando: junta; senão, grande demais.
+ */
+export function songFit(channels: readonly GroupMember[], seconds: number, sampleRate: number, panClass: PanClass, cls: MemoryClass, largestFileBytes: number): SongFit {
+  const estimate = estimateSong(channels, seconds, sampleRate)
+  const peak = bytesFor(seconds, sampleRate, TRACK_SIDES) + (Number.isFinite(largestFileBytes) && largestFileBytes > 0 ? largestFileBytes : 0)
+  if (fits(estimate.perTrack + peak, cls)) return 'faixas'
+  if (fits(estimate.grouped[panClass] + peak, cls)) return 'juntar'
+  return 'grande'
+}

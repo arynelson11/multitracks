@@ -60,6 +60,40 @@ describe('deviceClass', () => {
   })
 })
 
+// T5 (minor M1 da T1): o iPhone em "Solicitar site para computador" manda o mesmo user agent do iPad
+// (Mac com toque); o lado menor da tela separa os dois.
+describe('deviceClass pelo lado menor da tela (T5)', () => {
+  it('Mac com toque e tela estreita é celular; com tela de iPad (744 ou mais), iPad; sem a medida, como antes', () => {
+    expect(deviceClass(IPAD_AS_MAC, 5, 390)).toBe('celular')
+    expect(deviceClass(IPAD_AS_MAC, 5, 440)).toBe('celular')
+    expect(deviceClass(IPAD_AS_MAC, 5, 744)).toBe('ipad')
+    expect(deviceClass(IPAD_AS_MAC, 5, 810)).toBe('ipad')
+    expect(deviceClass(IPAD_AS_MAC, 5)).toBe('ipad')
+    expect(deviceClass(IPAD_AS_MAC, 5, 0)).toBe('ipad')
+    expect(deviceClass(IPAD_AS_MAC, 5, Number.NaN)).toBe('ipad')
+    // O resto não muda pela tela: o Mac sem toque, o iPhone, o Android e o app de computador.
+    expect(deviceClass(MAC_SAFARI, 0, 390)).toBe('computador')
+    expect(deviceClass(IPHONE, 5, 900)).toBe('celular')
+    expect(deviceClass(ANDROID_TABLET, 10, 390)).toBe('ipad')
+    expect(deviceClass(ELECTRON_MAC, 5, 390)).toBe('computador')
+  })
+
+  it('memoryClassNow lê a tela de agora: o iPhone como computador fica com o teto do celular', () => {
+    Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => IPAD_AS_MAC })
+    Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, get: () => 5 })
+    vi.stubGlobal('screen', { width: 390, height: 844 })
+    try {
+      expect(memoryClassNow()).toBe('celular')
+      vi.stubGlobal('screen', { width: 1080, height: 810 })
+      expect(memoryClassNow()).toBe('ipad')
+    } finally {
+      vi.unstubAllGlobals()
+      Reflect.deleteProperty(navigator, 'userAgent')
+      Reflect.deleteProperty(navigator, 'maxTouchPoints')
+    }
+  })
+})
+
 describe('lowMemoryProfile', () => {
   const setDevice = (ua: string, touchPoints: number) => {
     Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => ua })

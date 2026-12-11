@@ -21,17 +21,27 @@ export const MEMORY_PROFILE_KEY = 'ps-memory-profile'
 // O app de computador nunca entra no perfil, mesmo com toque emulado ou num user agent estranho.
 const ELECTRON_UA = /\bElectron\//
 
+// O lado menor da tela de um iPad tem 744 px ou mais (o iPad mini); o de um iPhone, até uns 440.
+const PHONE_MAX_SHORT_SIDE = 600
+
 /**
  * Classe do aparelho pelo user agent e pelos pontos de toque da tela. iPhone e iPod são celular;
  * iPad (e o iPadOS que se apresenta como Mac) é iPad; no Android, "Mobile" no user agent é celular
  * e sem ele é tablet, que fica na classe do iPad. Mac, Windows (mesmo com tela de toque), Linux e o
  * app de computador são computador. Furo conhecido: o tablet Android no "modo computador" do
  * Chrome manda user agent de Linux e fica como computador (sem o perfil, como hoje).
+ *
+ * `screenShortSide` (o lado menor da tela, em px CSS; T5): o iPhone em "Solicitar site para
+ * computador" se apresenta como o iPad (Mac com toque); com o lado menor abaixo de 600 px ele volta
+ * a ser celular. Sem a medida, como antes.
  */
-export function deviceClass(ua: string, maxTouchPoints: number): DeviceClass {
+export function deviceClass(ua: string, maxTouchPoints: number, screenShortSide?: number): DeviceClass {
   if (ELECTRON_UA.test(ua)) return 'computador'
   const platform = installPlatformFrom(ua, maxTouchPoints)
-  if (platform === 'ios') return /iPhone|iPod/.test(ua) ? 'celular' : 'ipad'
+  if (platform === 'ios') {
+    if (/iPhone|iPod/.test(ua)) return 'celular'
+    return screenShortSide !== undefined && Number.isFinite(screenShortSide) && screenShortSide > 0 && screenShortSide < PHONE_MAX_SHORT_SIDE ? 'celular' : 'ipad'
+  }
   if (platform === 'android') return /Mobile/.test(ua) ? 'celular' : 'ipad'
   return 'computador'
 }
@@ -49,10 +59,17 @@ function forcedProfile(): ForcedProfile | null {
   return raw === 'on' || raw === 'off' || raw === 'on-group' ? raw : null
 }
 
-// O aparelho de agora pelo navigator (sem navigator, computador).
+/** O lado menor da tela de agora, em px CSS (sem `screen`, nada). */
+export function screenShortSideNow(): number | undefined {
+  if (typeof screen === 'undefined') return undefined
+  const side = Math.min(screen.width, screen.height)
+  return Number.isFinite(side) && side > 0 ? side : undefined
+}
+
+// O aparelho de agora pelo navigator e pela tela (sem navigator, computador).
 function deviceNow(): DeviceClass {
   if (typeof navigator === 'undefined') return 'computador'
-  return deviceClass(navigator.userAgent ?? '', navigator.maxTouchPoints ?? 0)
+  return deviceClass(navigator.userAgent ?? '', navigator.maxTouchPoints ?? 0, screenShortSideNow())
 }
 
 /**
