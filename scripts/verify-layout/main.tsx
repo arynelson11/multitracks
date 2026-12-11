@@ -12,7 +12,8 @@ import { StageVersionSetting } from '../../src/components/settings/StageVersionS
 import { RepertoirePanel } from '../../src/components/stage/RepertoirePanel'
 import { StageShell } from '../../src/components/stage/StageShell'
 import { OldFamilyNote } from '../../src/components/OldFamilyNote'
-import { FAMILY_PREPARING_NOTE } from '../../src/lib/familyCopy'
+import { HeldSongNotice } from '../../src/components/HeldSongNotice'
+import { CRASHED_NOTE, FAMILY_PREPARING_NOTE, TOO_BIG_NOTE } from '../../src/lib/familyCopy'
 import { describe, reportFatal, verifyPage } from './check'
 import { TelaPage } from './telas'
 import { isTela, TELA_EXPECT, TELA_PREPARE } from './telasEstados'
@@ -58,6 +59,24 @@ export function FamiliaAntigoPage() {
       <OldFamilyNote text={FAMILY_VIEW.note} />
       <OldFamilyNote text={FAMILY_PREPARING_NOTE} />
       <OldFamilyNote text={FAMILY_VIEW.editNote} />
+    </div>
+  )
+}
+
+/**
+ * O aviso da música guardada sem abrir (T5) no palco antigo: no lugar dos canais, ao lado do
+ * PRINCIPAL (a coluna de 112 px do palco antigo), com o "Tentar abrir" (a que caiu) e sem ele (a
+ * grande demais), no componente de verdade.
+ */
+export function FamiliaAvisoAntigoPage() {
+  return (
+    <div className="flex min-h-dvh w-full flex-col bg-[#111113] text-text-main">
+      {[{ text: CRASHED_NOTE, retry: true }, { text: TOO_BIG_NOTE, retry: false }].map((c) => (
+        <div key={c.text} className="flex h-[280px] w-full flex-nowrap items-stretch gap-1 p-3">
+          <HeldSongNotice className="min-w-0 flex-1 self-center" text={c.text} onRetry={c.retry ? noop : undefined} />
+          <div className="ml-2 h-full w-28 shrink-0 rounded-md bg-[#38383a]" />
+        </div>
+      ))}
     </div>
   )
 }
@@ -206,6 +225,8 @@ const EXPECT: Record<Estado, { sel: string; text?: string; count?: number }> = {
   familia: { sel: '[data-stage-mixer] [data-family-note]', text: FAMILY_VIEW.note, count: 1 },
   'familia-editar': { sel: '[data-stage-mixer] [data-family-note]', text: FAMILY_VIEW.editNote, count: 1 },
   'familia-antigo': { sel: '[data-family-bar] [data-family-note]', text: FAMILY_VIEW.note, count: 3 },
+  'familia-aviso': { sel: '[data-stage-mixer] [data-held-song] [role="status"]', text: CRASHED_NOTE, count: 1 },
+  'familia-aviso-antigo': { sel: '[data-held-song] [role="status"]', text: CRASHED_NOTE, count: 2 },
   quebrado: { sel: '[data-prova]' },
 }
 
@@ -305,8 +326,8 @@ if (estadoB) {
 } else {
   window.addEventListener('error', (e) => reportFatal(name, estado, `erro na página: ${e.message}`))
   createRoot(document.getElementById('root')!).render(
-    <StrictMode>{isTela(estado) ? <TelaPage estado={estado} /> : estado === 'config' ? <ConfigPage /> : estado === 'familia-antigo' ? <FamiliaAntigoPage /> : estado === 'inicio' || estado === 'inicio-anuncio' ? <InicioPage anuncio={estado === 'inicio-anuncio'} /> : <Stage estado={estado} />}</StrictMode>,
+    <StrictMode>{isTela(estado) ? <TelaPage estado={estado} /> : estado === 'config' ? <ConfigPage /> : estado === 'familia-antigo' ? <FamiliaAntigoPage /> : estado === 'familia-aviso-antigo' ? <FamiliaAvisoAntigoPage /> : estado === 'inicio' || estado === 'inicio-anuncio' ? <InicioPage anuncio={estado === 'inicio-anuncio'} /> : <Stage estado={estado} />}</StrictMode>,
   )
-  const semPalco = estado === 'config' || estado === 'familia-antigo' || estado === 'inicio' || estado === 'inicio-anuncio' || isTela(estado)
+  const semPalco = estado === 'config' || estado === 'familia-antigo' || estado === 'familia-aviso-antigo' || estado === 'inicio' || estado === 'inicio-anuncio' || isTela(estado)
   void verifyPage(name, estado, { prepare: PREPARE[estado], expect: () => expectState(estado), checks: semPalco ? undefined : () => stageStructure(estado) })
 }

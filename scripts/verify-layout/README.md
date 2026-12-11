@@ -8,7 +8,7 @@ nova: usa o Vite, o React e o Tailwind do repo e o Google Chrome da máquina.
 
 ```bash
 source ~/.nvm/nvm.sh && nvm use 24
-node scripts/verify-layout/run.mjs                                    # rodada inteira (509 combinações, abaixo)
+node scripts/verify-layout/run.mjs                                    # rodada inteira (520 combinações, abaixo)
 node scripts/verify-layout/run.mjs --only 1280x800 --estado quebrado  # prova: tem de sair com 1
 node scripts/verify-layout/run.mjs --only 390x844 --estado quebrado   # prova da moldura do celular: tem de sair com 1
 node scripts/verify-layout/run.mjs --estado tom,compasso --only 1024x768
@@ -21,7 +21,7 @@ node scripts/verify-layout/run.mjs --estado tom,compasso --only 1024x768
 | `--jobs N` | quantos Chrome ao mesmo tempo (padrão 3) |
 | `--no-build` | usa a página já montada em `.build/` |
 
-Sem opção, a rodada mede 509 combinações:
+Sem opção, a rodada mede 520 combinações:
 
 | Grupo | Estados | Tamanhos | Combinações |
 |---|---|---|---|
@@ -36,15 +36,15 @@ Sem opção, a rodada mede 509 combinações:
 | Biblioteca e Planos (partes 3 a 5: `biblioteca`, `biblioteca-editar`, `biblioteca-excluir`, `biblioteca-carregando`, `biblioteca-vazia`, `planos`, `planos-oferta`, `planos-troca`) | 8 | 5 (`JANELAS_INICIO_SIZES`) | 40 |
 | Telas da faixa B (login e Configurações, com o `config-holyrics`) | 11 | 5 (`TELAS_B_SIZES`) | 55 |
 | Aviso do palco (v1.4.27: `aviso-nao-abriu`, `AVISOS_PALCO` no `run.mjs`) | 1 | os 8, 390x844 e 844x390 | 10 |
-| Faixas juntas por família no palco novo (T4 de 2026-11-29: `familia`, `familia-editar`, `FAMILIA_PALCO` no `run.mjs`) | 2 | os 8 e 1180x820 | 18 |
-| Faixas juntas por família no palco antigo (`familia-antigo`) | 1 | 390x844 e 844x390 | 2 |
+| Faixas juntas por família no palco novo (T4 e T5 de 2026-11-29: `familia`, `familia-editar`, `familia-aviso`, `FAMILIA_PALCO` no `run.mjs`) | 3 | os 8 e 1180x820 | 27 |
+| Faixas juntas por família no palco antigo (`familia-antigo`, `familia-aviso-antigo`) | 2 | 390x844 e 844x390 | 4 |
 
 Histórico: 307 até a faixa C; 360 com a faixa D; 389 com as partes 3 a 5 da Parte 3; 411
 com a revisão macro delas (a lixeira, a lista carregando e vazia da Biblioteca, o "Trocar de
 plano?" com o pé cheio e a tela inicial em 844x390); 429 com a manutenção de 2026-11-27 (`letra-fora`
 e `padsnuvem-falha`); 456 com a onda de correção dela (`padsnuvem-salvando`, `padsnuvem-apagando` e
 `padsnuvem-apagar-falha`); 466 com a v1.4.27 (`aviso-nao-abriu`; a `biblioteca` passou a ter 9 músicas,
-com a preparando e a linha da tela acesa, sem combinação nova); 471 com o `config-holyrics` da v1.4.28, 480 com o `teleprompter-letra` da v1.4.29 e 489 com o `teleprompter-cifra` da v1.4.31 (as duas primeiras não tinham entrado nesta conta); 509 com as faixas juntas por família (T4 de 2026-11-29, não publicado). A prova da moldura
+com a preparando e a linha da tela acesa, sem combinação nova); 471 com o `config-holyrics` da v1.4.28, 480 com o `teleprompter-letra` da v1.4.29 e 489 com o `teleprompter-cifra` da v1.4.31 (as duas primeiras não tinham entrado nesta conta); 509 com as faixas juntas por família (T4 de 2026-11-29) e 520 com o aviso da música que não abre (T5), não publicados. A prova da moldura
 (`--only 390x844 --estado quebrado`) tem de sair com 1: mostra que a página no
 iframe do celular também acusa falha.
 
@@ -162,6 +162,8 @@ parar, R-25); ali a casca rola de lado (Ruling I2-estreito) e a regra vira
 | `familia` | as faixas juntas por família no palco novo (T4 de 2026-11-29), tocando: Click, Guia e os 7 grupos no plural (o grupo Guitarras mudo) com a linha "Faixas juntas por família pra caber na memória deste aparelho." em cima dos canais; nos 8 tamanhos e em 1180x820 (iPad Air deitado) |
 | `familia-editar` | o EDITAR CANAIS dela, parado: a frase mais comprida ("Neste aparelho as faixas ficam juntas por família...") no lugar da linha, sem alça, o grupo sem lápis e sem lixeira e o Click e a Guia com os dois; nos mesmos 9 tamanhos |
 | `familia-antigo` | as três linhas do palco antigo (o do iPhone) embaixo da barra do mixer, no componente de verdade (`OldFamilyNote`): a do mixer, a do preparo ("Preparando as multitracks...") e a frase do EDITAR CANAIS; em 390x844 e 844x390 |
+| `familia-aviso` | a música atual guardada sem abrir no aparelho com pouca memória (T5): o aviso âmbar "Essa música não coube na memória deste aparelho da última vez." e o "Tentar abrir" no lugar dos canais do mixer, parado; nos 9 tamanhos do `familia` |
+| `familia-aviso-antigo` | os dois avisos (o da que caiu, com o "Tentar abrir", e o da grande demais) no lugar da fileira de canais do palco antigo, ao lado da coluna do PRINCIPAL, no componente de verdade (`HeldSongNotice`); em 390x844 e 844x390 |
 | `aviso-nao-abriu` | a frase do palco da música que não terminou de abrir e saiu do repertório (v1.4.27), no `Toast` âmbar do alto, com o nome mais comprido que o repertório guarda ("artista - música"); nos 8 tamanhos, em 390x844 e em 844x390 (o celular fica no palco antigo, e a frase vale nos dois) |
 | `quebrado` | prova: o palco normal com um botão de largura fixa e texto longo e um caso pra cada ramo das regras (18 falhas: uma por ramo; o texto acima do começo da rolagem cai em duas, na regra do texto cortado e na de nada acima do topo de uma área que rola, da revisão macro BC; as duas da casca que rola de lado e do aviso SAÍDAS em cima do ONLINE vêm do palco de mentira, da frente 1b) |
 

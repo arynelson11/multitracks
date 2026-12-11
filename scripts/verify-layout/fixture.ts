@@ -10,14 +10,14 @@ import type { StageSeparation } from '../../src/hooks/useStageSeparation'
 import type { RepertoirePanelProps, RepertoireSongItem } from '../../src/components/stage/RepertoirePanel'
 import type { StageShellActions } from '../../src/components/stage/StageShell'
 import { stageGatesFor } from '../../src/components/stage/buildStageView'
-import { FAMILY_MIXER_NOTE, familyEditNote } from '../../src/lib/familyCopy'
+import { CRASHED_NOTE, FAMILY_MIXER_NOTE, familyEditNote } from '../../src/lib/familyCopy'
 import type { OutputWarning } from '../../src/lib/outputPlan'
 import type {
   OutputPlan, OutputSettings, SongGrid, StageChannel, StageClock, StageGates, StageSection, StageSong, StageView, TransitionView,
 } from '../../src/lib/stageContracts'
 
 /** Estados da rodada normal, nessa ordem (o run.mjs tem a mesma lista); os das demais telas vêm de telasEstados.ts. */
-export const ESTADOS = ['normal', 'contando', 'pads', 'editar', 'livre', 'selo', 'repertorio', 'tom', 'semtom', 'compasso', 'config', 'inicio', 'inicio-anuncio', 'separacao', 'separacao-voz', 'separacao-bpm', 'separacao-publicar', 'familia', 'familia-editar', 'familia-antigo', ...TELA_ESTADOS] as const
+export const ESTADOS = ['normal', 'contando', 'pads', 'editar', 'livre', 'selo', 'repertorio', 'tom', 'semtom', 'compasso', 'config', 'inicio', 'inicio-anuncio', 'separacao', 'separacao-voz', 'separacao-bpm', 'separacao-publicar', 'familia', 'familia-editar', 'familia-antigo', 'familia-aviso', 'familia-aviso-antigo', ...TELA_ESTADOS] as const
 /** Estado de prova: um botão de largura fixa com texto longo, que o verificador tem de acusar. */
 export const ESTADO_PROVA = 'quebrado'
 export type Estado = (typeof ESTADOS)[number] | typeof ESTADO_PROVA
@@ -190,6 +190,9 @@ export function viewFor(estado: Estado): StageView {
     case 'familia-editar':
       // O EDITAR CANAIS dela, parado: a frase no lugar da linha, sem alça, o grupo sem lápis e sem lixeira.
       return { ...BASE, channels: FAMILY_CHANNELS, isPlaying: false, channelEditMode: true, family: FAMILY_VIEW }
+    case 'familia-aviso':
+      // T5: a música atual guardada sem abrir (a página caiu no preparo dela): o aviso e o "Tentar abrir" no lugar dos canais, parado.
+      return { ...BASE, channels: [], click: { channelId: null, on: false }, isPlaying: false, held: { text: CRASHED_NOTE, retry: true } }
     case 'semtom':
       // Grade de tons sem tom original (a maior): semitons em 3 linhas, com "Definir o tom original" ao lado do 0.
       return { ...BASE, song: { ...SONG, originalKey: null, pitch: 3 } }
