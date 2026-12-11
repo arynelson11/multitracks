@@ -1554,6 +1554,35 @@ describe('ZIP de repertório', () => {
     )
   })
 
+  // Ruling T2-M1 (T3): o .zip nunca grava grupo; um manifest de fora com id de grupo não pode deixar a
+  // faixa sumir no primeiro save. Ela entra com id novo e o áudio dela vem do arquivo do id antigo.
+  it('ZIP com id de grupo num canal: a faixa entra com id novo, com o áudio, e continua depois de salvar', async () => {
+    const zip = new JSZip()
+    const fora = {
+      id: 's8', name: 'De fora', coverImage: '', duration: 120, channelOrder: 'manual',
+      channels: [
+        { id: 'k8', name: 'CLICK', volume: 1, muted: false, soloed: false, pan: 0, bus: '1/2' },
+        { id: 's8:grupo:bateria', name: 'DRUMS', volume: 0.7, muted: false, soloed: false, pan: 0, bus: '1/2' },
+      ],
+    }
+    zip.file('manifest.json', JSON.stringify({ version: 5, knobPans: true, songs: [fora] }))
+    for (const ch of fora.channels) zip.file(`audio/${ch.id}.wav`, `audio de ${ch.id}`)
+    const first = await openApp()
+    await importZip(first.result, await zip.generateAsync({ type: 'blob' }))
+    const ids8 = savedSong('s8').channels.map((c) => c.id)
+    expect(ids8[0]).toBe('k8')
+    expect(isGroupChannelId(ids8[1])).toBe(false)
+    expect(savedSong('s8').channels[1]).toMatchObject({ name: 'DRUMS', volume: 0.7 })
+    const audio = mem.db.get(stemKey(ids8[1])) as File
+    expect(new TextDecoder().decode(await audio.arrayBuffer())).toBe('audio de s8:grupo:bateria')
+
+    cleanup()
+    const { result } = await openApp()
+    expect(ids(result, 's8')).toEqual(ids8)
+    await act(async () => { result.current.renameSong('s8', 'De fora') })
+    expect(savedSong('s8').channels.map((c) => c.id)).toEqual(ids8)
+  })
+
   // Os arquivos de áudio do .zip (sem a entrada da pasta), em ordem alfabética.
   const audioNames = async (zip: Blob) => Object.values((await JSZip.loadAsync(zip)).files).filter((f) => !f.dir && f.name.startsWith('audio/')).map((f) => f.name).sort()
 

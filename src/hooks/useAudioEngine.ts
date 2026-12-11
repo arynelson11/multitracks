@@ -27,6 +27,11 @@ import { applyChannelMetaToList, autoPanFor, channelGain, findClickChannel, isPi
 import { arrangeChannels, resolveChannelRole, type ChannelIdentity } from '../lib/channelNames';
 import { REPERTOIRE_SCHEMA_VERSION, migrateManifestSong, migrateSavedSong, sanitizeSeparationLink, savedChannelsOf, toManifestSong, toSavedSong, type SavedSong } from '../lib/repertoireSchema';
 import { isTouchDevice } from '../lib/touchDevice';
+import { forceGroupingNow, lowMemoryProfile, memoryClassNow } from '../lib/memoryProfile';
+import { estimateSong, fits, panClassFor, type PanClass } from '../lib/memoryBudget';
+import { groupMemberOf } from '../lib/familyGroups';
+import { assembleSong, type AssembledSong, type ChannelSpec } from '../audio/songAssembly';
+import { makeSliceYield } from '../components/stage/wavePeaks';
 import { ownChannelIds, splitUnfinished } from '../lib/unfinishedSong';
 import { createOutputGraph, type OutputGraph } from '../audio/outputGraph';
 import { createSchedulerClock, type ClockMode, type SchedulerClock } from '../audio/schedulerClock';
@@ -1688,6 +1693,44 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         faderBusRef.current.set(gain, role);
     };
 
+    // Perfil de pouca memória (faixas juntas por família, T3): o canal que a montagem
+    // (src/audio/songAssembly.ts) devolve, ligado como os de hoje. O panner da faixa estéreo de lados
+    // iguais guardada com 1 lado fica em 2 canais explícito (a lei do estéreo, sem mudar o som); o
+    // resto com o ajuste de hoje pela quantidade de lados. O ganho pela regra central com a lista
+    // inteira da música e o fader no barramento do papel (connectChannel).
+    const channelFromSpec = (ctx: BaseAudioContext, cuts: RouteCuts, graph: OutputGraph, spec: ChannelSpec, all: readonly ChannelSpec[]): Channel => {
+        const panner = ctx.createStereoPanner();
+        if (spec.upmix) {
+            panner.channelCountMode = 'explicit';
+            panner.channelCount = 2;
+        } else {
+            setupPannerForBuffer(panner, spec.buffer);
+        }
+        const gain = ctx.createGain();
+        gain.gain.value = channelGain(spec, all);
+        panner.connect(gain);
+        connectChannel(cuts, graph, spec, panner, gain);
+        return {
+            id: spec.id, name: spec.name, customName: spec.customName, role: spec.role, buffer: spec.buffer, srcId: spec.srcId, srcIdx: spec.srcIdx,
+            gainNode: gain, pannerNode: panner, sourceNode: null,
+            volume: spec.volume, muted: spec.muted, soloed: spec.soloed, pan: spec.pan, bus: spec.bus,
+        };
+    };
+    // A classe da saída da montagem (memoryBudget.ts), pelo plano em que os canais novos nascem
+    // (o mesmo do connectChannel: com troca na fila, o plano novo).
+    const assemblyPanClass = (ctx: BaseAudioContext, graph: OutputGraph): PanClass =>
+        panClassFor(routeJobsRef.current > 0 ? planOutputs(outputsRef.current, deviceChannels(ctx)) : graph.plan, autoPanRef.current);
+    // Juntar só quando a música faixa por faixa passa do teto do aparelho (memoryBudget.ts): pela
+    // duração do registro ou, sem ela (música nova), pela da primeira faixa que decodificou. A chave
+    // de teste "on-group" junta sempre (o cenário FAMILIA do verify-pitch, com faixas curtas).
+    const groupWhen = (channels: readonly SavedSong['channels'][number][], savedSeconds: number, sampleRate: number) => (firstSeconds: number): boolean => {
+        if (forceGroupingNow()) return true;
+        const cls = memoryClassNow();
+        if (!cls) return false;
+        const seconds = savedSeconds > 0 ? savedSeconds : firstSeconds;
+        return !fits(estimateSong(channels.map(groupMemberOf), seconds, sampleRate).perTrack, cls);
+    };
+
     // Pan efetivo no panner do canal, só se mudou. `smooth` só pro knob (a rampa curta de
     // antes). Troca de plano, de papel ou do pan automático vai no fundo do corte, sem rampa:
     // numa rampa o Click passaria pelo lado da VS (ex.: Click na saída 2 indo pra esquerda).
@@ -2054,7 +2097,10 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
                     // de uma vez, e no celular a aba morria (e recarregava de novo). Uma música por vez,
                     // na ordem salva (a primeira abre ativa); no toque, uma faixa por vez dentro da
                     // música, como o loadFiles; no computador, as faixas da música juntas, como antes.
-                    const oneChannelAtATime = isTouchDevice();
+                    // No perfil de pouca memória (celular e iPad, também com teclado, que não é toque
+                    // pelo `pointer`), a montagem por família, sempre uma faixa por vez (T3).
+                    const profile = lowMemoryProfile();
+                    const oneChannelAtATime = isTouchDevice() || profile;
                     const restoreSongs = async (metaSong: SavedSong): Promise<Song | null> => {
                         const restoreChannel = async (metaCh: SavedSong['channels'][number]): Promise<Channel | null> => {
                             const file = await getChannelFile(metaCh.id, savedFiles, metaCh.srcId, metaCh.srcIdx);
@@ -2100,8 +2146,34 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
                             }
                         };
 
+                        // Perfil de pouca memória (T3): a montagem por família (songAssembly.ts), uma faixa por
+                        // vez, com a mistura salva dos grupos. As originais são o registro já migrado (com a
+                        // volta dos pans antigos); o membro de grupo que não abrir fica nele e tenta de novo
+                        // na próxima abertura.
+                        const assembled: AssembledSong | null = profile ? await assembleSong({
+                            songId: metaSong.id,
+                            tracks: metaSong.channels.map((metaCh) => ({
+                                saved: metaCh,
+                                read: async () => {
+                                    const file = await getChannelFile(metaCh.id, savedFiles, metaCh.srcId, metaCh.srcIdx);
+                                    return file ? file.arrayBuffer() : null;
+                                },
+                            })),
+                            panClass: assemblyPanClass(ctx, graph),
+                            ctx,
+                            yieldSlice: makeSliceYield(),
+                            shouldGroup: groupWhen(metaSong.channels, metaSong.duration, ctx.sampleRate),
+                            familyMix: metaSong.familyMix,
+                            keyOf: metaSong.originalKey ? undefined : (buffer) => detectKey(buffer),
+                            onTrackError: (metaCh, e) => console.error(`Failed to restore channel ${metaCh.name}`, e),
+                            keepFailed: true,
+                            makeChannel: (spec, all) => channelFromSpec(ctx, cuts, graph, spec, all),
+                        }) : null;
+
                         let restoredChannels: (Channel | null)[] = [];
-                        if (oneChannelAtATime) {
+                        if (assembled) {
+                            restoredChannels = assembled.channels;
+                        } else if (oneChannelAtATime) {
                             for (const metaCh of metaSong.channels) restoredChannels.push(await restoreChannel(metaCh));
                         } else {
                             restoredChannels = await Promise.all(metaSong.channels.map(restoreChannel));
@@ -2112,10 +2184,12 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
                         const channels = arrangeChannels(decoded, metaSong.channelOrder);
 
                         // O tom é detectado na ordem salva, como antes: a ordem padrão
-                        // põe a bateria na frente, que é ruim pra achar o tom.
-                        const mainCh = pickMainChannel(decoded);
+                        // põe a bateria na frente, que é ruim pra achar o tom. Na montagem, ele já
+                        // saiu da faixa principal antes de ela entrar no grupo.
+                        const mainCh = assembled ? undefined : pickMainChannel(decoded);
 
                         let originalKey = metaSong.originalKey || null;
+                        if (!originalKey && assembled) originalKey = assembled.detectedKey ?? null;
                         if (!originalKey && mainCh) originalKey = detectKey(mainCh.buffer);
 
                         const bpm = metaSong.bpm ?? undefined;
@@ -2162,7 +2236,9 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
                             // O usuário apagou o click dela: o click gerado não volta (Ruling X1-critical).
                             clickRemoved: metaSong.clickRemoved === true ? true : undefined,
                             // De qual separação ela veio (Parte 3, já limpa pelo migrateSavedSong).
-                            ...(metaSong.separation ? { separation: metaSong.separation } : {})
+                            ...(metaSong.separation ? { separation: metaSong.separation } : {}),
+                            // Montada por família (T3): as originais pro registro e pro .zip (savedChannelsOf).
+                            ...(assembled?.familyAssembly ? { familyAssembly: assembled.familyAssembly } : {})
                         };
                     };
 
@@ -2769,6 +2845,8 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         if (!audioCtxRef.current || !masterGainRef.current) return false;
         const timeSignature = sanitizeTimeSignature(meta?.timeSignature) ?? undefined;
         const separation = sanitizeSeparationLink(meta?.separation);
+        // Perfil de pouca memória (celular e iPad, T3): a montagem por família, uma faixa por vez.
+        const profile = lowMemoryProfile();
         setIsLoading(true);
 
         // Desfaz o registro provisório e os arquivos que este carregamento gravou (inclusive os que
@@ -2925,9 +3003,43 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         // Use small batches on touch devices to keep peak memory low.
         // Each concurrent decode holds an ArrayBuffer + the resulting AudioBuffer
         // simultaneously — on phones with 4-6 stems this can OOM the tab.
-        const BATCH_SIZE = isTouchDevice() ? 1 : 4;
+        const BATCH_SIZE = isTouchDevice() || profile ? 1 : 4;
 
-        for (let i = 0; i < prepared.length; i += BATCH_SIZE) {
+        // Perfil de pouca memória (T3): a montagem por família (songAssembly.ts), uma faixa por vez e
+        // com o andamento por faixa. O id do grupo usa o id final da música; as originais são o
+        // registro provisório das faixas que abriram.
+        let assembled: AssembledSong | null = null;
+        const assemblyCtx = audioCtxRef.current;
+        const assemblyGraph = graphRef.current;
+        const assemblyCuts = routeCutsRef.current;
+        if (profile && assemblyCtx && assemblyGraph && assemblyCuts) {
+            assembled = await assembleSong({
+                songId: newSongId,
+                tracks: prepared.map((p, i) => ({
+                    saved: preliminarySaved.channels[i],
+                    read: async () => {
+                        const srcFile = p.file
+                            ?? (cacheSrcId ? await getCachedStem(cacheSrcId, p.idx) : null)
+                            ?? (p.stored ? await get<File>(fileKey(p.uuid)) ?? null : null);
+                        if (!srcFile) {
+                            console.error(`Sem fonte para o stem ${p.idx} (${p.name})`);
+                            return null;
+                        }
+                        return srcFile.arrayBuffer();
+                    },
+                })),
+                panClass: assemblyPanClass(assemblyCtx, assemblyGraph),
+                ctx: assemblyCtx,
+                yieldSlice: makeSliceYield(),
+                shouldGroup: groupWhen(preliminarySaved.channels, 0, assemblyCtx.sampleRate),
+                keyOf: overrideOriginalKey !== undefined ? undefined : (buffer) => detectKey(buffer),
+                onProgress: (done) => reportDecoded(done),
+                onTrackError: (saved, e) => console.error(`Failed to decode ${saved.name}`, e),
+                keepFailed: false,
+                makeChannel: (spec, all) => channelFromSpec(assemblyCtx, assemblyCuts, assemblyGraph, spec, all),
+            });
+            results.push(...assembled.channels);
+        } else for (let i = 0; i < prepared.length; i += BATCH_SIZE) {
             const batch = prepared.slice(i, i + BATCH_SIZE);
             const batchPromises = batch.map(async (p) => {
                 if (!audioCtxRef.current || !masterGainRef.current) return null;
@@ -3006,8 +3118,10 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         });
 
         const mainChannel = pickMainChannel(newChannels);
+        // Na montagem (T3) o tom já saiu da faixa principal antes de ela entrar no grupo.
         const originalKey = overrideOriginalKey !== undefined
             ? overrideOriginalKey
+            : assembled ? (assembled.detectedKey ?? null)
             : (mainChannel ? detectKey(mainChannel.buffer) : null);
 
         const bpm = overrideBpm !== undefined ? overrideBpm : undefined;
@@ -3030,7 +3144,9 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
             lyricsSynced: meta?.lyricsSynced ?? null,
             chords: meta?.chords ?? null,
             timeSignature,
-            ...(separation ? { separation } : {})
+            ...(separation ? { separation } : {}),
+            // Montada por família (T3): as originais pro registro e pro .zip (savedChannelsOf).
+            ...(assembled?.familyAssembly ? { familyAssembly: assembled.familyAssembly } : {})
         };
 
         // Sobre o repertório mais novo, não o de quando o carregamento começou: a fila da grade
@@ -3058,7 +3174,8 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         // Na música do cache offline (cacheSrcId) as chaves por faixa não existem: nada a apagar.
         // O apagar não segura o fim do carregamento (Ruling v1426-faseB-extras): corre sozinho e, se
         // falhar, fica no console; a música já entrou com os canais que decodificaram.
-        const failed = prepared.filter((p) => !newChannels.some((ch) => ch.id === p.uuid));
+        // Na montagem (T3) a faixa que entrou num grupo não vira canal: vale quem decodificou.
+        const failed = prepared.filter((p) => (assembled ? !assembled.decodedIds.has(p.uuid) : !newChannels.some((ch) => ch.id === p.uuid)));
         if (failed.length > 0) {
             void Promise.all(failed.map((p) => del(fileKey(p.uuid)))).catch((e) => {
                 console.error('loadFiles: não deu pra tirar do aparelho as faixas que não decodificaram', e);
@@ -4446,7 +4563,10 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
             const fromLegacyZip = data.knobPans !== true;
             // ZIP antigo: a mesma volta dos pans da restauração (Ruling I1-rota), sem mexer na saída
             // do aparelho; num aparelho em "Tudo junto" sem o pan automático os ±1 do ZIP ficam.
-            const manifestSongs = (data.songs as SavedSong[]).map(migrateManifestSong);
+            // Canal com id de grupo no manifest (Ruling T2-M1): ganha id novo, e o áudio dele vem do
+            // arquivo com o id antigo (`renamed`: id novo -> id no ZIP).
+            const renamed = new Map<string, string>();
+            const manifestSongs = (data.songs as SavedSong[]).map((entry) => migrateManifestSong(entry, { renamed }));
             const device: LegacyPanDevice = { outputs: outputsRef.current, autoPan: autoPanRef.current, legacyPanReset: legacyPanResetRef.current };
             const importedMeta: SavedSong[] = fromLegacyZip ? fixLegacyPans(manifestSongs, device, { moveOutputs: false }).songs : manifestSongs;
 
@@ -4465,7 +4585,7 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
             for (const song of importedMeta) {
                 for (const ch of song.channels) {
                     // Find audio file for this channel ID
-                    const audioFiles = zip.file(new RegExp(`audio/${ch.id}\\.`));
+                    const audioFiles = zip.file(new RegExp(`audio/${renamed.get(ch.id) ?? ch.id}\\.`));
                     if (audioFiles.length > 0) {
                         const audioBlob = await audioFiles[0].async('blob');
                         const ext = audioFiles[0].name.split('.').pop() || 'wav';
