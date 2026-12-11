@@ -364,6 +364,27 @@ describe('repertório salvo sobrevive à Parte 1', () => {
   })
 })
 
+// v1.4.32: o lápis de cada música do REPERTÓRIOS renomeia pela id, aberta ou não, pelo mesmo
+// renameSong do "Renomear esta música" (que grava no repertório salvo no aparelho).
+describe('renameSong pela id', () => {
+  it('renomeia a música que não está aberta, só ela, e o nome volta ao reabrir o app', async () => {
+    seed(v1, v1Local)
+    const first = await openApp()
+    expect(first.result.current.playlist[first.result.current.activeSongIndex]?.id).toBe('s1')
+
+    await act(async () => { first.result.current.renameSong('s3', 'Local (ao vivo)') })
+    expect(song(first.result, 's3').name).toBe('Local (ao vivo)')
+    expect(song(first.result, 's1').name).toBe(v1.name)
+    expect(first.result.current.playlist[first.result.current.activeSongIndex]?.id).toBe('s1')
+    expect(savedSong('s3').name).toBe('Local (ao vivo)')
+
+    cleanup()
+    const { result } = await openApp()
+    expect(song(result, 's3').name).toBe('Local (ao vivo)')
+    expect(song(result, 's1').name).toBe(v1.name)
+  })
+})
+
 describe('setChannelMeta', () => {
   it('renomeia sem mexer no nome original e grava só no repertório do usuário', async () => {
     seed(v1)

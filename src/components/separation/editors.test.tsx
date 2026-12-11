@@ -272,6 +272,31 @@ describe('contraste das instruções', () => {
   })
 })
 
+// v1.4.32: o Saw não tem o arquivo do 1/16; com Saw + 1/16 o click do painel e do Separador falhava.
+describe('BpmClickEditor: combinação de som e subdivisão sem arquivo', () => {
+  it('com o Saw, o 1/16 fica desligado e diz por quê; com o Classic, ligado', () => {
+    const p = bpmProps({ clickSel: { type: 'Saw', subdivision: 'eighth' } })
+    render(<BpmClickEditor {...p} />)
+    const dezesseis = screen.getByRole('radio', { name: '1/16' }) as HTMLButtonElement
+    expect(dezesseis.disabled).toBe(true)
+    expect(dezesseis.title).toBe('O som Saw não tem 1/16.')
+    fireEvent.click(dezesseis)
+    expect(p.onClickSel).not.toHaveBeenCalled()
+    expect((screen.getByRole('radio', { name: '1/8' }) as HTMLButtonElement).disabled).toBe(false)
+    cleanup()
+    render(<BpmClickEditor {...bpmProps()} />)
+    expect((screen.getByRole('radio', { name: '1/16' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('o painel do palco e o Separador trocam o som pelo changeClickSelection (a subdivisão vai pra disponível)', () => {
+    for (const file of ['src/hooks/useStageSeparation.ts', 'src/components/SeparatorStudio.tsx']) {
+      const src = readFileSync(join(process.cwd(), file), 'utf8')
+      expect(src, file).toMatch(/changeClickSelection\(/)
+      expect(src, file).not.toMatch(/\{ \.\.\.(live\.current\.)?clickSel, \.\.\.(p|partial) \}/)
+    }
+  })
+})
+
 describe('as três peças no Separador', () => {
   it('o Separador abre as três no StageDialog e nenhum alert sobrou nessas ferramentas', () => {
     const src = readFileSync(join(process.cwd(), 'src/components/SeparatorStudio.tsx'), 'utf8')

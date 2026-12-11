@@ -1,4 +1,4 @@
-import { CLICK_SUBDIVISIONS, CLICK_TYPES, type ClickLibrarySelection } from '../../lib/clickLibrary'
+import { CLICK_SUBDIVISIONS, CLICK_TYPES, isClickAvailable, unavailableClickTitle, type ClickLibrarySelection } from '../../lib/clickLibrary'
 import { SEPARATOR_METERS, tempoName, type SeparatorMeter } from '../../lib/separation/separatorClick'
 import { Icon } from '../stage/icons'
 import { Button, Chip, IconButton, Notice, Segmented, Switch, TextField } from '../ui'
@@ -107,7 +107,12 @@ export function BpmClickEditor(p: BpmClickEditorProps) {
           />
           <Segmented
             aria-label={BPM_COPY.subdivision} className="flex-wrap"
-            options={CLICK_SUBDIVISIONS.map((s) => ({ value: s.id, label: s.label }))}
+            // A combinação sem arquivo (o Saw 1/16) fica desligada, com o motivo na dica; trocar o som
+            // pra um sem a subdivisão marcada leva ela pra disponível (quem monta usa o changeClickSelection).
+            options={CLICK_SUBDIVISIONS.map((s) => {
+              const available = isClickAvailable(p.clickSel.type, s.id)
+              return { value: s.id, label: s.label, disabled: !available, title: available ? undefined : unavailableClickTitle(p.clickSel.type, s.id) }
+            })}
             value={p.clickSel.subdivision} onChange={(subdivision) => p.onClickSel({ subdivision })}
           />
         </div>

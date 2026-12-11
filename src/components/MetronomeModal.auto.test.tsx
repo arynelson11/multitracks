@@ -55,7 +55,8 @@ type ModalProps = Parameters<typeof MetronomeModal>[0]
 
 /** Abre o modal; `trocar` rerenderiza o MESMO modal com outras props (música nova, tocando...). */
 function abrir(props: Partial<ModalProps> = {}) {
-  const onAddClick = vi.fn()
+  // O motor devolve o canal quando o click entra (null: não entrou).
+  const onAddClick = vi.fn<(file: File) => Promise<Channel | null>>(async () => channel('click', 'Click'))
   const onClose = vi.fn()
   const base = { isOpen: true, onClose, playlistCurrentSong: song(), onAddClick, ...props }
   const r = render(<MetronomeModal {...base} />)
@@ -88,6 +89,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 describe('Metrônomo: Gerar click IA', () => {
@@ -102,8 +104,73 @@ describe('Metrônomo: Gerar click IA', () => {
     const file = onAddClick.mock.calls[0][0] as File
     expect(file.name).toBe('Click_IA_135bpm.wav')
     expect(generate).toHaveBeenCalledWith('Classic', 'quarter', 135, 90, true, '4/4', { firstBeat: 0.12, downbeat: 0 })
-    expect(onClose).toHaveBeenCalled()
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(analyzeBufferAndGenerateClick).not.toHaveBeenCalled()
+  })
+
+  // v1.4.32: o "Inserir click" fechava a janela sem saber se o click tinha entrado.
+  it('Inserir click: o motor devolve null, a janela fica aberta com o aviso e o resultado continua', async () => {
+    const onAddClick = vi.fn<(file: File) => Promise<Channel | null>>(async () => null)
+    const alerta = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    const { onClose } = abrir({ onAddClick })
+    await gerarIA()
+    await vi.waitFor(() => expect(texto()).toContain('BPM 135.0'))
+    await act(async () => { fireEvent.click(noResultado('Inserir click')) })
+    await vi.waitFor(() => expect(screen.getByRole('alert').textContent).toBe('O click não entrou na música. Tente de novo.'))
+    expect(onAddClick).toHaveBeenCalledTimes(1)
+    expect(onClose).not.toHaveBeenCalled()
+    expect(alerta).not.toHaveBeenCalled()
+    expect(texto()).not.toContain(TRAVESSAO)
+    // O resultado fica pra tentar de novo; entrando, fecha.
+    onAddClick.mockImplementationOnce(async () => channel('click', 'Click'))
+    await act(async () => { fireEvent.click(noResultado('Inserir click')) })
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+  })
+
+  // Revisão da v1.4.32 (Minor 3): o aviso velho ficava junto do resultado novo e na música nova.
+  it('o aviso de falha sai na análise nova (½×, 2×, Gerar click IA) e não aparece em outra música', async () => {
+    const AVISO = 'O click não entrou na música. Tente de novo.'
+    const onAddClick = vi.fn<(file: File) => Promise<Channel | null>>(async () => null)
+    const { trocar } = abrir({ onAddClick })
+    const falhar = async () => {
+      await vi.waitFor(() => expect(texto()).toContain('BPM'))
+      await act(async () => { fireEvent.click(noResultado('Inserir click')) })
+      await vi.waitFor(() => expect(screen.getByRole('alert').textContent).toBe(AVISO))
+    }
+    await gerarIA()
+    await falhar()
+    // ½× refaz a análise: o resultado novo vem sem o aviso de antes.
+    await act(async () => { fireEvent.click(noResultado('½×')) })
+    await vi.waitFor(() => expect(texto()).toContain('BPM 67.5'))
+    expect(screen.queryByRole('alert')).toBeNull()
+    await falhar()
+    await act(async () => { fireEvent.click(noResultado('2×')) })
+    await vi.waitFor(() => expect(texto()).toContain('BPM 135.0'))
+    expect(screen.queryByRole('alert')).toBeNull()
+    await falhar()
+    await act(async () => { fireEvent.click(botao('Gerar click IA')) })
+    await vi.waitFor(() => expect(detect).toHaveBeenCalledTimes(4))
+    await vi.waitFor(() => expect(texto()).toContain('BPM 135.0'))
+    expect(screen.queryByRole('alert')).toBeNull()
+    // O aviso é da música em que aconteceu: outra música não mostra.
+    await falhar()
+    trocar({ playlistCurrentSong: song({ id: 's2', bpm: 90, channels: [channel('k2', 'Drums')] }) })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(texto()).not.toContain(AVISO)
+  })
+
+  it('Inserir click: a geração que falha mostra o aviso na janela, sem alert', async () => {
+    generate.mockImplementationOnce(async () => { throw new Error('Click sample not found: x') })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const alerta = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    const { onAddClick, onClose } = abrir()
+    await gerarIA()
+    await vi.waitFor(() => expect(texto()).toContain('BPM 135.0'))
+    await act(async () => { fireEvent.click(noResultado('Inserir click')) })
+    await vi.waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Não deu pra gerar o click. Tente de novo.'))
+    expect(alerta).not.toHaveBeenCalled()
+    expect(onAddClick).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
   })
 
   it('½× troca o BPM mostrado (refaz a grade no BPM escolhido) e 2× volta', async () => {
@@ -247,7 +314,7 @@ describe('Metrônomo: troca de música com o modal aberto', () => {
     await act(async () => { fireEvent.click(botao('GERAR CLICK MANUAL')) })
     await vi.waitFor(() => expect(onAddClick).toHaveBeenCalledTimes(1))
     expect((onAddClick.mock.calls[0][0] as File).name).toBe('Click_Classic_120bpm.wav')
-    expect(onClose).toHaveBeenCalled()
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(texto()).not.toContain(AVISO_DESCARTADO)
   })
 

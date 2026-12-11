@@ -11,6 +11,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.4.32',
+    date: '2026-12-11',
+    title: 'Click sem susto e renomear pela lista',
+    items: [
+      'O click com o som Saw voltou a funcionar: o Saw não tem 1/16, e essa opção aparece desligada.',
+      'Se o click não entrar na música, o Metrônomo avisa e fica aberto pra você tentar de novo.',
+      'Cada música do repertório ganhou um lápis pra renomear, aberta ou não.',
+    ],
+  },
+  {
     version: '1.4.31',
     date: '2026-11-29',
     title: 'A cifra no tom da banda',

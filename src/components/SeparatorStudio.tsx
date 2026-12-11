@@ -13,7 +13,7 @@ import { LimitGate } from './livre/LimitGate';
 import { AdSlot } from './livre/AdSlot';
 import { type BeatGrid } from '../lib/beatGrid';
 import { SyncedTrackPlayer } from '../lib/syncedTrackPlayer';
-import { loadClickSelection, saveClickSelection, getClickSampleUrl } from '../lib/clickLibrary';
+import { changeClickSelection, loadClickSelection, saveClickSelection, getClickSampleUrl } from '../lib/clickLibrary';
 import { useSeparationLibrary, type SavedSeparation } from '../hooks/useSeparationLibrary';
 import { GuidedTour, type TourStep } from './GuidedTour';
 import { SeparatorHome } from './separator/SeparatorHome';
@@ -217,7 +217,8 @@ export const SeparatorStudio: React.FC<SeparatorStudioProps> = ({ onClose, stage
   const bpmTapsRef = useRef<number[]>([]);
 
   const updateClickSel = (partial: Partial<typeof clickSel>) => {
-    const next = { ...clickSel, ...partial };
+    // Som sem a subdivisão marcada (o Saw no 1/16): a subdivisão vai pra disponível mais próxima.
+    const next = changeClickSelection(clickSel, partial);
     setClickSel(next);
     saveClickSelection(next);
     // preview

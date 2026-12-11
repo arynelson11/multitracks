@@ -254,7 +254,7 @@ const SONGS: RepertoireSongItem[] = [
 ]
 const repProps = (patch: Partial<RepertoirePanelProps> = {}): RepertoirePanelProps => ({
   open: true, songs: SONGS, activeIndex: 0, isPlaying: true, notes: '',
-  onNotesChange: vi.fn(), onSelect: vi.fn(), onReorder: vi.fn(), onRemove: vi.fn(),
+  onNotesChange: vi.fn(), onSelect: vi.fn(), onReorder: vi.fn(), onRemove: vi.fn(), onRename: vi.fn(),
   onNew: vi.fn(), onExport: vi.fn(), onImport: vi.fn(), onClose: vi.fn(), ...patch,
 })
 const rows = () => [...document.querySelectorAll<HTMLElement>('[data-row]')]
@@ -351,6 +351,33 @@ describe('painel REPERTÓRIOS', () => {
     expect(tour('anotacoes')!.contains(notes)).toBe(true)
     fireEvent.change(notes, { target: { value: '1. Abertura (Tom: C)' } })
     expect(p.onNotesChange).toHaveBeenCalledWith('1. Abertura (Tom: C)')
+  })
+
+  // v1.4.32: renomear só existia no menu FAIXAS e só pra música aberta; o dono não achou.
+  it('lápis em cada música: renomeia aquela música (aberta ou não), 44 px, longe do Tirar', () => {
+    const p = repProps()
+    render(<RepertoirePanel {...p} />)
+    for (const [i, song] of SONGS.entries()) {
+      const lapis = screen.getByRole('button', { name: `Renomear ${song.name}` })
+      expect(lapis.title).toBe(`Renomear ${song.name}`)
+      expectTouch(lapis)
+      expect(rows()[i].contains(lapis)).toBe(true)
+      // Entre a música e o Tirar, com folga: o Tirar é o vizinho seguinte, mas não encosta.
+      const lixeira = screen.getByRole('button', { name: `Tirar ${song.name} do repertório` })
+      expect(lapis.nextElementSibling).toBe(lixeira)
+      expect(lapis.className.split(/\s+/)).toContain('mr-2')
+    }
+    // A música que não está aberta (a ativa é a 1ª).
+    fireEvent.click(screen.getByRole('button', { name: 'Renomear Ousado Amor' }))
+    expect(p.onRename).toHaveBeenCalledWith('s3')
+    fireEvent.click(screen.getByRole('button', { name: 'Renomear Fé' }))
+    expect(p.onRename).toHaveBeenLastCalledWith('s1')
+    // Um toque só, sem escolher a música nem armar o Tirar.
+    expect(p.onRename).toHaveBeenCalledTimes(2)
+    expect(p.onSelect).not.toHaveBeenCalled()
+    expect(p.onRemove).not.toHaveBeenCalled()
+    expect(rows().some((r) => r.querySelector('[data-armed="true"]'))).toBe(false)
+    expectPortuguese(screen.getByRole('dialog', { name: 'Repertório' }))
   })
 
   it('Novo pede o segundo toque antes de limpar', () => {
