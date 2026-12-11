@@ -119,6 +119,13 @@ const ready = () => screen.findByRole('heading', { name: 'Trabalhos' })
 const sweepButton = () => screen.getByRole('button', { name: SWEEP }) as HTMLButtonElement
 const jobRow = (replicateId: string) => screen.getByText(replicateId).closest('li') as HTMLElement
 
+// A aba abre em "Este mês": os testes que conferem o período de novembro (2026-11-01 a 2026-11-30)
+// fixam o relógio num dia de novembro de 2026 (o afterEach volta o relógio de verdade).
+const inNovember = () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-11-20T15:00:00Z'))
+}
+
 beforeEach(() => {
   h.adminPost.mockReset()
   h.adminGet.mockReset()
@@ -133,6 +140,7 @@ afterEach(() => {
 
 describe('AiCostTab', () => {
   it('mostra "2 trabalhos ainda sem custo" (só os pendentes) e a data do câmbio', async () => {
+    inNovember()
     const { container } = setup()
     await ready()
     expect(screen.getByRole('heading', { name: '2 trabalhos ainda sem custo' })).toBeTruthy()
@@ -224,6 +232,7 @@ describe('AiCostTab', () => {
   })
 
   it('Completar custos chama a varredura e recarrega', async () => {
+    inNovember()
     h.adminPost.mockResolvedValue({ recorded: 3, unknown: 0, failed: 0, brlCompleted: 0, more: false })
     setup()
     await ready()
@@ -419,6 +428,7 @@ describe('AiCostTab', () => {
   })
 
   it('a lista de trabalhos anda de página e trocar o período volta pra primeira', async () => {
+    inNovember()
     h.served = costs({ total: 120 })
     setup()
     await ready()
