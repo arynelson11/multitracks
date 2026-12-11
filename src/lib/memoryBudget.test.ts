@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { autoPanFor } from './channelRoles'
 import { groupMemberOf, type GroupMember } from './familyGroups'
-import { bytesFor, CEILING_MB, estimateSong, fits, GROUP_SIDES, panClassFor } from './memoryBudget'
+import { bytesFor, CEILING_MB, estimateSong, fits, generatedClickBytes, GROUP_SIDES, panClassFor } from './memoryBudget'
 import { DEFAULT_OUTPUTS, effectivePan, planOutputs } from './outputPlan'
 import type { OutputSettings } from './stageContracts'
 
@@ -154,5 +154,26 @@ describe('panClassFor (T3: a classe da saída da montagem)', () => {
         expect(pans, tag).toEqual([-1, -0.4, 0, 0.7, 1])
       }
     }
+  })
+})
+
+describe('generatedClickBytes (T4: o click gerado no perfil, antes de copiar)', () => {
+  const S = 360 * 48000
+  it('canais da música, cópias do plano em 1 lado e o click mono do tamanho da música', () => {
+    // A Boa Parte montada no lado fixo: Click e Guia de lados iguais (1 lado), 5 grupos de 1 lado.
+    const song = Array.from({ length: 7 }, () => ({ length: S, numberOfChannels: 1 }))
+    // O plano lê a Bateria, o Baixo e até 2 de harmonia; cada cópia vai com 1 lado, mesmo de faixa estéreo.
+    const plan = [{ length: S, numberOfChannels: 1 }, { length: S, numberOfChannels: 1 }, { length: S, numberOfChannels: 2 }, { length: S, numberOfChannels: 1 }]
+    const bytes = generatedClickBytes(song, plan, 360, 48000)
+    expect(bytes).toBe(7 * S * 4 + 4 * S * 4 + S * 4)
+    // 829 MB: cabe no iPad (1100), não no celular (700).
+    expect(bytes).toBe(829_440_000)
+    expect(fits(bytes, 'ipad')).toBe(true)
+    expect(fits(bytes, 'celular')).toBe(false)
+  })
+
+  it('faixa estéreo da música conta os 2 lados; sem plano e sem duração, só a música', () => {
+    expect(generatedClickBytes([{ length: 100, numberOfChannels: 2 }], [], 0, 48000)).toBe(800)
+    expect(generatedClickBytes([], [], 1, 48000)).toBe(48000 * 4)
   })
 })

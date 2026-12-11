@@ -76,3 +76,18 @@ export function estimateSong(channels: readonly GroupMember[], seconds: number, 
 export function fits(bytes: number, cls: MemoryClass): boolean {
   return Number.isFinite(bytes) && bytes <= CEILING_MB[cls] * MB
 }
+
+/** O pouco de AudioBuffer que a conta lê. */
+export interface DecodedSize { length: number; numberOfChannels: number }
+
+/**
+ * O peso da música com o click gerado (T4), no perfil de pouca memória: os canais que a música já
+ * tem na memória, mais as cópias que vão pro plano do click (1 lado cada, a média dos lados) e o
+ * canal novo do click (mono, do tamanho da música). Quem chama compara com o teto (`fits`) antes de
+ * copiar qualquer coisa.
+ */
+export function generatedClickBytes(channels: readonly DecodedSize[], planSources: readonly DecodedSize[], clickSeconds: number, sampleRate: number): number {
+  const held = channels.reduce((sum, b) => sum + Math.max(0, b.length) * Math.max(0, b.numberOfChannels) * BYTES_PER_SAMPLE, 0)
+  const copies = planSources.reduce((sum, b) => sum + Math.max(0, b.length) * BYTES_PER_SAMPLE, 0)
+  return held + copies + bytesFor(clickSeconds, sampleRate, 1)
+}
