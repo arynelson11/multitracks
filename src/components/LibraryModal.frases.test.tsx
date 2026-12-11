@@ -352,6 +352,19 @@ describe('Biblioteca: ADICIONADA só quando a música abriu (v1.4.27, item 6)', 
     expect(onDownload.mock.calls[0]).toHaveLength(10)
   })
 
+  // T5 (faixas juntas por família): no aparelho com pouca memória, a música grande demais não entra, e
+  // o palco devolve a frase dela, que aparece no lugar da de sempre.
+  it('a música grande demais pro aparelho: a frase que o palco devolve, e o IMPORTAR volta', async () => {
+    const TOO_BIG = 'Essa música é grande demais pra este aparelho. No computador ela abre normal.'
+    const onDownload = vi.fn(async () => TOO_BIG)
+    await openLibrary(onDownload)
+    fireEvent.click(within(row()).getByRole('button', { name: /IMPORTAR/ }))
+    await seenNotice(TOO_BIG)
+    expect(within(library()).queryByText(NOT_OPENED)).toBeNull()
+    expect(within(row()).queryByText('ADICIONADA')).toBeNull()
+    expect(within(row()).getByRole('button', { name: /IMPORTAR|ABRIR/ })).toBeTruthy()
+  })
+
   it('o onDownload que lança vira "não abriu" (nada de rejeição solta)', async () => {
     db.putPartialStem.mockResolvedValue(false)
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {})

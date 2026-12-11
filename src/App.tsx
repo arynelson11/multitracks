@@ -114,7 +114,8 @@ import { ChannelEditPanel } from './components/ChannelEditPanel'
 import { ChannelTrashButton } from './components/ChannelTrashButton'
 import { OldFamilyNote } from './components/OldFamilyNote'
 import { isGroupChannelId } from './lib/familyGroups'
-import { FAMILY_MIXER_NOTE, FAMILY_PREPARING_NOTE, familyDeviceNow, familyEditNote } from './lib/familyCopy'
+import { FAMILY_MIXER_NOTE, FAMILY_PREPARING_NOTE, familyDeviceNow, familyEditNote, heldNote, TOO_BIG_NOTE } from './lib/familyCopy'
+import { HeldSongNotice } from './components/HeldSongNotice'
 import { useTwoTapConfirm } from './hooks/useTwoTapConfirm'
 import { Button, Toast } from './components/ui'
 import { TextPromptDialog } from './components/TextPromptDialog'
@@ -425,6 +426,7 @@ export default function App() {
     sectionIntent, transitionView, landed, sectionSpansView, armSection, stepSection, armRepeat, toggleSectionLoop, cancelArm,
     heardNow, heardPosition, precountTimes,
     songGrid, gridWarning, setSongMeter, redetectSongGrid, isReadingGrid, familyPreparing,
+    retryHeldSong, tooBigSongs, dismissTooBigSongs,
   } = useAudioEngine(user?.id, {
     autoClick: canUseGeneratedClick(userPlan), sectionGates, stageMode: useNewStage ? 'novo' : 'antigo',
     // AUTO entre músicas é do repertório, que é do pago (Parte 3, D4); o admin nunca tem limite do Livre.
@@ -784,6 +786,8 @@ export default function App() {
   const separationArrivalSeen = useRef<{ sepId: string; justSeparated: boolean } | null>(null)
   // Nada decodificou (sep-1 M3): a frase aparece no palco, com a música parada.
   const [separationLoadFailed, setSeparationLoadFailed] = useState(false)
+  // A música nova da separação grande demais pro aparelho com pouca memória (T5): a frase no alto.
+  const [tooBigOpen, setTooBigOpen] = useState(false)
   // A gaveta SEPARAÇÃO e a janela de publicar são da música em que abriram (sep-1 I6 e M2): trocar de
   // música fecha as duas, e voltar pra ela (pelo AUTO, tocando) não abre nada sozinho.
   const [separationPanelSongId, setSeparationPanelSongId] = useState<string | null>(null)
@@ -829,8 +833,11 @@ export default function App() {
     // Pelo mesmo carregamento do Livre (Ruling R9); a chegada abaixo faz a música virar a atual em todos os planos.
     // Nenhum arquivo na mão ([]): o loadFiles lê cada faixa do aparelho (storedStems), uma por vez.
     let entered = false
+    // Grande demais pro aparelho com pouca memória (T5): a frase dela, no lugar da do erro.
+    let tooBig = false
     void loadAsCurrent(() => loadFiles([], meta.name, undefined, undefined, meta.originalKey, meta.bpm, {
       artist: meta.artist, separation: meta.separation, channelStates: separationChannelStates(stemsToOpen(o.sep)), storedStems: stems,
+      onTooBig: () => { tooBig = true; setTooBigOpen(true) },
     }).then((ok) => { entered = ok }))
       .catch((e) => { console.error('[Separação] o palco não carregou as faixas', e) })
       .then(() => {
@@ -838,7 +845,7 @@ export default function App() {
         // quando o motor já desfaz o registro provisório, revisão M1): as faixas saem do aparelho.
         dropStoredStems(stems, entered ? 'entrou' : 'nao-entrou')
         if (entered) arrived()
-        else setSeparationLoadFailed(true)
+        else if (!tooBig) setSeparationLoadFailed(true)
       })
     // Roda quando a separação chega, o motor fica pronto ou a restauração termina; o loadFiles, o
     // loadAsCurrent e o repertório são os da renderização de agora, e a separação sai do estado ao ser pega.
@@ -938,6 +945,8 @@ export default function App() {
       reorderChannels(arr)
     },
     removeChannel: (id: string) => removeChannel(id),
+    // A música guardada sem abrir no aparelho com pouca memória (T5): "Tentar abrir".
+    retryHeldSong: () => { if (activeSong?.held) void retryHeldSong(activeSong.id) },
     // Modo EDITAR (T16): marcar, ajustar e tirar seção mexem na marca de origem do trecho.
     markSection: (label: string) => {
       if (!canUseSections(userPlan)) { openPlans(); return }
@@ -2712,6 +2721,12 @@ export default function App() {
               )
             })}
 
+            {/* A música guardada sem abrir no aparelho com pouca memória (T5): o aviso no lugar dos canais. */}
+            {activeSong?.held && (
+              <HeldSongNotice className="min-w-0 flex-1 self-center" text={heldNote(activeSong.held.reason)}
+                onRetry={activeSong.held.reason === 'caiu' ? () => { void retryHeldSong(activeSong.id) } : undefined} />
+            )}
+
             {playlist.length === 0 && (
               <div className="w-full h-full flex items-center justify-center text-text-muted/20 border border-dashed border-border rounded-md flex-col gap-3 p-4">
                 <Music size={32} className="opacity-20" />
@@ -2906,6 +2921,11 @@ export default function App() {
       <Toast open={unfinishedSongs.length > 0} onClose={dismissUnfinishedSongs} playing={isPlaying || isCountingIn} tone="alert" duration={8000}>
         {unfinishedSongText(unfinishedSongs)}
       </Toast>
+      {/* A música nova grande demais pro aparelho com pouca memória (T5), pedida pelo importar ou pela
+          separação: não entrou, e a frase aparece em âmbar no alto (a Biblioteca mostra na janela dela). */}
+      <Toast open={tooBigSongs.length > 0 || tooBigOpen} onClose={() => { dismissTooBigSongs(); setTooBigOpen(false) }} playing={isPlaying || isCountingIn} tone="alert" duration={8000}>
+        {TOO_BIG_NOTE}
+      </Toast>
 
       {/* Settings Modal */}
       <SettingsModal
@@ -2941,6 +2961,8 @@ export default function App() {
           try {
             const fullName = artist ? `${artist} - ${songName}` : songName;
             let opened = false;
+            // Grande demais pro aparelho com pouca memória (T5): a Biblioteca mostra a frase dela.
+            let tooBig = false;
             // No Livre, a música baixada vira a atual com a VS parada (como a importada do aparelho). Os
             // arquivos vão direto (o loadFiles aceita a lista; antes passavam por um DataTransfer, v1.4.27-fix).
             await loadAsCurrent(() => loadFiles(files, fullName, coverUrl || undefined, markers, originalKey ?? null, bpm, {
@@ -2953,8 +2975,9 @@ export default function App() {
               timeSignature: extra?.timeSignature,
               // "Preparando as multitracks (3 de 9)..." na linha da Biblioteca (v1.4.27, item 6).
               onProgress,
+              onTooBig: () => { tooBig = true },
             }).then((ok) => { opened = ok }));
-            return opened;
+            return opened || (tooBig ? TOO_BIG_NOTE : false);
           } catch (e) {
             console.error('[Biblioteca] a música não abriu no palco', e);
             return false;

@@ -4,11 +4,12 @@ import { fitStrips } from '../../lib/faderScale'
 import type { StageActions, StageChannel, StageClock, StageView } from '../../lib/stageContracts'
 import { useTwoTapConfirm } from '../../hooks/useTwoTapConfirm'
 import { cx } from '../ui'
+import { HeldSongNotice } from '../HeldSongNotice'
 import { ChannelStrip } from './ChannelStrip'
 import { MasterStrip } from './MasterStrip'
 import { useExclusiveArm } from './panelDismiss'
 
-export interface StageMixerProps { view: Pick<StageView, 'channels' | 'channelEditMode' | 'outputs' | 'click' | 'transition' | 'master' | 'autoPan' | 'family'>; actions: StageActions; clock: StageClock }
+export interface StageMixerProps { view: Pick<StageView, 'channels' | 'channelEditMode' | 'outputs' | 'click' | 'transition' | 'master' | 'autoPan' | 'family' | 'held'>; actions: StageActions; clock: StageClock }
 
 /** Largura mínima do canal: 14 canais inteiros em 1280 px (mockup v5). */
 const STRIP_MIN_PX = 76
@@ -50,7 +51,7 @@ function panLock(mode: StageView['outputs']['mode'], ch: StageChannel, autoPan: 
  * CANAIS, a frase do grupo), sem alça em canal nenhum e o grupo sem lápis e sem lixeira.
  */
 export function StageMixer({ view, actions, clock }: StageMixerProps) {
-  const { channels, channelEditMode, outputs, click, transition, master, autoPan = false, family } = view
+  const { channels, channelEditMode, outputs, click, transition, master, autoPan = false, family, held } = view
   const scrollRef = useRef<HTMLDivElement>(null)
   const [innerWidth, setInnerWidth] = useState(0)
   // Altura da barra de rolagem de lado, medida: 5 px onde vale o ::-webkit-scrollbar do index.css
@@ -147,7 +148,9 @@ export function StageMixer({ view, actions, clock }: StageMixerProps) {
         {/* A folga dos lados fica na caixa, que não rola: a área que rola tem a largura exata dos canais
             inteiros, então encaixado em qualquer posição nenhum pedaço de canal vizinho aparece. */}
         <div ref={scrollRef} data-mixer-scroll="" className={cx('flex min-w-0 flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden', family && 'min-h-0')}>
-          {channels.length === 0 && <p className="m-auto px-4 text-center text-ps-sm text-ps-mut">Os canais da música aparecem aqui.</p>}
+          {channels.length === 0 && !held && <p className="m-auto px-4 text-center text-ps-sm text-ps-mut">Os canais da música aparecem aqui.</p>}
+          {/* A música guardada sem abrir no aparelho com pouca memória (T5): o aviso no lugar dos canais. */}
+          {channels.length === 0 && held && <HeldSongNotice text={held.text} onRetry={held.retry ? () => actions.retryHeldSong() : undefined} />}
           {channels.map((ch, i) => (
             <div
               key={ch.id}

@@ -168,7 +168,7 @@ describe('ligações do palco novo', () => {
     // v1.4.27, item 6 (revisão da v1.4.26, M1): a Biblioteca sabe se a música abriu. O onDownload
     // devolve o resultado do loadFiles (com o andamento da decodificação) e a exceção vira falso,
     // sem rejeição solta no console.
-    expect(app).toMatch(/onDownload=\{async \(files, songName, coverUrl, markers, originalKey, artist, bpm, extra, songId, onProgress\) => \{\s*(?:\/\/[^\n]*\n\s*)*try \{[\s\S]{0,1200}loadAsCurrent\(\(\) => loadFiles\([\s\S]{0,700}onProgress,[\s\S]{0,200}\.then\(\(ok\) => \{ opened = ok \}\)\)[\s\S]{0,80}return opened[\s\S]{0,40}\} catch \(e\) \{[\s\S]{0,200}return false/)
+    expect(app).toMatch(/onDownload=\{async \(files, songName, coverUrl, markers, originalKey, artist, bpm, extra, songId, onProgress\) => \{\s*(?:\/\/[^\n]*\n\s*)*try \{[\s\S]{0,1200}loadAsCurrent\(\(\) => loadFiles\([\s\S]{0,700}onProgress,[\s\S]{0,200}\.then\(\(ok\) => \{ opened = ok \}\)\)[\s\S]{0,80}return opened[\s\S]{0,80}\} catch \(e\) \{[\s\S]{0,200}return false/)
     // Salvar e Carregar .zip.
     expect(app).not.toMatch(/onClick=\{handleExport\}/)
     expect(app.match(/\bhandleExport\(/g)).toHaveLength(1)
@@ -434,7 +434,7 @@ describe('separação abrindo no palco', () => {
     // Revisão M1: em todo caso que a música não entrou, as faixas saem (o motor já desfaz o registro).
     expect(app).toMatch(/\.then\(\(ok\) => \{ entered = ok \}\)/)
     // Quais saem: storedStemsToDrop (stageHandoff.test.ts); o App passa o que aconteceu.
-    expect(app).toMatch(/dropStoredStems\(stems, entered \? 'entrou' : 'nao-entrou'\)\s*if \(entered\) arrived\(\)\s*else setSeparationLoadFailed\(true\)/)
+    expect(app).toMatch(/dropStoredStems\(stems, entered \? 'entrou' : 'nao-entrou'\)\s*if \(entered\) arrived\(\)\s*else (?:if \(!tooBig\) )?setSeparationLoadFailed\(true\)/)
     expect(app).toMatch(/const ids = storedStemsToDrop\(stems, outcome\)\s*if \(ids\.length === 0\) return\s*void discardStagedStems\(ids\)/)
     expect(app).not.toMatch(/refused/)
   })
@@ -511,7 +511,7 @@ describe('separação abrindo no palco', () => {
 
   it('sep-1 M3: nada decodificou, a frase aparece no palco (nunca tocando) e a chegada não fica pendente', () => {
     expect(app).toMatch(/\.then\(\(ok\) => \{ entered = ok \}\)\)/)
-    expect(app).toMatch(/\.then\(\(\) => \{[\s\S]{0,300}if \(entered\) arrived\(\)\s*else setSeparationLoadFailed\(true\)\s*\}\)/)
+    expect(app).toMatch(/\.then\(\(\) => \{[\s\S]{0,300}if \(entered\) arrived\(\)\s*else (?:if \(!tooBig\) )?setSeparationLoadFailed\(true\)\s*\}\)/)
     expect(app).toMatch(/<Toast open=\{separationLoadFailed\}[\s\S]{0,200}playing=\{isPlaying \|\| isCountingIn\}[\s\S]{0,80}\{STAGE_LOAD_ERROR_TEXT\}/)
   })
 
@@ -590,5 +590,24 @@ describe('palco com as famílias juntas (T4)', () => {
   it('o analisador é refeito quando o canal troca de fader com o mesmo id', () => {
     expect(app).toMatch(/analyserFadersRef\.current\[ch\.id\] !== ch\.gainNode/)
     expect(app).toMatch(/analyserFadersRef\.current\[ch\.id\] = ch\.gainNode/)
+  })
+})
+
+// T5: a música que não abre no aparelho com pouca memória, nos dois palcos e por onde ela entra.
+describe('a música grande demais e a que caiu (T5)', () => {
+  it('palco antigo: o aviso no lugar dos canais, com o "Tentar abrir" só na que caiu', () => {
+    expect(app).toMatch(/\{activeSong\?\.held && \(\s*<HeldSongNotice[^>]*text=\{heldNote\(activeSong\.held\.reason\)\}/)
+    expect(app).toMatch(/onRetry=\{activeSong\.held\.reason === 'caiu' \? \(\) => \{ void retryHeldSong\(activeSong\.id\) \} : undefined\}/)
+  })
+
+  it('palco novo: o "Tentar abrir" chama o motor com a música atual', () => {
+    expect(app).toMatch(/retryHeldSong: \(\) => \{ if \(activeSong\?\.held\) void retryHeldSong\(activeSong\.id\) \}/)
+  })
+
+  it('a música nova grande demais: a frase pra Biblioteca, a frase no alto pela separação (sem a do erro) e pelo importar', () => {
+    expect(app).toMatch(/return opened \|\| \(tooBig \? TOO_BIG_NOTE : false\)/)
+    expect(app).toMatch(/onTooBig: \(\) => \{ tooBig = true; setTooBigOpen\(true\) \}/)
+    expect(app).toMatch(/else if \(!tooBig\) setSeparationLoadFailed\(true\)/)
+    expect(app).toMatch(/<Toast open=\{tooBigSongs\.length > 0 \|\| tooBigOpen\}[\s\S]{0,200}tone="alert" duration=\{8000\}>\s*\{TOO_BIG_NOTE\}/)
   })
 })

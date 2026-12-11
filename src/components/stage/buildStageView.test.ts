@@ -239,3 +239,13 @@ describe('buildStageView com as famílias juntas (T4)', () => {
     for (const c of v.channels) expect('group' in c).toBe(false)
   })
 })
+
+// T5: a música guardada sem abrir vira o aviso da vista; o "Tentar abrir" só na que derrubou a página.
+describe('buildStageView com a música guardada sem abrir (T5)', () => {
+  const saved = { id: 'big', name: 'Medley', duration: 7200, pitch: 0, originalKey: null, schemaVersion: 3, channels: [] }
+  it('o aviso pelo motivo; sem a guardada, nada', () => {
+    expect(build({ song: song('big', { held: { reason: 'grande', saved } }) }).held).toEqual({ text: 'Essa música é grande demais pra este aparelho. No computador ela abre normal.', retry: false })
+    expect(build({ song: song('big', { held: { reason: 'caiu', saved } }) }).held).toEqual({ text: 'Essa música não coube na memória deste aparelho da última vez.', retry: true })
+    expect('held' in build()).toBe(false)
+  })
+})

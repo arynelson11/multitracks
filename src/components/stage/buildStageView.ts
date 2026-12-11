@@ -1,7 +1,7 @@
 // Do motor pro palco novo (T29): junta o estado do useAudioEngine e o do App na StageView da T1,
 // sem React e sem Web Audio. O App chama uma vez por mudança (useMemo) e a casca só desenha.
 import { buildChannelLabels } from '../../lib/channelNames'
-import { FAMILY_MIXER_NOTE, FAMILY_PREPARING_NOTE, familyEditNote, type FamilyDevice } from '../../lib/familyCopy'
+import { FAMILY_MIXER_NOTE, FAMILY_PREPARING_NOTE, familyEditNote, heldNote, type FamilyDevice } from '../../lib/familyCopy'
 import { isGroupChannelId } from '../../lib/familyGroups'
 import { findClickChannel, isSilencedBySolo } from '../../lib/channelRoles'
 import { shownEndMode } from '../../lib/autoAdvance'
@@ -183,6 +183,8 @@ export function buildStageView(e: EngineStageState, ui: StageUiState): StageView
     ...(e.song?.familyAssembly
       ? { family: { note: e.familyPreparing ? FAMILY_PREPARING_NOTE : FAMILY_MIXER_NOTE, editNote: familyEditNote(ui.familyDevice ?? null) } }
       : {}),
+    // Guardada sem abrir (T5): o aviso no lugar dos canais; o "Tentar abrir" só na que derrubou a página.
+    ...(e.song?.held ? { held: { text: heldNote(e.song.held.reason), retry: e.song.held.reason === 'caiu' } } : {}),
   }
 }
 

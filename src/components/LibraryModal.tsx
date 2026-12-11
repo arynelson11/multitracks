@@ -19,7 +19,7 @@ interface LibraryModalProps {
     onClose: () => void;
     // Abre a música baixada no palco e diz se ela abriu (revisão da v1.4.26, M1): ADICIONADA e a frase do
     // fim só com verdadeiro. `onProgress(feitas, total)`: o andamento da decodificação (v1.4.27, item 6).
-    onDownload: (files: File[], songName: string, coverUrl: string | null, markers?: Marker[], originalKey?: string | null, artist?: string, bpm?: number, extra?: { lyrics?: string | null; lyricsSynced?: string | null; chords?: string | null; timeSignature?: TimeSignatureType | null }, songId?: string, onProgress?: (done: number, total: number) => void) => Promise<boolean>;
+    onDownload: (files: File[], songName: string, coverUrl: string | null, markers?: Marker[], originalKey?: string | null, artist?: string, bpm?: number, extra?: { lyrics?: string | null; lyricsSynced?: string | null; chords?: string | null; timeSignature?: TimeSignatureType | null }, songId?: string, onProgress?: (done: number, total: number) => void) => Promise<boolean | string>;
     // Pergunta antes de baixar (Parte 3, Livre): falso não baixa nada. Sem ela, baixa como sempre.
     onBeforeDownload?: (songId: string) => boolean;
     // Reflete a edição (nome/tom/bpm/capa) na música já baixada/no ao vivo.
@@ -168,7 +168,9 @@ export function LibraryModal({ isOpen, onClose, onDownload, onBeforeDownload, on
             // mostrava a frase do fim sem esperar, e a música que não abria ficava como se tivesse aberto.
             setPreparingText('');
             setPreparingId(songId);
-            let opened = false;
+            // Verdadeiro: abriu. Texto: não abriu, com a frase pra janela (a música grande demais pro
+            // aparelho com pouca memória, T5 de 2026-11-29). Falso: não abriu, com a frase de sempre.
+            let opened: boolean | string = false;
             try {
                 opened = await onDownload(result.files, songName, result.coverUrl, result.markers || undefined, result.originalKey, result.artist, result.bpm, { lyrics: result.lyrics, lyricsSynced: result.lyricsSynced, chords: result.chords, timeSignature: result.timeSignature }, songId,
                     (done, total) => setPreparingText(LIBRARY_PROGRESS.preparing(done, total)));
@@ -177,9 +179,9 @@ export function LibraryModal({ isOpen, onClose, onDownload, onBeforeDownload, on
             } finally {
                 setPreparingId(null);
             }
-            if (!opened) {
+            if (opened !== true) {
                 // Não abriu: a linha volta pro IMPORTAR (ou pro ABRIR) e a frase aparece no alto.
-                setDownloadNotice(LIBRARY_PROGRESS.notOpened);
+                setDownloadNotice(typeof opened === 'string' ? opened : LIBRARY_PROGRESS.notOpened);
                 return;
             }
             setDownloadedIds(prev => new Set(prev).add(songId));

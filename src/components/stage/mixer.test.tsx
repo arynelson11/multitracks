@@ -972,3 +972,21 @@ describe('faixas juntas por família (T4)', () => {
     expect(screen.getAllByRole('button', { name: /^Mover / })).toHaveLength(CHANNELS.length)
   })
 })
+
+// T5: a música guardada sem abrir no aparelho com pouca memória, no lugar dos canais.
+describe('música guardada sem abrir (T5)', () => {
+  it('o aviso em âmbar e o "Tentar abrir" na que caiu; sem o botão na grande demais', () => {
+    const CAIU = 'Essa música não coube na memória deste aparelho da última vez.'
+    const GRANDE = 'Essa música é grande demais pra este aparelho. No computador ela abre normal.'
+    const { actions, rerenderWith } = renderMixer(view({ channels: [], held: { text: CAIU, retry: true } }))
+    expect(screen.getByRole('status').textContent).toBe(CAIU)
+    expect(screen.queryByText('Os canais da música aparecem aqui.')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar abrir' }))
+    expect(actions.retryHeldSong).toHaveBeenCalledTimes(1)
+    rerenderWith(view({ channels: [], held: { text: GRANDE, retry: false } }))
+    expect(screen.getByRole('status').textContent).toBe(GRANDE)
+    expect(screen.queryByRole('button', { name: 'Tentar abrir' })).toBeNull()
+    rerenderWith(view({ channels: [] }))
+    expect(screen.getByText('Os canais da música aparecem aqui.')).toBeTruthy()
+  })
+})

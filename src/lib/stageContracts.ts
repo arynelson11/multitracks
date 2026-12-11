@@ -147,6 +147,11 @@ export interface StageView {
    * Sem ele, a música está faixa por faixa, como sempre.
    */
   family?: { note: string; editNote: string }
+  /**
+   * A música atual ficou guardada sem abrir no aparelho com pouca memória (T5 de 2026-11-29): o aviso
+   * em âmbar no lugar dos canais e, com `retry`, o "Tentar abrir" (a página caiu no preparo dela).
+   */
+  held?: { text: string; retry: boolean }
 }
 export interface StageActions {
   togglePlay(): void; goToStart(): void; setEndMode(m: StageView['endMode']): void; togglePrecount(): void; cyclePrecountBeats(): void
@@ -159,6 +164,8 @@ export interface StageActions {
   /** Toque no selo do Livre: abre os Planos (a T17 grava o clique). */
   openLivreBadge(): void
   reorderChannel(from: number, to: number): void; removeChannel(id: string): void
+  /** "Tentar abrir" a música atual guardada sem abrir (T5). */
+  retryHeldSong(): void
   markSection(label: string): void; nudgeSection(index: number, bars: number): void; removeSection(index: number): void
   setMeter(sig: TimeSignature, countEvery: 1 | 3): void; redetectMeter(): void
   /** Tom original da música (um dos 12 tons) ou nulo pra "Redefinir detecção de tom", como no palco antigo. */
