@@ -643,12 +643,12 @@ describe('revisão: o aparelho que lança no meio, o Tentar abrir e a música no
   })
 
   it('M4: a música nova com um click curto primeiro: a conta vai pelo maior arquivo e ela é grande demais na 1ª faixa', async () => {
-    // Click de 2 s (arquivo de 2.000 bytes) e faixas com arquivos 3.600 vezes maiores: 2 horas.
+    // Click de 2 s (arquivo de 20 bytes) e faixas com arquivos 3.600 vezes maiores: 2 horas.
     mem.lazy.set('click', 2)
     for (const k of ['kick', 'snare', 'violao']) mem.lazy.set(k, 7200)
     const hook = await openApp()
     const file = (name: string, key: string, size: number) => new File([key.padEnd(size, ' ')], name, { type: 'audio/wav' })
-    const files = [file('Click.wav', 'click', 2000), file('Kick.wav', 'kick', 7_200_000), file('Snare.wav', 'snare', 7_200_000), file('Violao.wav', 'violao', 7_200_000)]
+    const files = [file('Click.wav', 'click', 20), file('Kick.wav', 'kick', 72_000), file('Snare.wav', 'snare', 72_000), file('Violao.wav', 'violao', 72_000)]
     let ok = true
     await act(async () => { ok = await hook.result.current.loadFiles(files as unknown as FileList, 'Medley') })
     expect(ok).toBe(false)
