@@ -8,7 +8,7 @@ import type { Channel, Song } from '../types'
 import type { SavedSeparation, SavedStem } from './useSeparationLibrary'
 import type { BeatGrid } from '../lib/beatGrid'
 import { FAMILY_COLOR } from '../lib/channelNames'
-import { loadClickSelection, saveClickSelection, type ClickLibrarySelection } from '../lib/clickLibrary'
+import { changeClickSelection, loadClickSelection, saveClickSelection, type ClickLibrarySelection } from '../lib/clickLibrary'
 import { SEPARATOR_CLICK_NAME, VOICE_GUIDE_NAME, isAppClickName } from '../lib/generatedChannels'
 import { publishToCloud } from '../lib/separation/cloudPublish'
 import {
@@ -392,7 +392,8 @@ export function useStageSeparation(bridge: StageSeparationBridge, store: StageSe
     setAccent: (on) => patch({ accentBeat1: on }),
     shiftDownbeat: (d) => patch((w) => ({ downbeatShift: w.downbeatShift + d })),
     setClickSel: (p) => {
-      const next = { ...live.current.clickSel, ...p }
+      // Som sem a subdivisão marcada (o Saw no 1/16): a subdivisão vai pra disponível mais próxima.
+      const next = changeClickSelection(live.current.clickSel, p)
       setClickSelState(next)
       saveClickSelection(next)
     },

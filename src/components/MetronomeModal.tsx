@@ -1,15 +1,18 @@
 import { useState, useRef, useCallback, useId, useLayoutEffect } from 'react';
 import { Play, Loader2, Minus, Plus, Wand2, ChevronLeft, ChevronRight } from 'lucide-react';
-import { generateManualClickTrackFromSample } from '../lib/AudioAnalyzer';
+import { CLICK_SAMPLE_TIMEOUT_MESSAGE, generateManualClickTrackFromSample } from '../lib/AudioAnalyzer';
 import { formatBpm } from '../lib/beatGrid';
-import { CLICK_TYPES, CLICK_SUBDIVISIONS, loadClickSelection, saveClickSelection, getClickSampleUrl } from '../lib/clickLibrary';
+import {
+  CLICK_TYPES, CLICK_SUBDIVISIONS, changeClickSelection, getClickSampleUrl, isClickAvailable, loadClickSelection, saveClickSelection,
+  unavailableClickTitle,
+} from '../lib/clickLibrary';
 import type { ClickTrackType, ClickSubdivision } from '../lib/clickLibrary';
 import {
   adjustAutoClick, autoClickChecks, clickChannelLabel, planAutoClick, renderAutoClick,
   type AutoClickCheck, type AutoClickOkPlan, type AutoClickPlan,
 } from '../lib/autoClick';
 import { TIME_SIGNATURES, pulsesPerBar, type TimeSignature } from '../lib/stageContracts';
-import type { Song } from '../types';
+import type { Channel, Song } from '../types';
 import { Button, Chip, IconButton, Led, Notice, Switch, TextField } from './ui';
 import { StageDialog } from './stage/StageDialog';
 
@@ -17,7 +20,11 @@ interface MetronomeModalProps {
   isOpen: boolean;
   onClose: () => void;
   playlistCurrentSong: (Pick<Song, 'name' | 'duration' | 'channels'> & Partial<Pick<Song, 'id' | 'bpm'>>) | null;
-  onAddClick: (file: File) => void;
+  /**
+   * Põe o click na música atual (o `addChannelToActiveSong` do motor). Devolve o canal, ou null
+   * quando ele não entrou (a música saiu, o arquivo não abriu, a gravação no aparelho falhou).
+   */
+  onAddClick: (file: File) => Promise<Channel | null>;
   /** Compasso da grade da música (T29). Sem ele vale o guardado pra esta música, senão 4/4. */
   initialSignature?: TimeSignature;
   /** Música tocando: a análise do click IA trava a tela por alguns segundos, então fica bloqueada. */
@@ -52,6 +59,16 @@ const PARADO: AutoState = { step: 'parado' };
 
 // O click gerado não entrou: a música mudou enquanto ele era feito (Gerar click manual ou Inserir click).
 const DISCARDED_TEXT = 'A música mudou enquanto o click era gerado: ele não entrou. Gere de novo na música certa.';
+
+// O click gerado que a música não recebeu (o motor devolveu null ou deu erro): a janela fica aberta.
+export const NOT_ADDED_TEXT = 'O click não entrou na música. Tente de novo.';
+// A geração falhou (amostra que não abriu, por exemplo). O prazo da amostra tem a frase própria.
+export const GENERATE_ERROR_TEXT = 'Não deu pra gerar o click. Tente de novo.';
+
+/** Frase do aviso pra um erro da geração: a do prazo da amostra, ou a geral. */
+function generateErrorText(e: unknown): string {
+  return e instanceof Error && e.message === CLICK_SAMPLE_TIMEOUT_MESSAGE ? CLICK_SAMPLE_TIMEOUT_MESSAGE : GENERATE_ERROR_TEXT;
+}
 
 const FAIL_TEXT: Record<Extract<AutoState, { step: 'falhou' }>['reason'], string> = {
   'confianca-baixa': 'Não deu pra ter certeza do tempo desta música. Confira o BPM ou use o modo manual.',
@@ -165,6 +182,9 @@ export function MetronomeModal({ isOpen, onClose, playlistCurrentSong, onAddClic
   const [statusMsg, setStatusMsg] = useState('');
   // Click gerado que não entrou porque a música mudou no meio (fica até a próxima geração).
   const [discarded, setDiscarded] = useState(false);
+  // Click que não entrou ou não foi gerado: o aviso dentro da janela (no lugar do alert, que trava
+  // a janela no app de computador). Fica até a próxima tentativa.
+  const [failure, setFailure] = useState<string | null>(null);
   const [auto, setAuto] = useState<AutoState>({ step: 'parado' });
 
   // Click library selection (persisted in localStorage)
@@ -190,8 +210,9 @@ export function MetronomeModal({ isOpen, onClose, playlistCurrentSong, onAddClic
     try { localStorage.setItem(key, ts); } catch { /* armazenamento indisponível */ }
   };
 
+  // Trocar pra um som que não tem a subdivisão marcada leva a subdivisão pra disponível mais próxima.
   const updateClickSel = (partial: Partial<typeof clickSel>) => {
-    const next = { ...clickSel, ...partial };
+    const next = changeClickSelection(clickSel, partial);
     setClickSel(next);
     saveClickSelection(next);
     previewClickSound(next.type, next.subdivision);
@@ -263,39 +284,48 @@ export function MetronomeModal({ isOpen, onClose, playlistCurrentSong, onAddClic
 
   const songDuration = playlistCurrentSong?.duration ?? 300;
 
+  /** Põe o click na música; falso quando ele não entrou (null do motor ou erro no caminho). */
+  const addToSong = async (file: File): Promise<boolean> => {
+    try {
+      return (await onAddClick(file)) != null;
+    } catch (e) {
+      console.error('[Metrônomo] o click não entrou na música', e);
+      return false;
+    }
+  };
+
   const handleManualGenerate = async () => {
     if (!playlistCurrentSong) return;
     // O click é da música em que foi pedido: a geração cede a vez e leva ~1 s (Ruling T27-gerador),
     // e nesse meio tempo a música pode mudar (AUTO no fim, comando da banda). Aí ele não entra.
     const forSong = songId;
-    let entered = true;
+    let added = false;
     setDiscarded(false);
+    setFailure(null);
     setIsSynthesizing(true);
     setStatusMsg(`Gerando click ${clickSel.type} ${clickSel.subdivision} a ${bpm} BPM...`);
     try {
       const { clickTrackUrl } = await generateManualClickTrackFromSample(
         clickSel.type, clickSel.subdivision, bpm, songDuration, accentBeat1, timeSignature
       );
-      if (clickTrackUrl) {
-        const res = await fetch(clickTrackUrl);
-        const blob = await res.blob();
-        URL.revokeObjectURL(clickTrackUrl);
-        if (liveRef.current.songId !== forSong) {
-          entered = false;
-          setDiscarded(true);
-          return;
-        }
-        const file = new File([blob], `Click_${clickSel.type}_${bpm}bpm.wav`, { type: 'audio/wav' });
-        onAddClick(file);
+      const res = await fetch(clickTrackUrl);
+      const blob = await res.blob();
+      URL.revokeObjectURL(clickTrackUrl);
+      if (liveRef.current.songId !== forSong) {
+        setDiscarded(true);
+        return;
       }
+      const file = new File([blob], `Click_${clickSel.type}_${bpm}bpm.wav`, { type: 'audio/wav' });
+      added = await addToSong(file);
+      if (!added) setFailure(NOT_ADDED_TEXT);
     } catch (e) {
       console.error(e);
-      alert('Erro ao gerar metrônomo.');
+      setFailure(generateErrorText(e));
     } finally {
       setIsSynthesizing(false);
       setStatusMsg('');
-      // Fica aberto quando o click não entrou, com o aviso.
-      if (entered) onClose();
+      // Só fecha com o click dentro da música; senão fica aberta, com o aviso.
+      if (added) onClose();
     }
   };
 
@@ -329,7 +359,9 @@ export function MetronomeModal({ isOpen, onClose, playlistCurrentSong, onAddClic
   const handleInsertAuto = async () => {
     if (shownAuto.step !== 'pronto') return;
     const forSong = shownAuto.songId;
+    let added = false;
     setDiscarded(false);
+    setFailure(null);
     setIsSynthesizing(true);
     setStatusMsg('Gerando o click...');
     try {
@@ -341,14 +373,15 @@ export function MetronomeModal({ isOpen, onClose, playlistCurrentSong, onAddClic
         setDiscarded(true);
         return;
       }
-      onAddClick(new File([blob], `Click_IA_${formatBpm(plan.detection.bpm)}bpm.wav`, { type: 'audio/wav' }));
-      onClose();
+      added = await addToSong(new File([blob], `Click_IA_${formatBpm(plan.detection.bpm)}bpm.wav`, { type: 'audio/wav' }));
+      if (!added) setFailure(NOT_ADDED_TEXT);
     } catch (e) {
       console.error(e);
-      alert('Erro ao gerar o click.');
+      setFailure(generateErrorText(e));
     } finally {
       setIsSynthesizing(false);
       setStatusMsg('');
+      if (added) onClose();
     }
   };
 
@@ -414,11 +447,19 @@ export function MetronomeModal({ isOpen, onClose, playlistCurrentSong, onAddClic
         <section aria-labelledby={`${uid}-sub`} className="flex flex-col gap-2">
           <h3 id={`${uid}-sub`} className="ps-label">Subdivisão</h3>
           <div className="flex flex-wrap gap-1.5">
-            {CLICK_SUBDIVISIONS.map(s => (
-              <Chip key={s.id} small on={clickSel.subdivision === s.id} aria-pressed={clickSel.subdivision === s.id} disabled={isSynthesizing} onClick={() => updateClickSel({ subdivision: s.id })}>
-                {s.label}
-              </Chip>
-            ))}
+            {CLICK_SUBDIVISIONS.map(s => {
+              // A combinação sem arquivo (o Saw 1/16) fica desligada, com o motivo na dica.
+              const available = isClickAvailable(clickSel.type, s.id);
+              return (
+                <Chip
+                  key={s.id} small on={clickSel.subdivision === s.id} aria-pressed={clickSel.subdivision === s.id}
+                  title={available ? undefined : unavailableClickTitle(clickSel.type, s.id)}
+                  disabled={isSynthesizing || !available} onClick={() => updateClickSel({ subdivision: s.id })}
+                >
+                  {s.label}
+                </Chip>
+              );
+            })}
           </div>
         </section>
 
@@ -447,6 +488,12 @@ export function MetronomeModal({ isOpen, onClose, playlistCurrentSong, onAddClic
         )}
         {discarded && !isSynthesizing && (
           <Notice tone="alert" role="status">{DISCARDED_TEXT}</Notice>
+        )}
+        {/* Rola até o aviso quando ele surge (o Inserir click fica embaixo, no resultado). */}
+        {failure && !isSynthesizing && (
+          <div ref={revealResult}>
+            <Notice tone="alert" role="alert">{failure}</Notice>
+          </div>
         )}
 
         {/* Ações: o click manual e o click IA (a ação principal, em laranja) */}
