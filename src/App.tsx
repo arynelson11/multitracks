@@ -760,7 +760,8 @@ export default function App() {
   // A música que veio de uma separação conta pela chave do Separador (sep:<id>) e, a do mês, não conta.
   const { noteSongOpened } = livre
   useEffect(() => {
-    if (activeSong) noteSongOpened(stageSongKey(activeSong), stageSongOpenOpts(activeSong, new Date()))
+    // A guardada sem abrir no aparelho com pouca memória (T5) não toca: não conta (M6 da revisão).
+    if (activeSong && !activeSong.held) noteSongOpened(stageSongKey(activeSong), stageSongOpenOpts(activeSong, new Date()))
   }, [activeSong, noteSongOpened])
 
   // ── A música separada abre no palco (Parte 3, faixa D) ──

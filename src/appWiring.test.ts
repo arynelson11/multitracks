@@ -611,3 +611,12 @@ describe('a música grande demais e a que caiu (T5)', () => {
     expect(app).toMatch(/<Toast open=\{tooBigSongs\.length > 0 \|\| tooBigOpen\}[\s\S]{0,200}tone="alert" duration=\{8000\}>\s*\{TOO_BIG_NOTE\}/)
   })
 })
+
+// Revisão da feat/juntar-familias, M6: a música guardada sem abrir (held) não toca, então não conta
+// nas músicas do mês do Livre; quando ela abre pelo "Tentar abrir", conta.
+describe('Livre e a música guardada sem abrir (revisão M6)', () => {
+  it('o noteSongOpened só com a música atual que não está guardada', () => {
+    expect(app).toMatch(/if \(activeSong && !activeSong\.held\) noteSongOpened\(stageSongKey\(activeSong\), stageSongOpenOpts\(activeSong, new Date\(\)\)\)/)
+    expect(app).not.toMatch(/if \(activeSong\) noteSongOpened\(/)
+  })
+})

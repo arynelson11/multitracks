@@ -30,7 +30,7 @@ import { isTouchDevice } from '../lib/touchDevice';
 import { forceGroupingNow, lowMemoryProfile, memoryClassNow } from '../lib/memoryProfile';
 import { fits, generatedClickBytes, GROUP_SIDES, panClassFor, songFit, type PanClass, type SongFit } from '../lib/memoryBudget';
 import { GROUPS, groupChannelId, groupMemberOf, isGroupChannelId, type GroupKey } from '../lib/familyGroups';
-import { assembleSong, type AssembledSong, type ChannelSpec } from '../audio/songAssembly';
+import { assembleSong, type AssembledSong, type ChannelSpec, type FirstTrack } from '../audio/songAssembly';
 import { makeSliceYield } from '../components/stage/wavePeaks';
 import { ownChannelIds, splitUnfinished } from '../lib/unfinishedSong';
 import { createOutputGraph, type OutputGraph } from '../audio/outputGraph';
@@ -1795,10 +1795,16 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
     // infinito conta pelo loop, nunca pelas 10 horas do registro. A chave de teste "on-group" junta
     // sempre, sem a conta (o cenário FAMILIA do verify-pitch, com faixas curtas, e a medida da Fase 0,
     // que abre a música mesmo acima do teto provisório).
-    const songFitWhen = (channels: readonly SavedSong['channels'][number][], savedSeconds: number, sampleRate: number, panClass: PanClass, largestFile: number) => (firstSeconds: number): SongFit => {
+    // Sem duração no registro (música nova), a primeira faixa pode ser um click curto: a maior faixa é
+    // estimada pelo maior arquivo, com a mesma razão entre o arquivo e o áudio da primeira (bytes do
+    // arquivo por segundo e por lado), em segundos de uma faixa de 2 lados. Vale a maior das duas.
+    const songFitWhen = (channels: readonly SavedSong['channels'][number][], savedSeconds: number, sampleRate: number, panClass: PanClass, largestFile: number) => (firstSeconds: number, first?: FirstTrack): SongFit => {
         if (forceGroupingNow()) return 'juntar';
         const cls = memoryClassNow();
-        const seconds = savedSeconds > 0 ? savedSeconds : firstSeconds;
+        const byLargest = first && first.encodedBytes > 0 && largestFile > 0 && first.sides > 0
+            ? (largestFile * (firstSeconds * first.sides) / first.encodedBytes) / 2
+            : 0;
+        const seconds = savedSeconds > 0 ? savedSeconds : Math.max(firstSeconds, Number.isFinite(byLargest) ? byLargest : 0);
         return cls && !channels.some(isEndlessLoop)
             ? songFit(channels.map(groupMemberOf), seconds, sampleRate, panClass, cls, largestFile)
             : 'faixas';
@@ -1809,7 +1815,19 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
     // registro; sem ela, na primeira faixa. Grande demais: fica guardada sem abrir, com o aviso. As
     // originais são o registro já migrado (com a volta dos pans antigos); o membro de grupo que não abrir
     // fica nele e tenta de novo na próxima abertura. Nulo: nenhuma faixa abriu (sai, como hoje).
+    // O que lançar no meio (o WebKit sem memória lança no createBuffer da montagem ou no decode) não
+    // derruba a restauração nem o "Tentar abrir": a música fica guardada com o "Tentar abrir" e o
+    // registro dela continua inteiro (sem isso, a restauração parava e o repertório ficava vazio, e a
+    // próxima música aberta gravava o registro só com ela).
     const assembleSavedSong = async (metaSong: SavedSong, legacyFiles?: Map<string, File> | null): Promise<Song | null> => {
+        try {
+            return await assembleSavedSongNow(metaSong, legacyFiles);
+        } catch (e) {
+            console.error(`[memória] a música ${metaSong.name} não abriu no aparelho`, e);
+            return heldSong(metaSong, 'caiu');
+        }
+    };
+    const assembleSavedSongNow = async (metaSong: SavedSong, legacyFiles?: Map<string, File> | null): Promise<Song | null> => {
         const ctx = audioCtxRef.current;
         const graph = graphRef.current;
         const cuts = routeCutsRef.current;
@@ -1834,8 +1852,8 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
             panClass,
             ctx,
             yieldSlice: makeSliceYield(),
-            shouldGroup: (first) => fitFor(first) === 'juntar',
-            tooBig: (first) => fitFor(first) === 'grande',
+            shouldGroup: (seconds, first) => fitFor(seconds, first) === 'juntar',
+            tooBig: (seconds, first) => fitFor(seconds, first) === 'grande',
             familyMix: metaSong.familyMix,
             keyOf: metaSong.originalKey ? undefined : (buffer) => detectKey(buffer),
             onTrackError: (metaCh, e) => console.error(`Failed to restore channel ${metaCh.name}`, e),
@@ -2324,7 +2342,11 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
                             marks.preparing = metaSong.id;
                             await writePrepMarks(marks);
                         }
-                        songResults.push(await restoreSongs(metaSong));
+                        const restored = await restoreSongs(metaSong);
+                        // Não coube (o aparelho lançou no meio do preparo, I1 da revisão): guardada como a
+                        // que caiu, também na próxima abertura, até o "Tentar abrir".
+                        if (marks && restored?.held?.reason === 'caiu') marks.crashed = [...new Set([...marks.crashed, metaSong.id])];
+                        songResults.push(restored);
                     }
                     // A marca sai quando o preparo termina.
                     if (marks) {
@@ -3128,8 +3150,8 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
                 panClass,
                 ctx: assemblyCtx,
                 yieldSlice: makeSliceYield(),
-                shouldGroup: (first) => fitFor(first) === 'juntar',
-                tooBig: (first) => fitFor(first) === 'grande',
+                shouldGroup: (seconds, first) => fitFor(seconds, first) === 'juntar',
+                tooBig: (seconds, first) => fitFor(seconds, first) === 'grande',
                 keyOf: overrideOriginalKey !== undefined ? undefined : (buffer) => detectKey(buffer),
                 onProgress: (done) => reportDecoded(done),
                 onTrackError: (saved, e) => console.error(`Failed to decode ${saved.name}`, e),
@@ -4192,8 +4214,15 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
                     const group = staleGroups(song, cls)[0];
                     if (!group) continue;
                     // Nem juntando cabe na classe nova (T5, a conta da abertura): os grupos ficam como
-                    // estão e a música toca aproximada nesta saída, em vez de arriscar a página.
-                    if (!(await fitsInClass(song, cls))) {
+                    // estão e a música toca aproximada nesta saída, em vez de arriscar a página. A conta
+                    // que lança (o aparelho não deu os arquivos) conta como não cabe.
+                    let fitsNow = false;
+                    try {
+                        fitsNow = await fitsInClass(song, cls);
+                    } catch (e) {
+                        console.error('[família] a conta da saída nova falhou', e);
+                    }
+                    if (!fitsNow) {
                         for (const g of staleGroups(song, cls)) familyRemountFailedRef.current.add(`${g.id}|${cls}`);
                         continue;
                     }
@@ -4202,7 +4231,14 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
                 }
                 if (!target) return;
                 setFamilyPreparing(true);
-                const outcome = await remountGroup(target.songId, target.groupId, cls);
+                // O que lançar (o createBuffer da montagem com o aparelho no limite) conta como 'falhou':
+                // o grupo fica o de antes nesta classe, sem tentar de novo em laço (I2 da revisão).
+                let outcome: Awaited<ReturnType<typeof remountGroup>> = 'falhou';
+                try {
+                    outcome = await remountGroup(target.songId, target.groupId, cls);
+                } catch (e) {
+                    console.error('[família] o grupo não foi montado de novo', e);
+                }
                 if (outcome === 'falhou') familyRemountFailedRef.current.add(`${target.groupId}|${cls}`);
                 if (outcome === 'espera') return;
             }
@@ -4242,9 +4278,13 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         setIsLoading(true);
         let restored: Song | null = null;
         try {
-            restored = await assembleSavedSong(song.held.saved, await get<Map<string, File>>(DB_KEY_FILES));
+            // O registro de agora (M1 da revisão): nome, capa e TOM trocados na sessão valem; as faixas
+            // e a mistura dos grupos saem do que estava guardado (toSavedSong pelo `held`).
+            restored = await assembleSavedSong(toSavedSong(song), await get<Map<string, File>>(DB_KEY_FILES));
         } finally {
             marks.preparing = null;
+            // Não coube de novo (o aparelho lançou no meio): continua como a que caiu.
+            if (restored?.held?.reason === 'caiu') marks.crashed = [...new Set([...marks.crashed, songId])];
             await writePrepMarks(marks);
             setIsLoading(false);
         }

@@ -32,6 +32,9 @@ const mem = vi.hoisted(() => ({
   lazy: new Map<string, number>(),
   // A marca de preparo (T5) vista em cada decodificação.
   marksAtDecode: [] as unknown[],
+  // O createBuffer do contexto lança (o aparelho no limite da memória) e quantas vezes lançou.
+  createBufferFails: false,
+  createBufferThrows: 0,
 }))
 
 const isMetaKey = (key: string) => key.startsWith('mt_meta_playlist')
@@ -106,13 +109,16 @@ beforeEach(() => {
   mem.decodeGate = null
   mem.lazy.clear()
   mem.marksAtDecode.length = 0
+  mem.createBufferFails = false
+  mem.createBufferThrows = 0
   mem.settings = { autoPan: false, audioDeviceId: 'default', outputs: { mode: 'split2', earOnSecond: false, multi: { vsPair: 0, click: 2, guide: 3 } } }
   localStorage.setItem('mt_legacy_pans_reset:u1', '1')
   setDevice(IPAD_AS_MAC, 5)
   vi.stubGlobal('AudioContext', function () {
-    return createFakeAudioContext({
+    const ctx = createFakeAudioContext({
       decode: async (data) => {
-        const key = new TextDecoder().decode(data)
+        // O conteúdo do arquivo é a chave do áudio; espaços no fim só dão tamanho ao arquivo.
+        const key = new TextDecoder().decode(data).trimEnd()
         mem.inFlight++
         mem.maxInFlight = Math.max(mem.maxInFlight, mem.inFlight)
         if (mem.decodeGate) await mem.decodeGate
@@ -129,6 +135,16 @@ beforeEach(() => {
         return b
       },
     })
+    // O WebKit sem memória lança no createBuffer (a soma do grupo e o lado único da montagem).
+    const createBuffer = ctx.createBuffer.bind(ctx)
+    ctx.createBuffer = (...args: Parameters<typeof createBuffer>) => {
+      if (mem.createBufferFails) {
+        mem.createBufferThrows++
+        throw new RangeError('sem memória (teste)')
+      }
+      return createBuffer(...args)
+    }
+    return ctx
   })
   // Sem Worker, a grade não é lida (nada do click roda nestes testes).
   vi.stubGlobal('Worker', undefined)
@@ -181,6 +197,7 @@ function seed(songs: SavedSong[]) {
     if (!mem.audio.has(c.id)) mem.audio.set(c.id, [signal(Number(c.id.replace(/\D/g, '')) || 1)])
   }
 }
+const song0 = (hook: Hook) => hook.result.current.playlist[0]
 const names = (hook: Hook, songId = 'abp') => hook.result.current.playlist.find((s) => s.id === songId)!.channels.map((c) => c.name)
 
 describe('restauração no perfil de pouca memória', () => {
@@ -561,5 +578,81 @@ describe('teto, aviso e marca de preparo (T5)', () => {
     expect(hook.result.current.playlist[0].channels).toHaveLength(17)
     expect(mem.marksAtDecode.every((m) => m === undefined)).toBe(true)
     expect(mem.db.has(MARKS)).toBe(false)
+  })
+})
+
+// Correções da revisão da feat/juntar-familias (2026-12-11): I1, I2, M1 e M4.
+describe('revisão: o aparelho que lança no meio, o Tentar abrir e a música nova com click curto', () => {
+  const MARKS = 'mt_preparing_u1'
+  const SMALL: SavedSong = { ...ABP, id: 'pq', name: 'Curta', duration: 20, channels: ABP_CHANNELS.slice(0, 2).map((c) => ({ ...c, id: `p${c.id}` })) }
+  const OTHER: SavedSong = { ...ABP, id: 'ou', name: 'Outra', duration: 20, channels: ABP_CHANNELS.slice(0, 2).map((c) => ({ ...c, id: `o${c.id}` })) }
+
+  it('I1: o createBuffer lança na 2ª música da restauração: ela fica guardada com o Tentar abrir, a 3ª abre e o registro fica inteiro', async () => {
+    seed([SMALL, ABP, OTHER])
+    mem.createBufferFails = true
+    const hook = await openApp()
+    expect(mem.createBufferThrows).toBeGreaterThan(0)
+    const list = hook.result.current.playlist
+    expect(list.map((s) => s.id)).toEqual(['pq', 'abp', 'ou'])
+    expect(list[1].held?.reason).toBe('caiu')
+    expect(list[0].channels).toHaveLength(2)
+    expect(list[2].channels).toHaveLength(2)
+    expect(mem.db.get(MARKS)).toEqual({ preparing: null, crashed: ['abp'] })
+    // A próxima música aberta não apaga as outras do registro.
+    mem.createBufferFails = false
+    const files = [['Click.wav', 'nc'], ['Guia.wav', 'ng']].map(([n, c]) => new File([c], n, { type: 'audio/wav' }))
+    await act(async () => { await hook.result.current.loadFiles(files as unknown as FileList, 'Nova') })
+    expect(saved().map((s) => s.id).slice(0, 3)).toEqual(['pq', 'abp', 'ou'])
+    expect(saved()).toHaveLength(4)
+    expect(saved()[1].channels).toEqual(ABP_CHANNELS)
+    // E o Tentar abrir abre.
+    let ok = false
+    await act(async () => { ok = await hook.result.current.retryHeldSong('abp') })
+    expect(ok).toBe(true)
+    expect(hook.result.current.playlist[1].channels.map((c) => c.name)).toEqual(['Click', 'Guia', 'Bateria', 'Baixo', 'Violões', 'Guitarras', 'Teclados'])
+  })
+
+  it('I2: o createBuffer lança na remontagem: cada grupo tenta uma vez e fica o de antes, sem laço', async () => {
+    seed([{ ...ABP, duration: 300 }])
+    const hook = await openApp()
+    const before = song0(hook).channels
+    mem.decoded.length = 0
+    mem.createBufferFails = true
+    mem.settings = { ...mem.settings, outputs: { mode: 'stereo', earOnSecond: false, multi: { vsPair: 0, click: 2, guide: 3 } }, autoPan: false }
+    await act(async () => { hook.rerender() })
+    await waitFor(() => expect(mem.createBufferThrows).toBe(5), { timeout: 5000 })
+    await act(async () => { await new Promise((r) => setTimeout(r, 60)) })
+    // Os 5 grupos, um decode cada (o 1º membro), e parou.
+    expect(mem.createBufferThrows).toBe(5)
+    expect(mem.decoded).toHaveLength(5)
+    expect(song0(hook).channels).toBe(before)
+    expect(hook.result.current.familyPreparing).toBe(false)
+  })
+
+  it('M1: o Tentar abrir monta com o nome trocado na sessão, não com o do registro antigo', async () => {
+    seed([ABP])
+    mem.db.set(MARKS, { preparing: 'abp', crashed: [] })
+    const hook = await openApp()
+    expect(song0(hook).held?.reason).toBe('caiu')
+    await act(async () => { hook.result.current.renameSong('abp', 'A Boa Parte (ensaio)') })
+    await act(async () => { await hook.result.current.retryHeldSong('abp') })
+    expect(song0(hook).held).toBeUndefined()
+    expect(song0(hook).name).toBe('A Boa Parte (ensaio)')
+    expect(saved()[0].name).toBe('A Boa Parte (ensaio)')
+    expect(saved()[0].channels).toEqual(ABP_CHANNELS)
+  })
+
+  it('M4: a música nova com um click curto primeiro: a conta vai pelo maior arquivo e ela é grande demais na 1ª faixa', async () => {
+    // Click de 2 s (arquivo de 2.000 bytes) e faixas com arquivos 3.600 vezes maiores: 2 horas.
+    mem.lazy.set('click', 2)
+    for (const k of ['kick', 'snare', 'violao']) mem.lazy.set(k, 7200)
+    const hook = await openApp()
+    const file = (name: string, key: string, size: number) => new File([key.padEnd(size, ' ')], name, { type: 'audio/wav' })
+    const files = [file('Click.wav', 'click', 2000), file('Kick.wav', 'kick', 7_200_000), file('Snare.wav', 'snare', 7_200_000), file('Violao.wav', 'violao', 7_200_000)]
+    let ok = true
+    await act(async () => { ok = await hook.result.current.loadFiles(files as unknown as FileList, 'Medley') })
+    expect(ok).toBe(false)
+    expect(mem.decoded).toEqual(['click'])
+    expect(hook.result.current.tooBigSongs).toEqual(['Medley'])
   })
 })

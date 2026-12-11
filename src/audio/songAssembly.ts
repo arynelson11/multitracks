@@ -40,6 +40,9 @@ export type ChannelSpec = Omit<Channel, 'gainNode' | 'pannerNode' | 'sourceNode'
   upmix: boolean
 }
 
+/** A primeira faixa que decodificou: os bytes do arquivo (antes do decode) e os lados do áudio. */
+export interface FirstTrack { encodedBytes: number; sides: number }
+
 export interface AssembleInput {
   /** O id final da música: o id do grupo é `<id da música>:grupo:<chave>` (groupChannelId). */
   songId: string
@@ -48,13 +51,17 @@ export interface AssembleInput {
   ctx: BaseAudioContext
   /** Cede a vez à tela (makeSliceYield): devolve uma promessa quando o pedaço de trabalho passou do tempo. */
   yieldSlice?: () => Promise<void> | null
-  /** Juntar as famílias? Chamado uma vez, com a duração (s) da primeira faixa que decodificou. */
-  shouldGroup: (firstSeconds: number) => boolean
+  /**
+   * Juntar as famílias? Chamado uma vez, com a duração (s) da primeira faixa que decodificou e o
+   * tamanho do arquivo dela e os lados (`first`), pra quem chama estimar a maior faixa pelo maior
+   * arquivo (a primeira pode ser um click curto).
+   */
+  shouldGroup: (firstSeconds: number, first?: FirstTrack) => boolean
   /**
    * Grande demais pro aparelho, nem juntando (T5)? Chamado uma vez, na primeira faixa que decodificou,
    * antes de qualquer outra coisa com ela: verdadeiro para a montagem ali, sem ler as outras faixas.
    */
-  tooBig?: (firstSeconds: number) => boolean
+  tooBig?: (firstSeconds: number, first?: FirstTrack) => boolean
   /** A mistura salva dos grupos (familyMix do registro): fader, mute, pan e saída de cada um. */
   familyMix?: FamilyMix
   /** Tom da faixa principal (a primeira Normal que decodifica, como o pickMainChannel), antes de ela ser solta. */
@@ -197,21 +204,25 @@ export async function assembleSong(input: AssembleInput): Promise<AssembledSong>
   for (let i = 0; i < tracks.length; i++) {
     const { saved, read } = tracks[i]
     let buffer: AudioBuffer | null = null
+    // O tamanho do arquivo antes do decode (o decodeAudioData pode soltar o ArrayBuffer).
+    let encodedBytes = 0
     try {
       const bytes = await read()
+      encodedBytes = bytes?.byteLength ?? 0
       if (bytes) buffer = await ctx.decodeAudioData(bytes)
     } catch (e) {
       input.onTrackError?.(saved, e)
     }
     if (buffer) {
+      const first: FirstTrack = { encodedBytes, sides: buffer.numberOfChannels }
       // A primeira faixa decide (T5): grande demais pro aparelho, nada mais é lido nem somado.
-      if (grouping === null && input.tooBig?.(buffer.duration)) {
+      if (grouping === null && input.tooBig?.(buffer.duration, first)) {
         input.onProgress?.(i + 1, tracks.length)
         return { channels: [], decodedIds: new Set([saved.id]), duration: buffer.duration, tooBig: true }
       }
       decodedIds.add(saved.id)
       duration = Math.max(duration, buffer.duration)
-      if (grouping === null) grouping = input.shouldGroup(buffer.duration)
+      if (grouping === null) grouping = input.shouldGroup(buffer.duration, first)
       if (keyPending && resolveChannelRole(saved) === 'normal') {
         keyPending = false
         detectedKey = input.keyOf!(buffer)
