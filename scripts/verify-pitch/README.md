@@ -49,6 +49,7 @@ como no app): sem isso o motor nunca leria a grade do click aqui.
 | `CANCEL` | arma como no `JUMP` e cancela entre o 2º e o 3º bipe |
 | `SPLIT` | partes `separados` ("Click e Guia separados"), `trocado` (o mesmo com o lado trocado) e `junto` ("Tudo junto"): nível de 2,75 a 10,75 s num play simples; no motor de agora, depois, pré-contagem e um pulo armado. Compara com a referência da v1.4.15 |
 | `PRECOUNT` | partes `livre` e `trava`: play do 0:00 com pré-contagem de 4 a 120 BPM; na `trava`, a thread principal trava 15 ms no último `start()` de oscilador da contagem (o relógio passa do 1º bipe antes de o play conferir o relógio, como um aparelho ocupado) |
+| `FAMILIA` | faixas juntas por família (T3 de 2026-11-29): a mesma música carregada faixa por faixa (chave `ps-memory-profile` em `off`) e com as famílias juntas (`on-group`), tocadas uma depois da outra, em "separados", "trocado" e "junto" (sem o pan automático), no tom 0 e no +2. Partes de instrumentos (um seno por faixa, por lado nas estéreo; o Violão de lados iguais e o Trompete mono sozinhos) e partes `-vozes` (Vocal, Backing e Soprano com fala de verdade, as frases da voz guia de `public/`, com Click e Guia mudos) |
 
 Critérios por item: worklets ativos (0 no tom 0, 1 por canal transposto), nenhum
 duplicado, fontes sem órfãs, relógio de áudio em tempo real, posição contínua,
@@ -95,6 +96,18 @@ passa pelo worklet ou pelo atraso da compensação sai L depois.
 | `SPLIT` | em "separados" e "trocado": click e guia abaixo de -60 dB na saída da VS, instrumentos abaixo de -60 dB na saída do ouvido, contagem (pré-contagem e pulo) no ouvido e abaixo de -60 dB na VS; nas três partes, nível de cada saída igual ao da v1.4.15 com até 0,1 dB (R-24): "separados" e "trocado" contra a v1.4.15 com o pan automático (o lado trocado espelhado), "junto" contra ela sem o pan automático; e o click depois da pré-contagem e depois do pulo com o nível do play simples (até 0,01 dB, Ruling T30-grade) |
 | `PRECOUNT` | nas duas partes: 4 bipes a 0,5 s um do outro (até 2 ms), 1319 Hz no 1 (nenhum tique a mais: Ruling T30-reagenda); 1º click da música no 5º tempo (até 3 ms); bipes abaixo de -60 dB na VS |
 | `LOOP` | em cada volta, no tom 0 e no +2 (pelo menos 3): último click da seção e 1º da volta a até 3 ms do esperado, a volta no fim da seção pela linha do tempo (até 1 ms), sem buraco na VS e no máximo 2 fontes por canal; nenhum bipe nas voltas |
+
+`FAMILIA` (perfil de pouca memória pela chave de teste, a página é de computador): o tap mede, em
+cada saída, com o Goertzel de janela de 40 ms a cada 10 ms, o nível médio de cada faixa pela
+frequência dela (transposta no +2; Click e Guia não transpõem) de 2,75 a 8,75 s de cada música.
+Passa quando a montagem é a esperada (4 grupos, Click, Guia, Violão e Trompete sozinhos; grupos de 1
+lado no lado fixo e de 2 no knob; o Violão de lados iguais com 1 lado e o panner em 2 canais
+explícito; o Trompete mono com o panner de 1 canal), quando toda faixa com som faixa por faixa dá o
+mesmo nível juntando, até 0,1 dB, e quando onde não há som (a faixa muda, o lado do ouvido na VS)
+continua sem som. Nas partes `-vozes` a medida é o nível de cada saída inteira: no tom 0, até 0,1 dB;
+no +2, a guarda de 1 dB, porque a compensação de formantes é estimada na soma das vozes e elas saem
+uns 0,7 dB mais baixas que separadas (limite conhecido da T3, no FATOS). O servidor do `run.mjs`
+entrega `/public/` (os arquivos do app) só pra essas frases.
 
 Referência do `SPLIT`: `node scripts/verify-pitch/run.mjs SPLIT --rev b53a95c --tag v1415`
 roda o mesmo áudio no motor da v1.4.15 (por isso o `SPLIT` só usa `loadFiles`,

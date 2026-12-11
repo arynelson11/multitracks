@@ -66,6 +66,11 @@ export function analyze(key, R, opts = {}) {
   const add = (item, name, pass, detail) => checks.push({ item, scenario: label, name, pass: !!pass, detail });
   const cfg = R.cfg;
   const seq = cfg.SEQ;
+  // Faixas juntas por família (T3 de 2026-11-29): critérios próprios, ver analyzeFamilia.
+  if (seq === 'FAMILIA') {
+    analyzeFamilia(R, opts, add, (item, name, detail) => checks.push({ item, scenario: label, name, pass: true, info: true, detail }));
+    return checks;
+  }
   // Música de teste do palco novo (T30): critérios próprios, mais os gerais que valem pra ela.
   const palco = !!cfg.SONG;
   const exempt = new Set([cfg.CLICK, 'Voz Guia']);
@@ -847,6 +852,112 @@ function stageSplit(R, M, opts, add, info) {
     if (r > SILENT_DB) diffs.push([`${SPLIT_NAMES[f]} saída ${side + 1}`, L.lv[`${f}:${side}`] - r]);
   }
   add('saidas', name, diffs.length >= 3 && diffs.every(([, d]) => Math.abs(d) <= SPLIT_MATCH_DB), diffs.map(([n, d]) => `${n} ${d >= 0 ? '+' : ''}${fmt(d, 3)}`).join('; ') + ' dB');
+}
+
+// ===================== faixas juntas por família (T3 de 2026-11-29) =====================
+// A mesma música tocada faixa por faixa (a música 0, perfil desligado) e com as famílias juntas (a
+// música 1, a chave de teste em "on-group"), no mesmo motor e na mesma saída. O tap mede, em cada
+// saída, o nível médio de cada faixa pela frequência dela (Goertzel com janela de Hann de 40 ms a
+// cada 10 ms) de 2,75 a 8,75 s da música (12 tempos do click). Passa quando, em toda frequência e
+// saída em que a música faixa por faixa tem som (acima de -60 dB), a com as famílias juntas dá o
+// mesmo nível até 0,1 dB, e onde ela não tem som (a faixa muda, o lado do ouvido na VS), a junta
+// também não tem; mais a montagem certa (os grupos, as faixas sozinhas, o mono de um lado só).
+const FAMILIA_MATCH_DB = 0.1;
+// Vozes transpostas: a compensação de formantes do worklet estima o envelope no áudio que entra, e a
+// soma das vozes tem outro envelope que cada voz sozinha. Medido com fala de verdade: no +2 as vozes
+// juntas saem uns 0,7 dB mais baixas (no tom 0, iguais até 0,02 dB). Limite conhecido e aceito na T3
+// (FATOS): o critério do +2 nas vozes é a guarda de 1 dB, pra pegar piora.
+const FAMILIA_VOZES_PITCH_DB = 1;
+const FAMILIA_GROUPS = { Bateria: ['Bateria', 'Percussao', 'Loop'], Baixo: ['Baixo', 'Synth Bass'], Guitarras: ['Guitarra 1', 'Guitarra 2'], Teclados: ['Teclado', 'Piano'] };
+const FAMILIA_ALONE = ['Click', 'Voz Guia', 'Violao', 'Trompete'];
+
+// O nível médio de cada saída inteira (o RMS de cada passo do tap), na janela da música k.
+const meanRmsDbIn = (M, side, a, b) => { const hs = M.inside(a, b); let acc = 0; for (const h of hs) acc += M.rms(h, side) ** 2; return 10 * Math.log10(acc / Math.max(1, hs.length) + 1e-24); };
+
+function familiaLevels(R, M, k) {
+  const playEv = R.events.find((e) => e.type === 'play' && e.song === k);
+  if (!playEv) return null;
+  const mine = R.sources.filter((r) => r.song === k && r.tStart >= playEv.t && r.when > 0);
+  if (!mine.length) return null;
+  const first = mine.reduce((a, b) => (b.tStart < a.tStart ? b : a));
+  const a = first.when + (2.75 - first.offset), b = first.when + (8.75 - first.offset);
+  const lv = {};
+  for (const f of R.cfg.freqs) for (const side of [0, 1]) lv[`${f}:${side}`] = meanDbIn(M, side, f, a, b);
+  for (const side of [0, 1]) lv[`rms:${side}`] = meanRmsDbIn(M, side, a, b);
+  return { lv, a, b, plays: new Set(mine.map((r) => `${r.when}|${r.offset}`)).size };
+}
+
+// As Vozes (vozes=1): Click e Guia mudos, Vocal, Backing e Soprano com fala de verdade (as frases da
+// voz guia do app), que transpõem com a compensação de formantes. A medida é o nível de cada saída
+// inteira, de 2,75 a 8,75 s.
+function analyzeFamiliaVozes(R, M, part, add, info) {
+  const cfg = R.cfg;
+  const [per, grp] = cfg.songs;
+  const names = (sg) => sg.channels.map((c) => c.name).sort();
+  add('familia', `${part}: faixa por faixa sem juntar e as vozes juntas em Vozes`, !per.grouped && grp.grouped && JSON.stringify(names(grp)) === JSON.stringify(['Click', 'Voz Guia', 'Vozes']),
+    `faixas: ${names(per).join(', ')}; juntas: ${names(grp).join(', ')} (${grp.panClass})`);
+  const A = familiaLevels(R, M, 0), B = familiaLevels(R, M, 1);
+  if (!A || !B) { add('familia', `${part}: as duas músicas tocaram`, false, `faixas ${!!A}, juntas ${!!B}`); return; }
+  const diffs = [], leaks = [];
+  for (const side of [0, 1]) {
+    const a = A.lv[`rms:${side}`], b = B.lv[`rms:${side}`];
+    if (a > SILENT_DB) diffs.push([`saída ${side + 1}`, b - a, a]);
+    else if (b > SILENT_DB) leaks.push(`saída ${side + 1} ${fmt(b, 1)} dB`);
+  }
+  info('familia', `${part}: nível das vozes faixa por faixa (dB) e diferença das juntas`, diffs.map(([n, d, a]) => `${n} ${fmt(a, 2)} (${d >= 0 ? '+' : ''}${fmt(d, 3)})`).join('; '));
+  const tol = cfg.PITCH === 0 ? FAMILIA_MATCH_DB : FAMILIA_VOZES_PITCH_DB;
+  add('familia', cfg.PITCH === 0
+    ? `${part}: nível de cada saída com as vozes juntas igual ao faixa por faixa (até ${tol} dB)`
+    : `${part}: nível de cada saída com as vozes juntas transpostas até ${tol} dB do faixa por faixa (formantes estimados na soma, limite conhecido da T3)`,
+  diffs.length >= 1 && diffs.every(([, d]) => Math.abs(d) <= tol), diffs.map(([n, d]) => `${n} ${d >= 0 ? '+' : ''}${fmt(d, 3)} dB`).join('; '));
+  add('familia', `${part}: a saída sem voz continua sem som`, leaks.length === 0, leaks.length ? leaks.join('; ') : 'ok');
+}
+
+function analyzeFamilia(R, opts, add, info) {
+  const cfg = R.cfg;
+  const part = opts.part || `${cfg.SAIDA}-tom${cfg.PITCH}`;
+  if (!R.goertzel || !R.goertzel.t.length) { add('familia', `${part}: o medidor do tap (Goertzel) gravou`, false, 'sem dados'); return; }
+  const M = stageMeter(R);
+  if (cfg.VOZES) { analyzeFamiliaVozes(R, M, part, add, info); return; }
+  const [per, grp] = cfg.songs;
+  const knob = cfg.SAIDA === 'stereo';
+  // A montagem: faixa por faixa na música 0; Click, Guia, Violão e Guitarra sozinhos e os 4 grupos na 1.
+  const names = (sg) => sg.channels.map((c) => c.name).sort();
+  const expectGrouped = [...FAMILIA_ALONE, ...Object.keys(FAMILIA_GROUPS)].sort();
+  add('familia', `${part}: faixa por faixa sem juntar (${per.channels.length} canais) e a mesma música com as famílias juntas (${expectGrouped.length} canais)`,
+    !per.grouped && per.channels.length === 2 + cfg.tracks.length && grp.grouped && JSON.stringify(names(grp)) === JSON.stringify(expectGrouped),
+    `faixas: ${names(per).join(', ')}; juntas: ${names(grp).join(', ')} (${grp.panClass})`);
+  const by = (name) => grp.channels.find((c) => c.name === name) || {};
+  const groupSides = Object.keys(FAMILIA_GROUPS).map((n) => by(n).sides);
+  add('familia', `${part}: grupos de ${knob ? 2 : 1} lado(s) (${knob ? 'knob' : 'lado fixo'})`, grp.panClass === (knob ? 'knob' : 'fixo') && groupSides.every((n) => n === (knob ? 2 : 1)), `lados: ${groupSides.join(', ')}`);
+  const vi = by('Violao'), gt = by('Trompete');
+  add('familia', `${part}: Violão de lados iguais com 1 lado e o panner em 2 canais explícito; Trompete mono do arquivo como hoje (1 canal)`,
+    vi.sides === 1 && vi.panner?.count === 2 && vi.panner?.mode === 'explicit' && gt.sides === 1 && gt.panner?.count === 1 && gt.panner?.mode === 'explicit',
+    `Violão ${vi.sides} lado(s), panner ${vi.panner?.count}/${vi.panner?.mode}; Trompete ${gt.sides} lado(s), panner ${gt.panner?.count}/${gt.panner?.mode}`);
+
+  const A = familiaLevels(R, M, 0), B = familiaLevels(R, M, 1);
+  if (!A || !B) { add('familia', `${part}: as duas músicas tocaram`, false, `faixas ${!!A}, juntas ${!!B}`); return; }
+  const nameOf = new Map([[FC, 'click'], [FG, 'guia']]);
+  cfg.instrFreqs.forEach((f, i) => {
+    const owners = cfg.tracks.filter(([, fs]) => fs.includes(f)).map(([n, fs]) => (fs.length === 2 && fs[0] !== fs[1] ? `${n} ${fs[0] === f ? 'E' : 'D'}` : n));
+    nameOf.set(cfg.freqs[2 + i], owners.join('/'));
+  });
+  const diffs = [], silent = [], leaks = [];
+  for (const f of cfg.freqs) for (const side of [0, 1]) {
+    const a = A.lv[`${f}:${side}`], b = B.lv[`${f}:${side}`];
+    const tag = `${nameOf.get(f)} saída ${side + 1}`;
+    if (a > SILENT_DB) diffs.push([tag, b - a, a]);
+    else { silent.push(tag); if (b > SILENT_DB) leaks.push(`${tag} ${fmt(b, 1)} dB`); }
+  }
+  info('familia', `${part}: nível faixa por faixa (dB) e diferença das famílias juntas`, diffs.map(([n, d, a]) => `${n} ${fmt(a, 2)} (${d >= 0 ? '+' : ''}${fmt(d, 3)})`).join('; '));
+  const worst = diffs.reduce((m, [, d]) => Math.max(m, Math.abs(d)), 0);
+  // Toda frequência com som em alguma saída, menos a da faixa muda (o Loop).
+  const heard = new Set(diffs.map(([n]) => n.replace(/ saída \d$/, '')));
+  const mutedFreqs = cfg.tracks.filter(([, , m]) => m.muted).flatMap(([, fs]) => [...new Set(fs)]).length;
+  add('familia', `${part}: nível de cada faixa em cada saída igual ao faixa por faixa (até ${FAMILIA_MATCH_DB} dB)`, heard.size === cfg.freqs.length - mutedFreqs && diffs.every(([, d]) => Math.abs(d) <= FAMILIA_MATCH_DB),
+    `${diffs.length} medidas, pior ${fmt(worst, 3)} dB${diffs.filter(([, d]) => Math.abs(d) > FAMILIA_MATCH_DB).map(([n, d]) => `; ${n} ${fmt(d, 3)}`).join('')}`);
+  add('familia', `${part}: onde faixa por faixa não tem som (abaixo de ${SILENT_DB} dB), junto também não`, leaks.length === 0,
+    leaks.length ? leaks.join('; ') : `${silent.length} medidas em silêncio nas duas (${silent.slice(0, 6).join(', ')}${silent.length > 6 ? ', ...' : ''})`);
 }
 
 export function printReport(results) {

@@ -5,6 +5,9 @@
 // Palco novo (T30): stage = novo (padrão) | antigo; song = palco | limpo (música de teste com o
 // click acentuado no 1 a 120 BPM, a guia em 330 Hz e marcas nas barras); pitch = tom antes do
 // play; saida = split2 | split2t | stereo (saídas gravadas antes de montar o hook).
+// FAMILIA (faixas juntas por família, T3 de 2026-11-29): a mesma música carregada faixa por faixa
+// (perfil desligado) e com as famílias juntas (chave ps-memory-profile em "on-group"), tocada uma
+// depois da outra; o tap mede cada faixa pela frequência dela, em cada saída.
 import { now, events, ev, edges, inbound, worklets, sources, OrigAWN } from './instrument.js';
 import { useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -163,11 +166,178 @@ async function waitFor(fn, ms = 20000, label = '') {
   }
 }
 
+// ---- FAMILIA (T3 da junção por família) ----
+// Cada faixa com o seu seno (as estéreo com um seno por lado; [f, f] = lados iguais), longe uma da
+// outra (mais de 100 Hz também transpostas em +2), e a mistura salva que o carregamento recebe
+// (channelStates): volume, mute e o knob de cada faixa. Bateria (com Percussão e o Loop mudo),
+// Baixo (com o Synth Bass de lados iguais), Guitarras (uma mono e uma de lados iguais) e Teclados
+// (Teclado e Piano) juntam; o Violão de lados iguais e o Trompete mono (família de uma faixa só)
+// ficam sozinhos (o Violão com 1 lado e o panner em 2 canais explícito), como o Click e a Voz Guia.
+const FAMILIA_TRACKS = [
+  ['Bateria', [600], { pan: -0.4 }],
+  ['Percussao', [900, 1250], { volume: 0.7, pan: 0.6 }],
+  ['Loop', [1650], { muted: true }],
+  ['Baixo', [180, 470], { volume: 0.8, pan: -0.3 }],
+  ['Synth Bass', [1950, 1950], { pan: 0.25 }],
+  ['Violao', [2300, 2300], { volume: 0.9, pan: 0.5 }],
+  ['Trompete', [2700], { pan: -1 }],
+  ['Guitarra 1', [750], { pan: 0.3 }],
+  ['Guitarra 2', [1400, 1400], { volume: 0.8, pan: -0.5 }],
+  ['Teclado', [2950, 3300], { volume: 0.6, pan: 0.8 }],
+  ['Piano', [3650], { volume: 1.1 }],
+];
+const FAMILIA_AMP = 0.06;
+// vozes=1: as Vozes, que transpõem com a compensação de formantes, estimada no áudio (senos puros
+// ou série harmônica parada enganam a estimativa). Aqui cada voz é fala de verdade: as frases de voz
+// guia do app (public/Portugese Guides), emendadas em ordens diferentes pra cada faixa; a medida é o
+// nível de cada saída inteira (Click e Guia mudos, só as vozes).
+const FAMILIA_VOZES = [
+  ['Vocal', 0, false, { pan: 0.2 }],
+  ['Backing', 7, true, { volume: 0.8, pan: -0.5 }],
+  ['Soprano', 14, false, { volume: 0.7 }],
+];
+const CUE_FILES = ['All In', 'Bass', 'Big Ending', 'Break', 'Breakdown', 'Build', 'Channel', 'Drums In', 'Drums', 'Exhortation', 'Guitar',
+  'Hits', 'Hold', 'Key Change Down', 'Key Change Up', 'Keys', 'Last Time', 'Pad', 'Slowly Build', 'Softly'].map((n) => `Dynamic Cues/Portugese - ${n}.wav`)
+  .concat(['Acapella', 'Bridge 1', 'Bridge 2', 'Chorus 1', 'Chorus 2', 'Ending', 'Exhortation'].map((n) => `Song Sections/Portugese - ${n}.wav`));
+// As frases decodificadas a 48 kHz, em mono (lidas uma vez por página).
+async function loadCues() {
+  const off = new OfflineAudioContext(1, 1, SR);
+  const out = [];
+  for (const f of CUE_FILES) {
+    const r = await fetch('/public/Portugese Guides/' + f.split('/').map(encodeURIComponent).join('/'));
+    if (!r.ok) throw new Error('voz guia não encontrada: ' + f);
+    const b = await off.decodeAudioData(await r.arrayBuffer());
+    const x = new Float32Array(b.length);
+    for (let c = 0; c < b.numberOfChannels; c++) { const d = b.getChannelData(c); for (let i = 0; i < x.length; i++) x[i] += d[i] / b.numberOfChannels; }
+    out.push(x);
+  }
+  return out;
+}
+// Fala emendada a partir da frase `first`, com 0,12 s entre as frases, até `dur`, no pico `amp`.
+function speech(cues, dur, first, amp) {
+  const n = Math.round(SR * dur);
+  const x = new Float32Array(n);
+  let at = 0, k = first;
+  while (at < n) {
+    const c = cues[k++ % cues.length];
+    for (let i = 0; i < c.length && at + i < n; i++) x[at + i] = c[i];
+    at += c.length + Math.round(0.12 * SR);
+  }
+  let peak = 0;
+  for (const v of x) peak = Math.max(peak, Math.abs(v));
+  if (peak > 0) for (let i = 0; i < n; i++) x[i] *= amp / peak;
+  return x;
+}
+
+async function familia() {
+  const VOZES = q.get('vozes') === '1';
+  const cues = VOZES ? await loadCues() : [];
+  const RATIO = 2 ** (PITCH / 12);
+  const instrFreqs = VOZES ? [] : [...new Set(FAMILIA_TRACKS.flatMap(([, f]) => f))].sort((a, b) => a - b);
+  // Click e Guia ficam fora do tom; os instrumentos saem transpostos.
+  const freqs = [FC, FG, ...instrFreqs.map((f) => +(f * RATIO).toFixed(3))];
+  const fileList = () => {
+    const dt = new DataTransfer();
+    dt.items.add(wavFile(CLICK, accentClick(DUR)));
+    dt.items.add(wavFile('Voz Guia', harmonic(DUR, FG, 1, 0.5)));
+    if (VOZES) {
+      // Vocal mono, Backing estéreo (o lado direito começa 3 frases depois) e Soprano mono.
+      for (const [name, first, stereo] of FAMILIA_VOZES) {
+        const l = speech(cues, DUR, first, 0.2);
+        dt.items.add(stereo ? wavFile(name, l, speech(cues, DUR, first + 3, 0.2)) : wavFile(name, l));
+      }
+      return dt.files;
+    }
+    for (const [name, f] of FAMILIA_TRACKS) {
+      const l = harmonic(DUR, f[0], 1, FAMILIA_AMP);
+      dt.items.add(f.length === 1 ? wavFile(name, l) : wavFile(name, l, f[1] === f[0] ? l : harmonic(DUR, f[1], 1, FAMILIA_AMP)));
+    }
+    return dt.files;
+  };
+  // Nas vozes, Click e Guia mudos: a saída inteira é só das vozes.
+  const cueState = VOZES ? { volume: 1, muted: true, soloed: false, pan: 0 } : undefined;
+  const mixes = VOZES ? FAMILIA_VOZES.map(([, , , m]) => m) : FAMILIA_TRACKS.map(([, , m]) => m);
+  const channelStates = [cueState, cueState, ...mixes.map((m) => ({ volume: 1, muted: false, soloed: false, pan: 0, ...m }))];
+  // Faixa por faixa (perfil desligado), depois as famílias juntas (a chave de teste em "on-group").
+  localStorage.setItem('ps-memory-profile', 'off');
+  await E().loadFiles(fileList(), 'Faixas', undefined, undefined, 'C', 120, { channelStates });
+  await waitFor(() => E().playlist.length === 1, 60000, 'faixas');
+  localStorage.setItem('ps-memory-profile', 'on-group');
+  await E().loadFiles(fileList(), 'Grupos', undefined, undefined, 'C', 120, { channelStates });
+  await waitFor(() => E().playlist.length === 2, 60000, 'grupos');
+  localStorage.setItem('ps-memory-profile', 'off');
+  await waitFor(() => !E().isReadingGrid, 30000, 'grade');
+  const songs = E().playlist.map((sg) => ({
+    name: sg.name, grouped: !!sg.familyAssembly, panClass: sg.familyAssembly ? sg.familyAssembly.panClass : null,
+    channels: sg.channels.map((c) => ({ id: c.id, name: c.name, sides: c.buffer.numberOfChannels, panner: { count: c.pannerNode.channelCount, mode: c.pannerNode.channelCountMode } })),
+  }));
+  const bufSong = new Map();
+  E().playlist.forEach((sg, k) => sg.channels.forEach((c) => bufSong.set(c.buffer, { song: k, ch: c.name })));
+  ev('channels', { songs: songs.map((sg) => sg.channels.map((c) => c.name)) });
+
+  const ctx = E().channels[0].gainNode.context;
+  window.__ctx = ctx;
+  const findMaster = (start) => {
+    const seen = new Set([start]);
+    const queue = [start];
+    while (queue.length) {
+      const node = queue.shift();
+      const next = [...(edges.get(node) || [])];
+      if (next.includes(ctx.destination)) return node;
+      for (const n of next) if (!seen.has(n)) { seen.add(n); queue.push(n); }
+    }
+    return null;
+  };
+  const master = findMaster(E().channels[0].gainNode);
+  if (!master) throw new Error('master do hook não encontrado');
+  // Janela de 40 ms (resolução de 25 Hz) e passo de 10 ms: as frequências ficam separadas.
+  await ctx.audioWorklet.addModule('tap-worklet.js');
+  const win = Math.round(ctx.sampleRate * 0.04), hop = Math.round(ctx.sampleRate * 0.01);
+  const tap = new OrigAWN(ctx, 'tap', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: { freqs, win, hop } });
+  const sink = ctx.createGain(); sink.gain.value = 0;
+  master.connect(tap); tap.connect(sink); sink.connect(ctx.destination);
+  const gT = [], gV = [];
+  tap.port.onmessage = (e) => {
+    const d = e.data;
+    if (d[0] === 'g') { for (const t of d[1]) gT.push(t); for (const v of d[2]) gV.push(v); }
+  };
+  const pos = () => (typeof E().heardPosition === 'function' ? E().heardPosition() : E().currentTime);
+  const playSong = async (k) => {
+    if (k > 0) { ev('jumpToSong', { to: k }); E().jumpToSong(k); await sleep(500); }
+    if (PITCH) { ev('changePitch', { to: PITCH }); E().changePitch(PITCH); await sleep(200); }
+    E().seekTo(0);
+    await sleep(300);
+    ev('play', { song: k });
+    await E().play();
+    const t0 = performance.now();
+    while (pos() < 9.2 && performance.now() - t0 < 20000) await sleep(20);
+    ev('pause', { song: k, pos: +pos().toFixed(3) });
+    E().pause();
+    await sleep(500);
+  };
+  await playSong(0);
+  await playSong(1);
+  await sleep(200);
+  const srcRecs = sources.filter((r) => r.started).map((r) => ({
+    id: r.id, ch: bufSong.get(r.s.buffer)?.ch || '?', song: bufSong.get(r.s.buffer)?.song ?? -1, when: r.when, offset: +r.offset.toFixed(4), tStart: r.tStart,
+  }));
+  const plan = E().outputPlan;
+  const res = {
+    cfg: { SEQ, SAIDA, PITCH, DUR, VOZES, sampleRate: ctx.sampleRate, freqs, instrFreqs, ratio: RATIO, tracks: VOZES ? FAMILIA_VOZES : FAMILIA_TRACKS, songs,
+      outputs: plan ? { mode: plan.mode, click: plan.click, guide: plan.guide, vs: plan.vs } : null, CLICK, channels: [], instruments: [] },
+    events, sources: srcRecs,
+    goertzel: { freqs, win, hop, t: gT.map((t) => +t.toFixed(6)), v: gV.map((a) => +(20 * Math.log10(a + 1e-10)).toFixed(3)) },
+  };
+  await fetch('/result?name=' + encodeURIComponent(OUT), { method: 'POST', body: JSON.stringify(res) });
+  document.body.dataset.done = '1';
+}
+
 async function main() {
   createRoot(document.getElementById('root')).render(<SettingsProvider><Harness /></SettingsProvider>);
   await waitFor(() => E(), 10000, 'engine');
   await E().initEngine();
   await waitFor(() => E().isReady, 10000, 'engine pronta');
+  if (SEQ === 'FAMILIA') { await familia(); return; }
   // Motor da v1.4.15 (SPLIT com --rev): sem o grafo das saídas, só loadFiles, play e pause.
   const LEGACY = E().outputPlan === undefined;
   // ---- faixas ----

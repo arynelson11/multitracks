@@ -63,9 +63,20 @@ export const SCENARIOS = {
   // Pré-contagem de 4 a 120 BPM no play do 0:00; na parte `trava`, a thread principal trava 15 ms
   // no fim da contagem marcada (o relógio passa do 1º bipe antes de o play conferir o relógio).
   PRECOUNT: { parts: [{ id: 'livre', query: 'seq=PRECOUNT&song=limpo&n=8&order=A' }, { id: 'trava', query: 'seq=PRECOUNT&song=limpo&n=8&order=A&trava=1' }], timeout: 90 },
+  // Faixas juntas por família (T3 de 2026-11-29): a mesma música faixa por faixa e com as famílias
+  // juntas (perfil pela chave de teste "on-group"), nível de cada faixa em cada saída igual até 0,1 dB,
+  // em "Click e Guia separados", no trocado e em "Tudo junto" sem o pan automático, no tom 0 e no +2.
+  // As partes `vozes` medem o grupo Vozes (compensação de formantes) com vozes de série harmônica.
+  FAMILIA: {
+    parts: ['', '-vozes'].flatMap((v) => ['split2', 'split2t', 'stereo'].flatMap((saida) => [0, 2].map((pitch) => ({
+      id: `${{ split2: 'separados', split2t: 'trocado', stereo: 'junto' }[saida]}-tom${pitch}${v}`,
+      query: `seq=FAMILIA&order=A&dur=12&saida=${saida}&pitch=${pitch}${v ? '&vozes=1' : ''}`,
+    })))),
+    timeout: 90,
+  },
 };
 
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json' };
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.wav': 'audio/wav' };
 
 function serve() {
   const server = http.createServer((req, res) => {
@@ -81,9 +92,12 @@ function serve() {
       });
       return;
     }
-    const rel = u.pathname.startsWith('/.build/') ? u.pathname.slice(1) : path.join('www', u.pathname);
-    const file = path.join(HERE, rel);
-    if (!file.startsWith(HERE) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.statusCode = 404; res.end(); return; }
+    // /public/: os arquivos de public/ do app (o FAMILIA com vozes lê as frases da voz guia).
+    const pub = u.pathname.startsWith('/public/');
+    const base = pub ? path.join(HERE, '../../public') : HERE;
+    const rel = pub ? decodeURIComponent(u.pathname.slice('/public/'.length)) : u.pathname.startsWith('/.build/') ? u.pathname.slice(1) : path.join('www', u.pathname);
+    const file = path.join(base, rel);
+    if (!file.startsWith(base) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.statusCode = 404; res.end(); return; }
     res.setHeader('Content-Type', MIME[path.extname(file)] || 'application/octet-stream');
     res.setHeader('Cache-Control', 'no-store');
     fs.createReadStream(file).pipe(res);
