@@ -745,3 +745,40 @@ describe('ai-costs-sweep (botão Completar custos que faltam)', () => {
     expect(rowOf('r0')).toMatchObject({ fx_date: '2026-11-09', fx_usd_brl: 5.38 })
   })
 })
+
+describe('ai-costs-sweep: trabalho separado na MVSEP', () => {
+  const ID = 'mvsep_20261116120000-abf70ae1fd-0a1b2c3d4e5f.mp3'
+  const answer = (body: unknown) => {
+    const asked: string[] = []
+    vi.stubGlobal('fetch', (async (url: string, init?: RequestInit) => {
+      if (!String(url).includes('mvsep.com')) return fakeFetch(url, init)
+      asked.push(String(url))
+      return new Response(JSON.stringify(body))
+    }) as typeof fetch)
+    return asked
+  }
+  const url = 'https://de2.mvsep.com/storage/processed/ab/x_'
+
+  it('consulta a MVSEP, não o Replicate, e grava o custo pela duração da música', async () => {
+    seedDb([job(ID, { model: 'sc-former', version: 'mvsep/150', stem_count: 4 })])
+    const asked = answer({
+      status: 'done',
+      data: { date: '2026-11-16 12:01:00', files: ['Vocals', 'Drums', 'Bass', 'Other'].map((type) => ({ type, url: `${url}${type}.mp3`, bytes: 9_600_000 })) },
+    })
+
+    const res = await post()
+
+    expect(res.body).toMatchObject({ recorded: 1, unknown: 0, failed: 0 })
+    expect(asked).toHaveLength(1)
+    expect(calls).not.toContain(`replicate:${ID}`)
+    expect(rowOf(ID)).toMatchObject({ status: 'succeeded', hardware: 'mvsep-credito', predict_seconds: 240, cost_usd: 0.06, model: 'sc-former' })
+  })
+
+  it('sumiu de lá (ela apaga em poucos dias): fecha sem custo, não fica pendente pra sempre', async () => {
+    seedDb([job(ID, { model: 'sc-former', version: 'mvsep/150', stem_count: 4 })])
+    answer({ success: false, status: 'not_found', data: {} })
+
+    expect((await post()).body).toMatchObject({ recorded: 0, unknown: 1 })
+    expect(rowOf(ID).status).toBe('unknown')
+  })
+})

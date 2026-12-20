@@ -1,6 +1,7 @@
 import Replicate from 'replicate'
 import { brtToday } from '../billing.js'
 import { getUsdBrl, getUsdBrlOn, type FxRate } from '../fx.js'
+import { getMvsepPrediction, isMvsepId } from '../mvsep.js'
 import {
   HARDWARE_USD_PER_SECOND,
   PRICES_CHECKED_AT,
@@ -111,9 +112,14 @@ function httpStatusOf(e: unknown): number | null {
 // chamou.
 function predictionGetter(client: ReplicateClient, timeoutMs: number, remainingMs: () => number, onKeyRefused: (status: number) => void) {
   return async (id: string): Promise<ReplicatePredictionLike | null> => {
-    if (!REPLICATE_ID_RE.test(id)) return null
+    const fromMvsep = isMvsepId(id)
+    if (!fromMvsep && !REPLICATE_ID_RE.test(id)) return null
     const ms = Math.min(timeoutMs, remainingMs())
-    if (ms <= 0) throw new Error('sem tempo pra consultar o Replicate nesta varredura')
+    if (ms <= 0) throw new Error('sem tempo pra consultar o motor de separação nesta varredura')
+    if (fromMvsep) {
+      const job = await getMvsepPrediction(id, { timeoutMs: ms })
+      return job.notFound ? null : job
+    }
     const ctrl = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     const timeout = new Promise<never>((_, reject) => {

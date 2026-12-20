@@ -1,0 +1,161 @@
+// Motor de separação MVSEP (https://mvsep.com/full_api), alternativa ao Replicate.
+//
+// O app e os endpoints falam um formato só, o do Replicate (id, status, output por
+// faixa, metrics). Este módulo traduz a MVSEP pra ele, então o app instalado em
+// qualquer versão funciona sem mudança. Formato da resposta conferido em 2026-12-20
+// nas separações públicas de demonstração.
+//
+// Nasce desligado: só vale com SEPARATION_ENGINE=mvsep e MVSEP_API_TOKEN juntos.
+
+export type SeparationStems = 2 | 4 | 6
+export type SeparationEngine = 'replicate' | 'mvsep'
+
+type FetchFn = (url: string, init?: RequestInit) => Promise<Response>
+
+const API = 'https://mvsep.com/api/separation'
+const ID_PREFIX = 'mvsep_'
+// Código do trabalho: data e hora em UTC, 10 letras aleatórias e o nome do arquivo.
+const HASH_RE = /^\d{14}-[a-z0-9]{10}-[a-z0-9._-]{1,200}$/i
+const CREATE_TIMEOUT_MS = 20_000
+const GET_TIMEOUT_MS = 10_000
+const MP3_BITS_PER_SECOND = 320_000
+
+// Modelos conferidos no catálogo da MVSEP em 2026-12-20: os três custam 1 crédito por
+// minuto, estão na API e não têm aviso de uso só não comercial.
+//   6 faixas: BS Roformer SW. 4 faixas: SC-Former, da própria MVSEP.
+//   2 faixas: BS Roformer (voz e instrumental), só pro app antigo, que ainda pede 2.
+export const MVSEP_MODELS: Record<SeparationStems, { sepType: number; model: string; version: string }> = {
+  6: { sepType: 63, model: 'bs-roformer-sw', version: 'mvsep/63' },
+  4: { sepType: 150, model: 'sc-former', version: 'mvsep/150' },
+  2: { sepType: 40, model: 'bs-roformer', version: 'mvsep/40' },
+}
+
+export type MvsepPrediction = {
+  id: string
+  status: 'processing' | 'succeeded' | 'failed'
+  output: Record<string, string> | null
+  metrics: { predict_time: number } | null
+  completed_at: string | null
+  /** O trabalho não existe (mais) na MVSEP: ela apaga os resultados em poucos dias. */
+  notFound: boolean
+}
+
+export function separationEngine(env: Record<string, string | undefined> = process.env): SeparationEngine {
+  return env.SEPARATION_ENGINE?.trim().toLowerCase() === 'mvsep' && mvsepToken(env) ? 'mvsep' : 'replicate'
+}
+
+export function mvsepToken(env: Record<string, string | undefined> = process.env): string | null {
+  return env.MVSEP_API_TOKEN?.trim() || null
+}
+
+export function isMvsepId(id: string): boolean {
+  return id.startsWith(ID_PREFIX) && HASH_RE.test(id.slice(ID_PREFIX.length)) && !id.includes('..')
+}
+
+/** Quanto tempo faz que o trabalho começou, lido do próprio código. */
+export function mvsepJobAgeMs(id: string, now: Date): number {
+  const m = /^mvsep_(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})-/.exec(id)
+  if (!m) return Infinity
+  const [, y, mo, d, h, mi, s] = m.map(Number)
+  return now.getTime() - Date.UTC(y, mo - 1, d, h, mi, s)
+}
+
+// Endereço de resultado: https, host da MVSEP e a pasta de arquivos prontos. Sem
+// usuário, senha ou porta no endereço. O URL já resolve os "..", então o caminho
+// conferido é o que o fetch vai pedir.
+export function isMvsepResultUrl(raw: string): boolean {
+  let url: URL
+  try { url = new URL(raw) } catch { return false }
+  if (url.protocol !== 'https:' || url.port || url.username || url.password) return false
+  if (url.hostname !== 'mvsep.com' && !url.hostname.endsWith('.mvsep.com')) return false
+  return url.pathname.startsWith('/storage/processed/')
+}
+
+/** Começo de MP3 (com ou sem ID3), WAV ou FLAC. Uma página de erro não passa. */
+export function looksLikeAudio(bytes: Uint8Array): boolean {
+  const text = (from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to))
+  if (text(0, 3) === 'ID3' || text(0, 4) === 'fLaC') return true
+  if (text(0, 4) === 'RIFF' && text(8, 12) === 'WAVE') return true
+  return bytes.length > 2 && bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0
+}
+
+export async function createMvsepSeparation(i: {
+  token: string; audioUrl: string; stems: SeparationStems; fetchFn?: FetchFn
+}): Promise<{ id: string; status: 'starting' }> {
+  const body = new FormData()
+  body.set('api_token', i.token)
+  body.set('url', i.audioUrl)
+  body.set('remote_type', 'direct')
+  body.set('sep_type', String(MVSEP_MODELS[i.stems].sepType))
+  body.set('output_format', '0') // MP3 de 320 kbps, como o motor atual
+  body.set('is_demo', '0')       // nunca publica a música na página de demonstração
+
+  const res = await (i.fetchFn ?? fetch)(`${API}/create`, { method: 'POST', body, signal: AbortSignal.timeout(CREATE_TIMEOUT_MS) })
+  const data = await res.json().catch(() => null) as { success?: boolean; data?: { hash?: unknown; message?: unknown } } | null
+  const hash = data?.data?.hash
+  if (!res.ok || data?.success !== true || typeof hash !== 'string' || !HASH_RE.test(hash)) {
+    const why = typeof data?.data?.message === 'string' ? data.data.message.replaceAll(i.token, '***').slice(0, 160) : 'resposta fora do formato'
+    throw new Error(`MVSEP recusou o pedido (status ${res.status}): ${why}`)
+  }
+  return { id: `${ID_PREFIX}${hash}`, status: 'starting' }
+}
+
+type MvsepFile = { type?: unknown; url?: unknown; bytes?: unknown }
+
+// "Other predicted" e "Instrum" vêm a mais e ficam de fora.
+const FULL_KEYS: [string, string][] = [
+  ['vocals', 'Vocals'], ['drums', 'Drums'], ['bass', 'Bass'], ['guitar', 'Guitar'], ['piano', 'Piano'], ['other', 'Other'],
+]
+
+function outputFrom(files: MvsepFile[]): Record<string, string> | null {
+  const byType = new Map<string, string>()
+  for (const f of files) {
+    if (typeof f.type !== 'string' || typeof f.url !== 'string') continue
+    if (!isMvsepResultUrl(f.url)) return null
+    byType.set(f.type, f.url)
+  }
+  const vocals = byType.get('Vocals')
+  const other = byType.get('Other')
+  if (!vocals || !other) return null
+  // Só voz e resto: é a separação em 2, e o resto é o instrumental.
+  if (!byType.has('Drums') && !byType.has('Bass')) return { vocals, no_vocals: other }
+  if (!byType.has('Drums') || !byType.has('Bass')) return null
+  return Object.fromEntries(FULL_KEYS.flatMap(([key, type]) => (byType.has(type) ? [[key, byType.get(type)!]] : [])))
+}
+
+// A MVSEP não informa a duração. Os MP3 saem em 320 kbps fixos, então ela sai do tamanho.
+function audioSeconds(files: MvsepFile[]): number | null {
+  const bytes = files.find((f) => typeof f.url === 'string' && f.url.endsWith('.mp3') && typeof f.bytes === 'number')?.bytes
+  return typeof bytes === 'number' && bytes > 0 ? (bytes * 8) / MP3_BITS_PER_SECOND : null
+}
+
+// "2026-12-20 05:07:36", em UTC.
+function utcIso(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const t = Date.parse(`${raw.trim().replace(' ', 'T')}Z`)
+  return Number.isFinite(t) ? new Date(t).toISOString() : null
+}
+
+export async function getMvsepPrediction(id: string, opts: { fetchFn?: FetchFn; timeoutMs?: number } = {}): Promise<MvsepPrediction> {
+  const hash = id.slice(ID_PREFIX.length)
+  const res = await (opts.fetchFn ?? fetch)(`${API}/get?hash=${encodeURIComponent(hash)}`, { signal: AbortSignal.timeout(opts.timeoutMs ?? GET_TIMEOUT_MS) })
+  if (!res.ok) throw new Error(`MVSEP respondeu ${res.status} na consulta`)
+  const body = await res.json() as { status?: unknown; data?: { files?: unknown; date?: unknown } }
+
+  const base: MvsepPrediction = { id, status: 'processing', output: null, metrics: null, completed_at: null, notFound: false }
+  if (body.status === 'failed' || body.status === 'not_found') {
+    return { ...base, status: 'failed', notFound: body.status === 'not_found' }
+  }
+  if (body.status !== 'done') return base
+
+  const files = Array.isArray(body.data?.files) ? body.data.files as MvsepFile[] : []
+  const output = outputFrom(files)
+  const seconds = audioSeconds(files)
+  return {
+    ...base,
+    status: output ? 'succeeded' : 'failed',
+    output,
+    metrics: seconds == null ? null : { predict_time: seconds },
+    completed_at: utcIso(body.data?.date),
+  }
+}

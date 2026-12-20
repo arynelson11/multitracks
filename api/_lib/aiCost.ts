@@ -1,4 +1,4 @@
-// Custo de IA por trabalho (separação no Replicate), gravado na tabela predictions.
+// Custo de IA por trabalho (separação no Replicate ou na MVSEP), gravado na tabela predictions.
 // O Replicate cobra os modelos públicos só pelo tempo de processamento
 // (metrics.predict_time) vezes o preço por segundo do hardware em que o modelo roda.
 // O custo em R$ usa a PTAX de venda pura do dia de Brasília do trabalho (completed_at,
@@ -10,6 +10,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { addDays, brtToday } from './billing.js'
 import type { FxRate } from './fx.js'
+import { MVSEP_MODELS } from './mvsep.js'
 
 // Versão do cjwbw/demucs que o app usa (api/separate-audio.ts passa a importar daqui na T23).
 export const DEMUCS_VERSION = '25a173108cff36ef9f80f854c162d01df9e6528be175794b81158fa03836d953'
@@ -24,12 +25,21 @@ export const DEMUCS_VERSION = '25a173108cff36ef9f80f854c162d01df9e6528be175794b8
 export const PRICES_SOURCE = 'https://replicate.com/pricing'
 export const PRICES_CHECKED_AT = '2026-11-17'
 
+// A MVSEP cobra por minuto de áudio, não de processamento: 1 crédito por minuto nos três
+// modelos usados. Conferido em 2026-12-20 em mvsep.com/plans: US$ 30 = 2.000 créditos, ou
+// US$ 0.015 por minuto. Nela, predict_seconds guarda a duração da música. Comprou outro
+// pacote: o custo real muda (US$ 100 = 8.500 créditos sai 22% mais barato).
+export const MVSEP_HARDWARE = 'mvsep-credito'
+const MVSEP_SOURCE = 'https://mvsep.com/plans'
+
 export const HARDWARE_USD_PER_SECOND: Record<string, number> = {
   'gpu-t4': 0.000225,
+  [MVSEP_HARDWARE]: 0.015 / 60,
 }
 
 export const VERSION_HARDWARE: Record<string, { model: string; hardware: string; source: string }> = {
   [DEMUCS_VERSION]: { model: 'cjwbw/demucs', hardware: 'gpu-t4', source: 'https://replicate.com/cjwbw/demucs' },
+  ...Object.fromEntries(Object.values(MVSEP_MODELS).map((m) => [m.version, { model: m.model, hardware: MVSEP_HARDWARE, source: MVSEP_SOURCE }])),
 }
 
 export type JobCost = {

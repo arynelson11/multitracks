@@ -5,6 +5,11 @@ import { verifyActiveUser } from './_lib/auth.js';
 import { applyCors } from './_lib/cors.js';
 import { PLAN_LIMITS, getQuotaBonus, getUserPlan } from './_lib/plan.js';
 import { DEMUCS_VERSION } from './_lib/aiCost.js';
+import { MVSEP_MODELS, createMvsepSeparation, mvsepToken, separationEngine, type SeparationStems } from './_lib/mvsep.js';
+import { copyToNeutralName } from './_lib/neutralCopy.js';
+
+// Copiar o áudio e pedir a separação pra MVSEP pode levar alguns segundos.
+export const config = { maxDuration: 60 };
 
 // Todo plano separa em 2, 4 ou 6 faixas. O app novo oferece só 4 e 6 ao Livre;
 // o servidor aceita 2 também, pra o app de computador antigo seguir separando
@@ -15,6 +20,38 @@ const VALID_STEM_COUNTS = new Set([2, 4, 6]);
 // Quer dizer que db/supabase_admin_custos.sql ainda não rodou.
 function isMissingColumn(e: { code?: string } | null): boolean {
     return !!e && (e.code === '42703' || e.code === 'PGRST204');
+}
+
+// Trabalho começado, com o que a tabela predictions guarda pro custo de IA.
+type StartedJob = { prediction: { id: string; status: string }; model: string; version: string };
+
+async function startOnMvsep(token: string, audioUrl: string, stems: SeparationStems, publicPrefix: string): Promise<StartedJob> {
+    const neutralUrl = await copyToNeutralName(audioUrl, publicPrefix);
+    const prediction = await createMvsepSeparation({ token, audioUrl: neutralUrl, stems });
+    const { model, version } = MVSEP_MODELS[stems];
+    return { prediction, model, version };
+}
+
+async function startOnReplicate(token: string, audioUrl: string, stems: SeparationStems): Promise<StartedJob> {
+    const model = stems === 6 ? 'htdemucs_6s' : 'htdemucs';
+    const input: Record<string, string> = { audio: audioUrl, model_name: model };
+    if (stems === 2) input.two_stems = 'vocals';
+    const prediction = await new Replicate({ auth: token }).predictions.create({ version: DEMUCS_VERSION, input });
+    return { prediction, model, version: DEMUCS_VERSION };
+}
+
+// O motor escolhido separa; se a MVSEP recusar ou estiver fora, o Replicate assume
+// e o usuário nem percebe (decisão de 2026-12-20).
+async function startSeparation(audioUrl: string, stems: SeparationStems, publicPrefix: string, replicateToken: string): Promise<StartedJob> {
+    const token = separationEngine() === 'mvsep' ? mvsepToken() : null;
+    if (token) {
+        try {
+            return await startOnMvsep(token, audioUrl, stems, publicPrefix);
+        } catch (e) {
+            console.error('[separate-audio] MVSEP nao separou, segue no Replicate:', e instanceof Error ? e.message.slice(0, 250) : 'erro');
+        }
+    }
+    return startOnReplicate(replicateToken, audioUrl, stems);
 }
 
 function getAllowedAudioPrefix(): string | null {
@@ -54,7 +91,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         res.status(400).json({ error: 'stemCount must be 2, 4 or 6' });
         return;
     }
-    const requestedStems = stemCount;
+    const requestedStems = stemCount as SeparationStems;
 
     const supabase = createClient(supabaseUrl, serviceRoleKey);
 
@@ -103,31 +140,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     try {
-        let model_name = 'htdemucs';
-        if (requestedStems >= 6) {
-            model_name = 'htdemucs_6s';
-        }
-
-        const inputOptions: any = { audio: audioUrl, model_name };
-        if (requestedStems === 2) {
-            inputOptions.two_stems = 'vocals';
-        }
-
-        const replicate = new Replicate({ auth: replicateToken });
-        const prediction = await replicate.predictions.create({
-            version: DEMUCS_VERSION,
-            input: inputOptions,
-        });
+        const { prediction, model: model_name, version } = await startSeparation(audioUrl, requestedStems, allowedPrefix, replicateToken);
 
         // Registra ownership da prediction para o check-separation validar depois
         // (impede que outro usuário consulte esta separação por ID), junto com o
-        // modelo do demucs, a versão, as faixas e o status pro custo de IA.
+        // modelo, a versão, as faixas e o status pro custo de IA. O id da MVSEP entra na
+        // mesma coluna, com o prefixo mvsep_.
         // Best-effort: falha aqui não deve derrubar a resposta, mas é logada.
         if (prediction?.id) {
             const owner = { replicate_id: prediction.id, user_id: auth.userId };
             let { error: ownErr } = await supabase
                 .from('predictions')
-                .insert({ ...owner, model: model_name, version: DEMUCS_VERSION, stem_count: requestedStems, status: 'starting' });
+                .insert({ ...owner, model: model_name, version, stem_count: requestedStems, status: 'starting' });
             if (isMissingColumn(ownErr)) {
                 // Sem as colunas do custo, grava só o dono: a consulta da separação segue funcionando.
                 console.warn('[separate-audio] colunas do custo de IA ausentes, grava so o dono:', ownErr?.code);
@@ -140,7 +164,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
         res.status(200).json({ success: true, prediction, model_name });
     } catch (error: any) {
-        console.error('[separate-audio] replicate error:', error?.message);
+        console.error('[separate-audio] nenhum motor separou:', error?.message);
         if (!auth.isAdmin) {
             await supabase.rpc('refund_separation_token', { p_user_id: auth.userId });
         }

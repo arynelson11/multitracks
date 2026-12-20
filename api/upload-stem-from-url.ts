@@ -1,6 +1,7 @@
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import { verifyActiveUser } from './_lib/auth.js';
 import { applyCors } from './_lib/cors.js';
+import { isMvsepResultUrl, looksLikeAudio, mvsepToken } from './_lib/mvsep.js';
 
 const R2_ACCOUNT_ID        = process.env.VITE_R2_ACCOUNT_ID || process.env.R2_ACCOUNT_ID;
 const R2_ACCESS_KEY_ID     = process.env.R2_ACCESS_KEY_ID;
@@ -14,6 +15,11 @@ const ALLOWED_SOURCE_HOSTS = [
     'pbxt.replicate.delivery',
     'tjzk.replicate.delivery',
 ];
+
+// MVSEP (revisão de segurança de 2026-12-20): só com a chave dela no servidor, só a
+// pasta de resultados, sem seguir redirecionamento e só se o arquivo for áudio. Ela foi
+// invadida em outubro de 2026, então o que vem de lá não ganha confiança extra.
+const isMvsepSource = (rawUrl: string): boolean => mvsepToken() !== null && isMvsepResultUrl(rawUrl);
 
 const MAX_KEY_LEN          = 512;
 const MAX_DOWNLOAD_BYTES   = 200 * 1024 * 1024; // 200 MB
@@ -36,6 +42,7 @@ function isAllowedSource(rawUrl: string, ownPublicPrefix: string | null): boolea
     try { url = new URL(rawUrl); } catch { return false; }
     if (url.protocol !== 'https:') return false;
     if (ownPublicPrefix && rawUrl.startsWith(ownPublicPrefix)) return true;
+    if (isMvsepSource(rawUrl)) return true;
     return ALLOWED_SOURCE_HOSTS.some(h => url.hostname === h || url.hostname.endsWith(`.${h}`));
 }
 
@@ -80,7 +87,8 @@ export default async function handler(req: any, res: any) {
     const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
     try {
-        const sourceResponse = await fetch(sourceUrl, { signal: controller.signal });
+        const fromMvsep = isMvsepSource(sourceUrl);
+        const sourceResponse = await fetch(sourceUrl, { signal: controller.signal, ...(fromMvsep ? { redirect: 'error' as const } : {}) });
         if (!sourceResponse.ok) {
             return res.status(502).json({ error: `Failed to fetch source: HTTP ${sourceResponse.status}` });
         }
@@ -102,6 +110,9 @@ export default async function handler(req: any, res: any) {
             }
         }
         const buffer = Buffer.concat(chunks.map(c => Buffer.from(c)));
+        if (fromMvsep && !looksLikeAudio(buffer)) {
+            return res.status(502).json({ error: 'Source is not audio' });
+        }
 
         await S3.send(new PutObjectCommand({
             Bucket: R2_BUCKET_NAME,
