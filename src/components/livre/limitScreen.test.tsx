@@ -408,7 +408,7 @@ describe('tela de limite por cima de outra janela do palco', () => {
   })
 })
 
-// Parte 3 (faixa D, P9): no palco, BAIXAR e SALVAR NA NUVEM do painel SEPARAÇÃO abrem a mesma tela de
+// Parte 3 (faixa D, P9): BAIXAR e SALVAR NA NUVEM da tela da Separação abrem a mesma tela de
 // limite `download` (nenhum tipo novo): o texto fala dos dois.
 describe('limite download fala de baixar e de salvar na nuvem', () => {
   it('o limite download fala de baixar e de salvar na nuvem', () => {

@@ -417,8 +417,8 @@ describe('ProgressBar', () => {
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('100')
   })
   it('sem valor (não sabe quanto falta): sem aria-valuenow, pisca e respeita movimento reduzido; hideLabel mantém o nome', () => {
-    render(<ProgressBar label="Abrindo no palco" hideLabel value={null} />)
-    const bar = screen.getByRole('progressbar', { name: 'Abrindo no palco' })
+    render(<ProgressBar label="Preparando" hideLabel value={null} />)
+    const bar = screen.getByRole('progressbar', { name: 'Preparando' })
     expect(bar.getAttribute('aria-valuenow')).toBeNull()
     const fill = classes(bar.firstElementChild!)
     expect(fill).toContain('animate-ps-blink')

@@ -1,5 +1,4 @@
-// O motor da tela da Separação (plano de 2026-12-20), no lugar do WaveSurfer e do SyncedTrackPlayer.
-// Um AudioContext só; cada faixa é um AudioBuffer ligado em ganho, pan e medidor.
+// O motor da tela da Separação (plano de 2026-12-20). Um AudioContext só; cada faixa é um AudioBuffer ligado em ganho, pan e medidor.
 //
 // Sincronia: todas as faixas são agendadas no mesmo tick, com o mesmo instante (`when`, numa amostra
 // cheia do contexto) e o mesmo ponto da música. O ciclo é o `loopStart`/`loopEnd` do próprio nó, igual em

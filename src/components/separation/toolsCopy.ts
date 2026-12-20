@@ -190,6 +190,6 @@ export const SEND_COPY = {
   updateFailedTitle: 'O Multitracks não foi atualizado',
   updateError: 'Não deu pra atualizar agora. Confira a internet e tente de novo.',
   updated: 'Pronto, o Multitracks vai usar a versão daqui',
-// Com a VS tocando, o palco só troca na parada: a frase não pode dizer que já trocou.
+  // Com a VS tocando, o palco só troca na parada: a frase não pode dizer que já trocou.
   updatedText: ({ click, guide }: ChangedChannels) => `A música do repertório passa a tocar com ${listed([...(click ? ['o click'] : []), ...(guide ? ['a voz guia'] : [])])} daqui. Se ela estiver tocando agora, a troca entra quando parar.`,
 } as const

@@ -31,7 +31,7 @@ const LOOP_SECONDS = 10
 const END_LEAD = 0.05
 
 /** O trecho do primeiro LOOP: a seção que está tocando; sem ela, 4 compassos a partir deste. */
-export function firstCycle(t: number, spans: readonly SectionSpan[], grid: TimelineGrid | null, duration: number): Cycle | null {
+function firstCycle(t: number, spans: readonly SectionSpan[], grid: TimelineGrid | null, duration: number): Cycle | null {
   if (!(duration > 0)) return null
   const now = sectionAt(spans, t)
   if (now) return { start: now.start, end: now.end }

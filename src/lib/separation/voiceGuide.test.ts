@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  GUIDE_DYNAMICS, GUIDE_SECTIONS, detectVoiceCues, float32ToWav, formatCueTime, guideUrl, parseCueTime,
+  GUIDE_DYNAMICS, GUIDE_SECTIONS, detectVoiceCues, guideUrl, parseCueTime,
   renderVoiceGuideWav, voiceSourceTrack, type MonoSource,
 } from './voiceGuide'
 import { FAMILY_COLOR } from '../channelNames'
@@ -31,9 +31,7 @@ describe('voiceGuide', () => {
     }
   })
 
-  it('formatCueTime e parseCueTime', () => {
-    expect(formatCueTime(65)).toBe('1:05')
-    expect(formatCueTime(0)).toBe('0:00')
+  it('parseCueTime lê minutos e segundos, nunca negativo', () => {
     expect(parseCueTime('1:05')).toBe(65)
     expect(parseCueTime('2:3.5')).toBe(123.5)
     expect(parseCueTime('abc')).toBe(0)
@@ -53,9 +51,10 @@ describe('voiceGuide', () => {
     expect(GUIDE_DYNAMICS.at(-1)).toEqual({ label: 'Swell', file: 'Dynamic Cues/Portugese - Swell.wav' })
   })
 
-  it('float32ToWav escreve o cabeçalho RIFF/WAVE de 16 bits mono', async () => {
-    const blob = float32ToWav(new Float32Array(10), 44100)
-    expect(blob.size).toBe(44 + 20)
+  it('a voz guia sai num WAV de 16 bits mono, com o cabeçalho RIFF/WAVE e o tamanho da música', async () => {
+    const mudo = { numberOfChannels: 1, length: 10, getChannelData: () => new Float32Array(10) }
+    const blob = (await renderVoiceGuideWav([{ id: 'a', time: 0, label: 'Intro', file: 'Song Sections/Portugese - Intro.wav' }], 1, async () => mudo as never))!
+    expect(blob.size).toBe(44 + 44100 * 2)
     expect(blob.type).toBe('audio/wav')
     const bytes = new Uint8Array(await blob.arrayBuffer())
     const head = new TextDecoder().decode(bytes.slice(0, 12))
@@ -92,14 +91,16 @@ describe('voiceGuide', () => {
     expect(view.getInt16(44 + 22050 * 2, true)).toBe(0)
   })
 
-  it('o WAV aos pedaços sai byte a byte igual ao de uma vez só, também quando o pico passa de 1', async () => {
+  it('o WAV, escrito aos pedaços, tem as mesmas amostras da conta feita de uma vez, também quando o pico passa de 1', async () => {
     const voz = Float32Array.from({ length: 44100 }, (_, i) => Math.sin(i / 9))
     const fala = { numberOfChannels: 1, length: 44100, getChannelData: () => voz }
     const cues = [0, 0.5].map((time, i) => ({ id: String(i), time, label: 'Intro', file: 'Song Sections/Portugese - Intro.wav' }))
     const soma = new Float32Array(Math.ceil(7 * 44100))
     for (const c of cues) for (let i = 0; i < 44100; i++) soma[Math.floor(c.time * 44100) + i] += voz[i]
-    const aosPoucos = new Uint8Array(await (await renderVoiceGuideWav(cues, 7, async () => fala as never))!.arrayBuffer())
-    const deUmaVez = new Uint8Array(await float32ToWav(soma, 44100).arrayBuffer())
+    const aosPoucos = new Int16Array(await (await renderVoiceGuideWav(cues, 7, async () => fala as never))!.arrayBuffer(), 44)
+    const pico = soma.reduce((m, v) => Math.max(m, Math.abs(v)), 0)
+    expect(pico).toBeGreaterThan(1)
+    const deUmaVez = Int16Array.from(soma, (v) => Math.max(-32768, Math.min(32767, v * (1 / pico) * 32767)))
     expect(aosPoucos.length).toBe(deUmaVez.length)
     expect(aosPoucos.every((v, i) => v === deUmaVez[i])).toBe(true)
   })
@@ -146,7 +147,7 @@ describe('voiceGuide', () => {
 
   it('a sessão da Separação não define o catálogo nem o WAV (importa de voiceGuide.ts)', () => {
     const src = readFileSync(join(process.cwd(), 'src/hooks/separation/useSeparationGuide.ts'), 'utf8')
-    expect(src).not.toMatch(/const GUIDE_SECTIONS|const GUIDE_DYNAMICS|function float32ToWav|function guideUrl|function formatCueTime/)
+    expect(src).not.toMatch(/const GUIDE_SECTIONS|const GUIDE_DYNAMICS|function toWav|function guideUrl|function parseCueTime/)
     expect(src).toMatch(/lib\/separation\/voiceGuide'/)
   })
 })

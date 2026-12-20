@@ -85,12 +85,6 @@ export function guideUrl(file: string): string {
   return `${import.meta.env.BASE_URL}${encoded}`
 }
 
-export function formatCueTime(secs: number): string {
-  const m = Math.floor(secs / 60)
-  const s = Math.floor(secs % 60)
-  return `${m}:${s.toString().padStart(2, '0')}`
-}
-
 /** 'm:ss' ou 'm:ss.d' em segundos, nunca negativo (a regra do campo de tempo de hoje). */
 export function parseCueTime(raw: string): number {
   const parts = raw.split(':')
@@ -119,17 +113,11 @@ function writeSamples(view: DataView, samples: Float32Array, scale: number, from
 }
 const scaleFor = (peak: number) => (peak > 1 ? 1 / peak : 1)
 
-export function float32ToWav(samples: Float32Array, sampleRate: number): Blob {
-  const view = wavShell(samples.length, sampleRate)
-  writeSamples(view, samples, scaleFor(peakIn(samples, 0, samples.length)), 0, samples.length)
-  return new Blob([view.buffer], { type: 'audio/wav' })
-}
-
 /** Amostras por pedaço (uns 2 ms de trabalho) antes de ver se é hora de ceder a vez. */
 const WAV_SLICE = 1 << 17
 
-/** O mesmo WAV, aos pedaços que cedem a vez: a voz guia é gerada com a música tocando e a tela viva. */
-async function float32ToWavInSlices(samples: Float32Array, sampleRate: number): Promise<Blob> {
+/** O WAV aos pedaços que cedem a vez: a voz guia é gerada com a música tocando e a tela viva. */
+async function toWav(samples: Float32Array, sampleRate: number): Promise<Blob> {
   const yieldIfDue = makeSliceYield()
   const view = wavShell(samples.length, sampleRate)
   const each = async (work: (from: number, to: number) => void) => {
@@ -168,7 +156,7 @@ export async function renderVoiceGuideWav(cues: readonly VoiceCue[], durationSec
     }
     for (let i = 0; i < mono.length && start + i < output.length; i++) output[start + i] += mono[i]
   }
-  return float32ToWavInSlices(output, sr)
+  return toWav(output, sr)
 }
 
 export type MonoSource = Pick<AudioBuffer, 'numberOfChannels' | 'length' | 'sampleRate' | 'duration' | 'getChannelData'>

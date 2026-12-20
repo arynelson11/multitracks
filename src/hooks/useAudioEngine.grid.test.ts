@@ -1190,11 +1190,11 @@ describe('pré-contagem', () => {
   })
 })
 
-// Painel SEPARAÇÃO no lugar do click do motor (Parte 3, revisão macro sep-1).
-describe('click do painel SEPARAÇÃO', () => {
+// O click feito na tela da Separação no lugar do click do motor (Parte 3, revisão macro sep-1).
+describe('click da Separação na música do repertório', () => {
   const panelClick = (content: string) => new File([content], 'Metrônomo.wav', { type: 'audio/wav' })
 
-  it('sep-1 I2: Gerar click do painel enquanto o motor grava o "Click gerado" deixa um click só', async () => {
+  it('sep-1 I2: o click da Separação que chega enquanto o motor grava o "Click gerado" deixa um click só', async () => {
     mem.opts = { autoClick: true, stageMode: 'novo' }
     mem.plan = okPlan()
     let releaseGen!: () => void
@@ -1216,7 +1216,7 @@ describe('click do painel SEPARAÇÃO', () => {
     expect(stems).toHaveLength(saved()[0].channels.length)
   })
 
-  it('sep-1 I1: o Metrônomo do painel no lugar do Click gerado, a grade passa a ser a dele', async () => {
+  it('sep-1 I1: o Metrônomo da Separação no lugar do Click gerado, a grade passa a ser a dele', async () => {
     mem.opts = { autoClick: true, stageMode: 'novo' }
     mem.plan = okPlan()
     const hook = await openApp()
@@ -1224,7 +1224,7 @@ describe('click do painel SEPARAÇÃO', () => {
     await settled(hook)
     const id = hook.result.current.playlist[0].id
     expect(hook.result.current.songGrid).toMatchObject({ bpm: 120, source: 'click' })
-    // Detectar deu 100 em 3/4 no painel: o click novo é outro.
+    // Na Separação o BPM deu 100 em 3/4: o click novo é outro.
     await act(async () => { await hook.result.current.replaceAppChannel(id, ['Click gerado', 'Metrônomo'], panelClick('click34')) })
     await settled(hook)
     await wait(100)
@@ -1251,7 +1251,7 @@ describe('click do painel SEPARAÇÃO', () => {
     expect(hook.result.current.playlist[0].channels.filter((c) => c.name === 'Metrônomo')).toHaveLength(1)
   })
 
-  it('sep-1 I1: o Metrônomo do painel volta o ataque da amostra, como o click do Metrônomo do app', async () => {
+  it('sep-1 I1: o Metrônomo da Separação volta o ataque da amostra, como o click do Metrônomo do app', async () => {
     const hook = await openApp()
     await load(hook, [['DRUMS.wav', 'bateria']], { bpm: 120 })
     await settled(hook)
@@ -1305,7 +1305,7 @@ describe('click do painel SEPARAÇÃO', () => {
     expect(saved()[0].grid).toEqual(hook.result.current.songGrid)
   })
 
-  it('sep-1 M5: o click que o Metrônomo do app inseriu também sai quando o painel gera o dele', async () => {
+  it('sep-1 M5: o click que o Metrônomo do app inseriu também sai quando chega o da Separação', async () => {
     const hook = await openApp()
     await load(hook, [['DRUMS.wav', 'bateria']], { bpm: 120 })
     await settled(hook)
@@ -1320,9 +1320,9 @@ describe('click do painel SEPARAÇÃO', () => {
   })
 })
 
-// sep-1 I3, I4 e M6 (Ruling SEP-metronomo-X1): a troca do click do painel nunca acontece tocando, o
+// sep-1 I3, I4 e M6 (Ruling SEP-metronomo-X1): a troca do click pela Separação nunca acontece tocando, o
 // canal novo herda o mixer e o lugar do que sai e, como click gerado pelo app, nunca vai pro PA.
-describe('troca do canal do painel SEPARAÇÃO: parado, com o mixer de antes e longe do PA', () => {
+describe('troca do canal pela Separação: parado, com o mixer de antes e longe do PA', () => {
   const SPLIT = { mode: 'split2', earOnSecond: false, multi: { vsPair: 0, click: 2, guide: 3 } }
   const STEREO = { ...SPLIT, mode: 'stereo' }
   const SEP = { id: 'sep_1', createdAt: 1 }
@@ -1398,7 +1398,7 @@ describe('troca do canal do painel SEPARAÇÃO: parado, com o mixer de antes e l
     expect(valueAt(asFake(metroOf(hook)!.gainNode).gain, ctx.currentTime + 1)).toBe(0)
   })
 
-  it('sep-1 I4 (X1): em Tudo junto o Metrônomo do painel nasce mudo, mesmo com o click de antes ligado', async () => {
+  it('sep-1 I4 (X1): em Tudo junto o Metrônomo da Separação nasce mudo, mesmo com o click de antes ligado', async () => {
     mem.settings = { ...mem.settings, outputs: STEREO }
     const hook = await openApp()
     await load(hook, [['DRUMS.wav', 'bateria'], ['CLICK.wav', 'click44']], { bpm: 120, separation: SEP })

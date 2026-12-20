@@ -261,8 +261,8 @@ describe('repertório v3: o 1 assumido da grade de click', () => {
   })
 })
 
-// Parte 3 (faixa D): a música do palco sabe de qual separação veio (a conta do Livre e as
-// ferramentas do painel SEPARAÇÃO usam). Vale só na conta: não vai pro .zip (P11).
+// Parte 3 (faixa D): a música do palco sabe de qual separação veio (a conta do Livre e a tela da
+// Separação, pro NO REPERTÓRIO, usam). Vale só na conta: não vai pro .zip (P11).
 describe('ligação com a separação', () => {
   const SONG = { id: 's9', name: 'Separada', duration: 120, channels: [], pitch: 0, originalKey: null } as unknown as SongLike
 

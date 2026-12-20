@@ -32,7 +32,7 @@ export interface SeparationSession {
 export function useSeparationSession(source: SeparationSource, i: {
   userId: string | null
   isAdmin: boolean
-  /** Mede o BPM sozinho quando a bateria chega (planos com a detecção; o Livre só pelo botão). */
+  /** Mede o BPM sozinho quando a bateria chega (planos com a detecção do BPM, hoje todos). */
   autoDetect: boolean
   saveSeparation: SaveSeparation
 }): SeparationSession {

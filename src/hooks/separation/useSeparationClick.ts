@@ -253,7 +253,7 @@ export function useSeparationClick(i: { sepId: string; initialBpm: string; track
 }
 
 /** O "1" andando no compasso: de -metade a +metade, dando a volta. */
-export function wrapShift(shift: number, beats: number): number {
+function wrapShift(shift: number, beats: number): number {
   const s = ((shift % beats) + beats) % beats
   return s > beats / 2 ? s - beats : s
 }

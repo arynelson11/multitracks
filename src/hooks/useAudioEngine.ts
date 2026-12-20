@@ -599,7 +599,7 @@ const isAppClickIn = (song: { separation?: unknown }, ch: ChannelIdentity): bool
 const clickHasOwnRoute = (plan: OutputPlan, autoPan: boolean): boolean => plan.mode !== 'stereo' && !cueReachesVs(plan, autoPan);
 // Os clicks que o Metrônomo grava ("Click_IA_120bpm"; METRONOME_CLICK_NAME, em generatedChannels.ts)
 // saem do mesmo gerador, com cada click adiantado pelo ataque da amostra.
-/** De quanto em quanto a troca do painel confere se a VS já parou (sep-1 I3). */
+/** De quanto em quanto a troca do canal (ATUALIZAR NO MULTITRACKS) confere se a VS já parou (sep-1 I3). */
 const QUIET_POLL_MS = 50;
 /** A leitura do click precisa de pelo menos 4 s de áudio (o mínimo do analyzeClickTrack). */
 const CLICK_MIN_SECONDS = 4;
@@ -731,8 +731,8 @@ function gridFromAutoClick(plan: AutoClickOkPlan, signatureKnown: boolean): Read
 }
 
 /**
- * Click gravado pelo gerador do app (o do motor, os do Metrônomo e o "Metrônomo" do painel
- * SEPARAÇÃO, sep-1 I1): a leitura põe o 1 depois do início audível pelo jeito da amostra soar
+ * Click gravado pelo gerador do app (o do motor, os do Metrônomo e o "Metrônomo" da tela da
+ * Separação, sep-1 I1): a leitura põe o 1 depois do início audível pelo jeito da amostra soar
  * (Aviso T27/M7), e a grade volta pelo ataque da amostra escolhida na biblioteca (a que o gerador
  * usa). Outro click: 0.
  */
@@ -1729,7 +1729,7 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
     // O repertório mais novo pra troca de rota fora da renderização (antes dos efeitos abaixo).
     useEffect(() => { playlistRef.current = playlist; }, [playlist]);
 
-    // "Click gerado" (e o "Metrônomo" do painel numa separação, Ruling SEP-metronomo-X1) mudo fora
+    // "Click gerado" (e o "Metrônomo" que veio da Separação, Ruling SEP-metronomo-X1) mudo fora
     // da rota própria (Ruling X1-critical): o M aceso, o ganho em 0 na hora
     // (dentro do corte, quando a troca de saída passa por ele) e gravado. O operador pode ligar de
     // novo no M; o app só deixa mudo quando a saída vira "Tudo junto", ao abrir assim e quando o
@@ -3905,7 +3905,7 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
     // fica (keepManualMeter, depois do sanitizeGrid). A leitura é no Worker; aqui só a cópia do
     // canal 0 (transferida). 'espera' = a VS vai tocar antes de mandar o próximo canal (o que já
     // está no Worker termina lá e o resultado vale, mesmo tocando: aplicar é barato). 'de-novo' =
-    // um canal lido saiu da música durante a leitura (a troca do click do painel, review-sep-fix
+    // um canal lido saiu da música durante a leitura (a troca do click pela Separação, review-sep-fix
     // N1): o resultado é descartado e a leitura recomeça com os canais de agora.
     const readSongGrid = async (songId: string): Promise<'feita' | 'espera' | 'de-novo'> => {
         const song = playlistRef.current.find((s) => s.id === songId);
