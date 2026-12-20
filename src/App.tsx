@@ -2362,7 +2362,7 @@ export default function App() {
             aria-describedby="anotacoes-banda"
           />
           {/* Privacidade (2026-12-20): nas telas sem Modo Ao Vivo e sem altura (celular) a frase não ocupa a linha. */}
-          <p id="anotacoes-banda" className="mt-1.5 text-[10px] leading-tight text-text-muted compact:hidden short:hidden">{NOTES_SHARED_NOTE}</p>
+          <p id="anotacoes-banda" className="mt-1.5 text-[10px] leading-tight text-balance text-text-main/80 compact:hidden short:hidden">{NOTES_SHARED_NOTE}</p>
         </div>
 
         {/* Right: Repertoire Horizontal Scroll */}

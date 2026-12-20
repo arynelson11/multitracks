@@ -13,7 +13,11 @@ const BASE: FollowerState = { ...INITIAL_STATE, songName: 'Canção de teste', c
 const show = (state: FollowerState) => render(<FollowerView state={state} isConnected sendCommand={() => {}} />)
 const cifra = () => document.querySelector('pre')?.textContent
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  // A visão escolhida fica guardada no aparelho.
+  localStorage.clear()
+})
 
 describe('celular da banda: a cifra no tom que o palco toca', () => {
   it('TOM em ORIG e a cifra no tom original: o texto de hoje', () => {
@@ -35,7 +39,7 @@ describe('celular da banda: a cifra no tom que o palco toca', () => {
   it('com letra e cifra, a aba Cifra mostra a transposta e a Letra fica igual', () => {
     show({ ...BASE, lyrics: 'Uma frase inventada', pitch: 1 })
     expect(cifra()).toBe('Uma frase inventada')
-    fireEvent.click(screen.getByRole('button', { name: 'Cifra' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'CIFRA' }))
     expect(cifra()).toBe('Tom: F\n\n[Intro] F  C  Dm   Bb\n\nF              C\nUma frase inventada')
   })
 })

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { FollowerView } from './FollowerView'
 import { INITIAL_STATE, readHostState, type FollowerState } from '../hooks/useLiveSync'
 import type { WsMessage } from '../types'
@@ -22,8 +22,14 @@ const show = (state: FollowerState) => render(<FollowerView state={state} isConn
 const strip = () => screen.queryByTestId('faixa-armada')
 const dots = () => screen.queryAllByTestId('bolinha-contagem')
 const litDots = () => dots().filter((d) => d.getAttribute('data-acesa') === 'true')
+const armedName = () => strip()!.querySelector<HTMLElement>('[data-armada-nome]')!
+const classes = (el: Element) => el.className.split(/\s+/)
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  // A visão escolhida fica guardada no aparelho.
+  localStorage.clear()
+})
 
 describe('celular vê o pulo armado e a contagem aproximada', () => {
   it('faixa mostra PRÓXIMA: Refrão e 2 de 4 bolinhas acesas', () => {
@@ -36,10 +42,16 @@ describe('celular vê o pulo armado e a contagem aproximada', () => {
     expect(strip()?.textContent).not.toContain(TRAVESSAO)
   })
 
-  it('faixa na cor da seção armada', () => {
+  // Linguagem do palco (2026-12-20): o armado é branco (a borda e a contagem), e a cor é só da seção.
+  it('faixa no branco do armado, com a cor da seção na faixa lateral e, na visão SEÇÃO, no nome', () => {
     show({ ...BASE, armed: { index: 2, label: 'Ponte', color: '#8b5cf6', kind: 'proxima', plays: 1 }, countBeat: 1, countTotal: 4 })
-    expect(strip()?.style.color).toBe('rgb(139, 92, 246)')
-    expect(litDots()[0].style.backgroundColor).toBe('rgb(139, 92, 246)')
+    expect(classes(strip()!)).toContain('inset-ring-ps-arm')
+    expect(strip()?.style.getPropertyValue('--ps-c')).toBe('#8b5cf6')
+    expect(classes(litDots()[0])).toContain('bg-ps-arm')
+    expect(classes(dots()[1])).not.toContain('bg-ps-arm')
+    fireEvent.click(screen.getByRole('tab', { name: 'SEÇÃO' }))
+    expect(strip()?.style.getPropertyValue('--ps-c')).toBe('#8b5cf6')
+    expect(armedName().style.color).toBe('rgb(139, 92, 246)')
   })
 
   it('repetir a seção mostra REPETE: <seção>', () => {
@@ -77,8 +89,9 @@ describe('celular vê o pulo armado e a contagem aproximada', () => {
 
   it('sem cor na seção a faixa usa o bone neutro, não o laranja de ligado', () => {
     show({ ...BASE, armed: { index: 1, label: 'Refrão', color: '', kind: 'proxima', plays: 1 }, countBeat: 1, countTotal: 4 })
-    expect(strip()?.style.color).toBe('rgb(232, 232, 236)')
-    expect(litDots()[0].style.backgroundColor).toBe('rgb(232, 232, 236)')
+    expect(strip()?.style.getPropertyValue('--ps-c')).toBe('#E8E8EC')
+    fireEvent.click(screen.getByRole('tab', { name: 'SEÇÃO' }))
+    expect(armedName().style.color).toBe('rgb(232, 232, 236)')
   })
 
   it('sem nome na seção a faixa mostra só PRÓXIMA ou REPETE, sem os dois pontos', () => {
