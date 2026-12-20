@@ -70,7 +70,7 @@ describe('linguagem dos painéis e das janelas', () => {
     await act(async () => { end({ ok: true }) })
     checkScreen()
     cleanup()
-    writeSepPrefs('sep_1', { taken: { click: 'outro.wav', guide: 'outra.wav' } })
+    writeSepPrefs('sep_1', { taken: { click: 'outro.wav', guide: 'outra.wav', sections: '' } })
     render(<SendDialog open session={session} stage={stage(true)} onClose={vi.fn()} />)
     checkScreen()
   })

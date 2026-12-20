@@ -5,6 +5,7 @@ import type { SaveSeparation } from '../../../hooks/separation/useSeparationSave
 import type { SeparationSource } from '../../../hooks/separation/useSeparationTracks'
 import type { SavedSeparation } from '../../../hooks/useSeparationLibrary'
 import type { SeparationSession } from '../../../hooks/useSeparationSession'
+import type { Marker } from '../../../types'
 
 /** O que o plano da pessoa libera. O que não libera continua tocável e chama `onBlocked`. */
 export interface StudioPlan { download: boolean; cloud: boolean; voiceGuide: boolean; bpmDetection: boolean }
@@ -22,14 +23,22 @@ export interface SendOptions {
   onLoading(): void
 }
 
+/** O que vai pro lugar do que está no palco: só o que vier. */
+export interface StageUpdate {
+  click?: File
+  guide?: File
+  /** `from`: as seções que já tinham ido daqui (`sectionsKey`). Se as do palco são outras, alguém mexeu nelas lá, e ficam. */
+  sections?: { to: readonly Marker[]; from: readonly string[] }
+}
+
 /** A ligação com o Multitracks. */
 export interface StageLink {
   /** A separação já está no repertório aberto. */
   has(sepId: string): boolean
   /** Leva pro repertório sem sair da tela e sem trocar a música atual do palco. Tudo ou nada. */
   send(sep: SavedSeparation, o: SendOptions): Promise<SendResult>
-  /** Troca, na música do repertório, só o click e a voz guia (os que vierem). Falso se não deu. */
-  update(sepId: string, files: { click?: File; guide?: File }): Promise<boolean>
+  /** Troca, na música do repertório, só o click, a voz guia e as seções (o que vier). Falso se não deu. */
+  update(sepId: string, what: StageUpdate): Promise<boolean>
   /** Fecha a Separação e vai pra essa música no palco. */
   open(sepId: string): void
 }

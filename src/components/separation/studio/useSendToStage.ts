@@ -1,14 +1,16 @@
 // O que a janela de levar faz: grava a separação antes, se ela ainda não foi gravada; leva as faixas com
-// o andamento de verdade e o cancelar; guarda quais click e voz guia foram; e troca só esses dois quando
-// a música já está no repertório. Com pouca memória, o áudio da tela sai enquanto o palco abre a música.
+// o andamento de verdade e o cancelar; guarda quais click, voz guia e seções foram; e troca só o que
+// mudou deles quando a música já está no repertório. Com pouca memória, o áudio da tela sai enquanto o
+// palco abre a música.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { SeparationSession } from '../../../hooks/useSeparationSession'
 import { SEPARATOR_CLICK_NAME, VOICE_GUIDE_NAME } from '../../../lib/generatedChannels'
 import { memoryClassNow } from '../../../lib/memoryProfile'
-import { readSepPrefs, writeSepPrefs, type TakenChannels } from '../../../lib/separation/sepPrefs'
+import { readSepPrefs, writeSepPrefs, type TakenParts } from '../../../lib/separation/sepPrefs'
+import { sectionsKey, separationMarkers } from '../../../lib/separation/stageHandoff'
 import { CLICK_ID, GUIDE_ID } from '../../../lib/separation/tracks'
-import { SEND_COPY, type ChangedChannels } from '../toolsCopy'
-import type { SendResult, StageLink } from './contracts'
+import { SEND_COPY, type ChangedParts } from '../toolsCopy'
+import type { SendResult, StageLink, StageUpdate } from './contracts'
 
 export type SendPhase = 'perguntar' | 'guardando' | 'levando' | 'abrindo' | 'pronto' | 'erro' | 'no-repertorio' | 'atualizando' | 'atualizado' | 'erro-atualizar'
 
@@ -24,12 +26,15 @@ export interface SendState {
 const START: SendState = { phase: 'perguntar', done: 0, total: 0, cancelling: false, error: '' }
 
 const keyOf = (s: SeparationSession, id: string): string | null => s.tracks.stems.find((t) => t.id === id)?.key ?? null
-/** O click e a voz guia que estão na tela agora, pelo arquivo de cada um. */
-const channelsOf = (s: SeparationSession): TakenChannels => ({ click: keyOf(s, CLICK_ID), guide: keyOf(s, GUIDE_ID) })
+/** O click, a voz guia e as seções que estão na tela agora. */
+const partsOf = (s: SeparationSession): TakenParts => ({ click: keyOf(s, CLICK_ID), guide: keyOf(s, GUIDE_ID), sections: sectionsKey(separationMarkers(s.guide.cues)) })
 
 /** O que está aqui e não é o que foi levado. Sem saber o que foi (`taken` nulo), tudo conta. */
-function changedSince(taken: TakenChannels | null, now: TakenChannels): ChangedChannels {
-  return { click: now.click !== null && now.click !== taken?.click, guide: now.guide !== null && now.guide !== taken?.guide, known: taken !== null }
+function changedSince(taken: TakenParts | null, now: TakenParts): ChangedParts {
+  return {
+    click: now.click !== null && now.click !== taken?.click, guide: now.guide !== null && now.guide !== taken?.guide,
+    sections: now.sections !== '' && now.sections !== taken?.sections, known: taken !== null,
+  }
 }
 
 /** O áudio do canal num arquivo com o nome que o palco reconhece como gerado pelo app. */
@@ -44,7 +49,7 @@ export function useSendToStage(session: SeparationSession, stage: StageLink, onC
   const { id } = session.save
   const [state, setState] = useState<SendState>(() => (stage.has(id) ? { ...START, phase: 'no-repertorio' } : START))
   const [taken, setTaken] = useState(() => readSepPrefs(id).taken)
-  const [updated, setUpdated] = useState<ChangedChannels | null>(null)
+  const [updated, setUpdated] = useState<ChangedParts | null>(null)
   const set = useCallback((p: Partial<SendState>) => setState((s) => ({ ...s, ...p })), [])
 
   const live = useRef({ session, stage, onClose, mounted: true })
@@ -88,7 +93,7 @@ export function useSendToStage(session: SeparationSession, stage: StageLink, onC
 
     const now = live.current.session
     const sep = now.current()
-    const going = channelsOf(now)
+    const going = partsOf(now)
     set({ ...START, phase: 'levando', total: sep.stems.length })
     let result: SendResult
     try {
@@ -118,20 +123,24 @@ export function useSendToStage(session: SeparationSession, stage: StageLink, onC
     set({ cancelling: true })
   }, [set])
 
-  const changed = changedSince(taken, channelsOf(session))
+  const changed = changedSince(taken, partsOf(session))
   const update = useCallback(async () => {
     if (run.current) return
     run.current = new AbortController()
     const { session: now, stage: to } = live.current
-    const here = channelsOf(now)
+    const here = partsOf(now)
     const what = changedSince(taken, here)
     set({ phase: 'atualizando', error: '' })
     try {
-      const files: { click?: File; guide?: File } = {}
-      if (what.click) files.click = await channelFile(now, CLICK_ID, SEPARATOR_CLICK_NAME)
-      if (what.guide) files.guide = await channelFile(now, GUIDE_ID, VOICE_GUIDE_NAME)
-      if (!(await to.update(id, files))) throw new Error('o palco não trocou o canal')
-      const next: TakenChannels = { click: what.click ? here.click : taken?.click ?? null, guide: what.guide ? here.guide : taken?.guide ?? null }
+      const parts: StageUpdate = {}
+      if (what.click) parts.click = await channelFile(now, CLICK_ID, SEPARATOR_CLICK_NAME)
+      if (what.guide) parts.guide = await channelFile(now, GUIDE_ID, VOICE_GUIDE_NAME)
+      if (what.sections) parts.sections = { to: separationMarkers(now.guide.cues), from: taken?.sections ? [taken.sections] : [] }
+      if (!(await to.update(id, parts))) throw new Error('o palco não trocou o canal')
+      const next: TakenParts = {
+        click: what.click ? here.click : taken?.click ?? null, guide: what.guide ? here.guide : taken?.guide ?? null,
+        sections: what.sections ? here.sections : taken?.sections ?? '',
+      }
       writeSepPrefs(id, { taken: next })
       setTaken(next)
       setUpdated(what)

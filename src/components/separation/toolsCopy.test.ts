@@ -41,15 +41,20 @@ describe('o que vai pro Multitracks', () => {
   const FIM = 'no repertório que está aberto no Multitracks, com o volume, o pan e o mudo como estão aqui.'
 
   it('monta a frase com o que existe, em 2, 4 ou 6 faixas', () => {
-    expect(goingText(6, { click: true, guide: true })).toBe(`As 6 faixas, o click e a voz guia entram ${FIM}`)
-    expect(goingText(6, { click: true, guide: false })).toBe(`As 6 faixas e o click entram ${FIM}`)
-    expect(goingText(4, { click: false, guide: true })).toBe(`As 4 faixas e a voz guia entram ${FIM}`)
-    expect(goingText(2, { click: false, guide: false })).toBe(`As 2 faixas entram ${FIM}`)
+    expect(goingText(6, { click: true, guide: true, sections: 0 })).toBe(`As 6 faixas, o click e a voz guia entram ${FIM}`)
+    expect(goingText(6, { click: true, guide: false, sections: 0 })).toBe(`As 6 faixas e o click entram ${FIM}`)
+    expect(goingText(4, { click: false, guide: true, sections: 0 })).toBe(`As 4 faixas e a voz guia entram ${FIM}`)
+    expect(goingText(2, { click: false, guide: false, sections: 0 })).toBe(`As 2 faixas entram ${FIM}`)
   })
 
   it('com uma faixa só, a frase fica no singular', () => {
-    expect(goingText(1, { click: false, guide: false })).toBe('A faixa entra no repertório que está aberto no Multitracks, com o volume, o pan e o mudo como estão aqui.')
-    expect(goingText(1, { click: true, guide: false })).toBe(`A faixa e o click entram ${FIM}`)
+    expect(goingText(1, { click: false, guide: false, sections: 0 })).toBe('A faixa entra no repertório que está aberto no Multitracks, com o volume, o pan e o mudo como estão aqui.')
+    expect(goingText(1, { click: true, guide: false, sections: 0 })).toBe(`A faixa e o click entram ${FIM}`)
+  })
+
+  it('com seções marcadas, diz que elas vão junto e quantas são', () => {
+    expect(goingText(6, { click: true, guide: true, sections: 8 })).toBe(`As 6 faixas, o click e a voz guia entram ${FIM} As 8 seções marcadas vão junto.`)
+    expect(goingText(2, { click: false, guide: false, sections: 1 })).toBe(`As 2 faixas entram ${FIM} A seção marcada vai junto.`)
   })
 
   it('o título leva o nome da música; sem nome, diz esta música', () => {
@@ -59,12 +64,29 @@ describe('o que vai pro Multitracks', () => {
     expect(SEND_COPY.doneText('')).toBe('Esta música já pode ser tocada no Multitracks. O que você mudar aqui depois não mexe no que está lá.')
   })
 
+  const FICAM = 'Se você já mexeu nas seções no palco, as de lá ficam.'
+
   it('a atualização diz só o que mudou', () => {
-    expect(SEND_COPY.changed({ click: true, guide: false, known: true })).toBe('O click mudou aqui depois que ela foi levada. Atualizar troca só ele no Multitracks, sem mexer no volume nem no resto.')
-    expect(SEND_COPY.changed({ click: false, guide: true, known: true })).toBe('A voz guia mudou aqui depois que ela foi levada. Atualizar troca só ela no Multitracks, sem mexer no volume nem no resto.')
-    expect(SEND_COPY.changed({ click: true, guide: true, known: true })).toBe('O click e a voz guia mudaram aqui depois que ela foi levada. Atualizar troca só os dois no Multitracks, sem mexer no volume nem no resto.')
-    // Levada antes desta tela existir (ou em outro aparelho): não dá pra dizer que mudou.
-    expect(SEND_COPY.changed({ click: true, guide: false, known: false })).toBe('Se quiser, o click daqui pode ir pro lugar do que está no Multitracks, sem mexer no volume nem no resto.')
+    const FICA = 'Atualizar troca só isso no Multitracks, sem mexer no volume nem no resto.'
+    const changed = (click: boolean, guide: boolean, sections = false) => SEND_COPY.changed({ click, guide, sections, known: true })
+    expect(changed(true, false)).toBe(`O click mudou aqui depois que ela foi levada. ${FICA}`)
+    expect(changed(false, true)).toBe(`A voz guia mudou aqui depois que ela foi levada. ${FICA}`)
+    expect(changed(true, true)).toBe(`O click e a voz guia mudaram aqui depois que ela foi levada. ${FICA}`)
+    // Com as seções, diz também o que não é trocado: o que a pessoa ajustou no palco.
+    expect(changed(false, false, true)).toBe(`As seções mudaram aqui depois que ela foi levada. ${FICA} ${FICAM}`)
+    expect(changed(true, true, true)).toBe(`O click, a voz guia e as seções mudaram aqui depois que ela foi levada. ${FICA} ${FICAM}`)
+  })
+
+  it('levada antes desta tela existir (ou em outro aparelho): não dá pra dizer que mudou, só oferece', () => {
+    const offer = (click: boolean, guide: boolean, sections = false) => SEND_COPY.changed({ click, guide, sections, known: false })
+    expect(offer(true, false)).toBe('Se quiser, o Multitracks passa a usar o click daqui, sem mexer no volume nem no resto.')
+    expect(offer(true, true, true)).toBe(`Se quiser, o Multitracks passa a usar o click, a voz guia e as seções daqui, sem mexer no volume nem no resto. ${FICAM}`)
+  })
+
+  it('atualizado: diz o que passou a valer, e com as seções, que as ajustadas no palco ficam', () => {
+    const FIM_TROCA = 'Se ela estiver tocando agora, a troca entra quando parar.'
+    expect(SEND_COPY.updatedText({ click: true, guide: false, sections: false, known: true })).toBe(`A música do repertório passa a usar o click daqui. ${FIM_TROCA}`)
+    expect(SEND_COPY.updatedText({ click: false, guide: true, sections: true, known: true })).toBe(`A música do repertório passa a usar a voz guia e as seções daqui. ${FIM_TROCA} ${FICAM}`)
   })
 })
 
@@ -85,8 +107,10 @@ describe('textos dos painéis da Separação', () => {
 
   it('sem travessão e sem "stems" em nenhum', () => {
     const texts = [DOWNLOAD_COPY, GUIDE_COPY, CLICK_COPY, KEY_COPY, SEND_COPY].flatMap((c) => all(c as Record<string, unknown>))
-    for (const known of [true, false]) for (const guide of [true, false]) texts.push(SEND_COPY.changed({ click: true, guide, known }), SEND_COPY.updatedText({ click: true, guide, known }))
-    texts.push(goingText(6, { click: true, guide: true }))
+    for (const known of [true, false]) for (const guide of [true, false]) for (const sections of [true, false]) {
+      texts.push(SEND_COPY.changed({ click: true, guide, sections, known }), SEND_COPY.updatedText({ click: true, guide, sections, known }))
+    }
+    texts.push(goingText(6, { click: true, guide: true, sections: 8 }))
     expect(texts.length).toBeGreaterThan(60)
     for (const t of texts) {
       expect(t).not.toContain(TRAVESSAO)

@@ -428,7 +428,7 @@ describe('a Separação e o Multitracks são coisas diferentes', () => {
   const menu = app.slice(app.indexOf('function StageTracksMenu('), app.indexOf('Importar do dispositivo'))
 
   it('a ligação recebe o motor e o carregamento direto: levar nunca passa pelo "vira a atual" do Livre', () => {
-    for (const p of ['isReady', 'isRestoring', 'isPlaying', 'isCountingIn', 'playlist', 'activeSongIndex', 'loadFiles', 'putStagedStem', 'discardStagedStems', 'savedSeparationIds', 'replaceAppChannel']) {
+    for (const p of ['isReady', 'isRestoring', 'isPlaying', 'isCountingIn', 'playlist', 'activeSongIndex', 'loadFiles', 'putStagedStem', 'discardStagedStems', 'savedSeparationIds', 'replaceAppChannel', 'setSongMarkers']) {
       expect(linkCall, p).toMatch(new RegExp(`\\b${p}\\b,`))
     }
     expect(linkCall).not.toMatch(/loadAsCurrent/)

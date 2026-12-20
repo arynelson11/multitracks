@@ -121,9 +121,9 @@ export function sessionFor(estado: SeparacaoEstado): SeparationSession {
   }
 }
 
-/** Antes de montar: a música já levada com outro click e outra voz guia, pra oferecer a atualização. */
+/** Antes de montar: a música já levada com outro click, outra voz guia e sem seção nenhuma, pra oferecer a atualização. */
 export function setupSeparacao(estado: SeparacaoEstado): void {
-  if (estado === 'separacao-atualizar') localStorage.setItem(sepPrefsKey(SEP_ID), JSON.stringify({ taken: { click: 'click_1.wav', guide: 'voz_guia_1.wav' } }))
+  if (estado === 'separacao-atualizar') localStorage.setItem(sepPrefsKey(SEP_ID), JSON.stringify({ taken: { click: 'click_1.wav', guide: 'voz_guia_1.wav', sections: '' } }))
 }
 
 const shown = (el: Element): boolean => el.getClientRects().length > 0

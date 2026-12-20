@@ -2,8 +2,10 @@ import { describe, expect, it, vi } from 'vitest'
 import type { SavedSeparation } from '../../hooks/useSeparationLibrary'
 import { TOO_BIG_NOTE } from '../familyCopy'
 import {
-  SEND_ERROR_TEXT, SeparationFetchError, fetchSeparationStems, findSeparationSong, sendError, sendErrorOf, separationChannelStates, separationStageMeta, stemsToSend, type StemStore,
+  SEND_ERROR_TEXT, SeparationFetchError, fetchSeparationStems, findSeparationSong, sectionsKey, sendError, sendErrorOf, separationChannelStates, separationMarkers, separationStageMeta,
+  stemsToSend, type StemStore,
 } from './stageHandoff'
+import { sectionColor } from './tracks'
 
 const TRAVESSAO = String.fromCharCode(0x2014)
 
@@ -43,6 +45,38 @@ describe('stageHandoff', () => {
 
   it('separationChannelStates leva o mixer salvo e deixa vazio o que não tem', () => {
     expect(separationChannelStates(stemsToSend(sep()))).toEqual([{ muted: false, soloed: true, volume: 0.7, pan: 0.2 }, undefined, undefined])
+  })
+
+  const cue = (id: string, time: number, label: string, file = `Song Sections/Portugese - ${label}.wav`) => ({ id, time, label, file })
+
+  it('separationMarkers: só o que dá nome a uma parte vira seção do palco, em ordem e na cor que tem aqui', () => {
+    const cues = [
+      cue('c', 60, 'Pré-Refrão 2'), cue('a', 0, 'Intro'), cue('n', 6, '1'), cue('d', 20, 'Suave', 'Dynamic Cues/Portugese - Softly.wav'), cue('b', 14.12, 'Verso 1'),
+    ]
+    expect(separationMarkers(cues)).toEqual([
+      { id: 'a', time: 0, label: 'Intro', color: sectionColor('Intro') },
+      { id: 'b', time: 14.12, label: 'Verso 1', color: sectionColor('Verso 1') },
+      { id: 'c', time: 60, label: 'Pré-Refrão 2', color: sectionColor('Pré-Refrão 2') },
+    ])
+    // A lista que veio não muda de ordem.
+    expect(cues[0].id).toBe('c')
+    expect(separationMarkers([cue('n', 6, '4')])).toEqual([])
+  })
+
+  it('sectionsKey: igual pras mesmas seções nos mesmos lugares; muda com o tempo, o nome, uma a mais ou a letra escrita no palco', () => {
+    const list = separationMarkers([cue('a', 0, 'Intro'), cue('b', 14.12, 'Verso 1')])
+    const key = sectionsKey(list)
+    expect(sectionsKey([])).toBe('')
+    expect(key).not.toBe('')
+    // Outra id, outra cor e outra ordem: são as mesmas seções.
+    expect(sectionsKey([{ ...list[1], id: 'x', color: '#000' }, list[0]])).toBe(key)
+    expect(sectionsKey([list[0], { ...list[1], time: 14.2 }])).not.toBe(key)
+    expect(sectionsKey([list[0], { ...list[1], label: 'Verso 2' }])).not.toBe(key)
+    expect(sectionsKey([list[0]])).not.toBe(key)
+    expect(sectionsKey([list[0], { ...list[1], lyrics: 'Primeira linha' }])).not.toBe(key)
+    expect(sectionsKey([list[0], { ...list[1], lyrics: '  ' }])).toBe(key)
+    // Marca estragada no repertório não derruba a conta.
+    expect(sectionsKey([...list, null as never, { id: 'z', time: Number.NaN, label: 'x' }])).toBe(key)
   })
 
   // Manutenção (2026-11-27, Ruling SEP-memoria): cada faixa é gravada no aparelho enquanto desce

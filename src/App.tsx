@@ -770,7 +770,7 @@ export default function App() {
     userId: user?.id ?? null, separatorOpen: isSeparatorOpen,
     isReady, isRestoring, isPlaying, isCountingIn, playlist, activeSongIndex,
     // O carregamento direto, não o "uma por vez" do Livre: a música levada não vira a atual.
-    loadFiles, putStagedStem, discardStagedStems, savedSeparationIds, replaceAppChannel,
+    loadFiles, putStagedStem, discardStagedStems, savedSeparationIds, replaceAppChannel, setSongMarkers,
     jumpToSong: jumpToSongGated,
     // Ligado por trás da Separação (aberta pela tela inicial): quem fechar ela volta pra tela inicial, e o
     // tour e as Novidades do palco esperam ele aparecer.

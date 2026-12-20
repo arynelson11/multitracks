@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { SendOptions, SendResult } from '../components/separation/studio/contracts'
+import type { SendOptions, SendResult, StageUpdate } from '../components/separation/studio/contracts'
 import { writeSepPrefs } from '../lib/separation/sepPrefs'
-import { SEND_ERROR_TEXT } from '../lib/separation/stageHandoff'
+import { SEND_ERROR_TEXT, sectionsKey, separationMarkers } from '../lib/separation/stageHandoff'
+import type { Marker } from '../types'
 import type { SavedSeparation } from './useSeparationLibrary'
 import type { StageLinkInput } from './useStageLink'
 
@@ -32,10 +33,19 @@ const sep = (over: Partial<SavedSeparation> = {}): SavedSeparation => ({
   ...over,
 })
 
+const CUES: SavedSeparation['voiceCues'] = [
+  { id: 'c4', time: 8, label: '1', file: 'Song Sections/Portugese - 1.wav' },
+  { id: 'c3', time: 12, label: 'Pré-Refrão 2', file: 'Song Sections/Portugese - Pre Chorus 2.wav' },
+  { id: 'c1', time: 0, label: 'Intro', file: 'Song Sections/Portugese - Intro.wav' },
+  { id: 'c2', time: 4, label: 'Suave', file: 'Dynamic Cues/Portugese - Softly.wav' },
+]
+
 /** O palco de mentira: o que o App passa pra ligação, com o aparelho e o que foi chamado, na ordem. */
 function palco(over: Partial<StageLinkInput> = {}) {
   const disk = new Map<string, string>()
   const log: string[] = []
+  /** As seções de cada música depois de mexidas, como o motor deixaria. */
+  const sections = new Map<string, Marker[]>()
   let n = 0
   const base: StageLinkInput = {
     userId: 'u1', separatorOpen: true,
@@ -45,12 +55,16 @@ function palco(over: Partial<StageLinkInput> = {}) {
     loadFiles: vi.fn<StageLinkInput['loadFiles']>(async () => { log.push('palco abre'); return true }),
     savedSeparationIds: vi.fn(async () => [] as string[]),
     replaceAppChannel: vi.fn<StageLinkInput['replaceAppChannel']>(async () => ({ id: 'novo' }) as never),
+    setSongMarkers: vi.fn<StageLinkInput['setSongMarkers']>((id, next) => {
+      const now = sections.get(id) ?? props.playlist.find((s) => s.id === id)?.markers ?? []
+      sections.set(id, typeof next === 'function' ? next(now) : next)
+    }),
     jumpToSong: vi.fn(), startBehind: vi.fn(async () => { log.push('liga o motor') }), showStage: vi.fn(),
   }
   let props = { ...base, ...over }
   const view = renderHook((p: StageLinkInput) => useStageLink(p), { initialProps: props })
   const set = (patch: Partial<StageLinkInput>) => { props = { ...props, ...patch }; view.rerender(props) }
-  return { view, set, disk, log, get props() { return props }, link: () => view.result.current }
+  return { view, set, disk, log, sections, get props() { return props }, link: () => view.result.current }
 }
 
 const ctl = () => {
@@ -132,6 +146,19 @@ describe('levar pro Multitracks', () => {
     expect(p.props.jumpToSong).not.toHaveBeenCalled()
     p.set({ playlist: [song('a'), song('b', 'sep_1')], isPlaying: false })
     expect(p.props.jumpToSong).not.toHaveBeenCalled()
+  })
+
+  it('as seções marcadas viram as seções da música no palco; a contagem e as dinâmicas não, e sem nenhuma ela vai sem', async () => {
+    const levadas = async (over: Partial<SavedSeparation>) => {
+      const p = palco()
+      await act(async () => { await p.link().send(sep(over), ctl().o) })
+      return vi.mocked(p.props.loadFiles).mock.calls[0][3]
+    }
+    expect(await levadas({ voiceCues: CUES })).toEqual([
+      { id: 'c1', time: 0, label: 'Intro', color: '#3b82f6' },
+      { id: 'c3', time: 12, label: 'Pré-Refrão 2', color: '#f59e0b' },
+    ])
+    expect(await levadas({ voiceCues: [CUES[0], CUES[3]] })).toBeUndefined()
   })
 
   it('o BPM 120 só vai quando foi escolhido na tela da Separação (sem isso, 120 quer dizer sem valor)', async () => {
@@ -316,7 +343,7 @@ describe('atualizar o click e a voz guia no Multitracks', () => {
   const nomes = (p: ReturnType<typeof palco>) => vi.mocked(p.props.replaceAppChannel).mock.calls.map(([id, names, file]) => ({
     id, file: file.name, troca: ['Metrônomo', 'Click gerado', 'Click_IA_120bpm', 'Voz Guia', 'Bateria'].filter((n) => (typeof names === 'function' ? names(n) : names.includes(n))),
   }))
-  const update = async (p: ReturnType<typeof palco>, files: { click?: File; guide?: File }, sepId = 'sep_1') => {
+  const update = async (p: ReturnType<typeof palco>, files: StageUpdate, sepId = 'sep_1') => {
     let r: boolean | null = null
     await act(async () => { await Promise.race([p.link().update(sepId, files).then((v) => { r = v }), new Promise((res) => setTimeout(res, 20))]) })
     return r
@@ -405,5 +432,69 @@ describe('atualizar o click e a voz guia no Multitracks', () => {
     const r = palco({ userId: 'u2', playlist: [song('b', 'sep_1')] })
     await turn(5)
     expect(r.props.replaceAppChannel).not.toHaveBeenCalled()
+  })
+
+  describe('as seções', () => {
+    const marks = (...l: [number, string][]) => separationMarkers(l.map(([time, label], k) => ({ id: `m${k}`, time, label, file: `Song Sections/Portugese - ${label}.wav` })))
+    const A = marks([0, 'Intro'], [12, 'Verso'])
+    const B = marks([0, 'Intro'], [16, 'Verso'])
+    const C = marks([0, 'Intro'], [16, 'Verso'], [40, 'Refrão'])
+    const com = (markers: Marker[] | undefined, over: Partial<StageLinkInput> = {}) => palco({ playlist: [song('a'), song('b', 'sep_1', { markers })], ...over })
+    const doPalco = (p: ReturnType<typeof palco>) => p.sections.get('b')?.map((m) => `${m.time} ${m.label}`)
+
+    it('entram quando o palco ainda tem as que foram daqui, ou não tem nenhuma; sem canal novo, nenhum é trocado', async () => {
+      const p = com(A)
+      expect(await update(p, { sections: { to: B, from: [sectionsKey(A)] } })).toBe(true)
+      expect(doPalco(p)).toEqual(['0 Intro', '16 Verso'])
+      expect(p.props.replaceAppChannel).not.toHaveBeenCalled()
+      const vazia = com(undefined)
+      expect(await update(vazia, { sections: { to: B, from: [] } })).toBe(true)
+      expect(doPalco(vazia)).toEqual(['0 Intro', '16 Verso'])
+    })
+
+    it('as que a pessoa mexeu no palco ficam como estão lá, e o click e a voz guia entram do mesmo jeito', async () => {
+      const mexidas = [A[0], { ...A[1], time: 13 }]
+      const p = com(mexidas)
+      expect(await update(p, { guide, sections: { to: B, from: [sectionsKey(A)] } })).toBe(true)
+      expect(doPalco(p)).toEqual(['0 Intro', '13 Verso'])
+      expect(nomes(p)).toMatchObject([{ id: 'b', file: 'Voz Guia.wav' }])
+      // Levada antes desta tela existir, com seções marcadas à mão no palco: também ficam.
+      const antiga = com(marks([5, 'Refrão']))
+      expect(await update(antiga, { sections: { to: B, from: [] } })).toBe(true)
+      expect(doPalco(antiga)).toEqual(['5 Refrão'])
+    })
+
+    it('com a VS tocando esperam a parada; duas atualizações seguidas deixam as últimas', async () => {
+      const p = com(A, { isPlaying: true })
+      expect(await update(p, { sections: { to: B, from: [sectionsKey(A)] } })).toBe(true)
+      // A Separação já conta as B como levadas, mas o palco ainda está com as A.
+      expect(await update(p, { guide, sections: { to: C, from: [sectionsKey(B)] } })).toBe(true)
+      expect(p.props.setSongMarkers).not.toHaveBeenCalled()
+      p.set({ isPlaying: false })
+      await turn(5)
+      expect(doPalco(p)).toEqual(['0 Intro', '16 Verso', '40 Refrão'])
+      expect(nomes(p).map((c) => c.file)).toEqual(['Voz Guia.wav'])
+    })
+
+    it('uma atualização só do click, com as seções ainda na espera, não perde elas', async () => {
+      const p = com(A, { isPlaying: true })
+      await update(p, { sections: { to: B, from: [sectionsKey(A)] } })
+      await update(p, { click })
+      p.set({ isPlaying: false })
+      await turn(5)
+      expect(doPalco(p)).toEqual(['0 Intro', '16 Verso'])
+      expect(nomes(p).map((c) => c.file)).toEqual(['Metrônomo.wav'])
+    })
+
+    it('o canal que não abriu: as seções também não entram, e tentar de novo leva tudo', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      const p = com(A, { replaceAppChannel: vi.fn<StageLinkInput['replaceAppChannel']>(async () => null) })
+      const tudo = { guide, sections: { to: B, from: [sectionsKey(A)] } }
+      expect(await update(p, tudo)).toBe(false)
+      expect(p.props.setSongMarkers).not.toHaveBeenCalled()
+      p.set({ replaceAppChannel: vi.fn<StageLinkInput['replaceAppChannel']>(async () => ({}) as never) })
+      expect(await update(p, tudo)).toBe(true)
+      expect(doPalco(p)).toEqual(['0 Intro', '16 Verso'])
+    })
   })
 })

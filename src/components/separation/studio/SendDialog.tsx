@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { SessionStem } from '../../../hooks/separation/useSeparationTracks'
+import { isSectionCue } from '../../../lib/separation/timeline'
 import { isGenerated, trackColor } from '../../../lib/separation/tracks'
 import { StageDialog } from '../../stage/StageDialog'
 import { dialogOf } from '../../stage/useBusyFocus'
@@ -8,7 +9,7 @@ import { GUIDE_COPY, SEND_COPY, goingText } from '../toolsCopy'
 import type { SendDialogProps } from './contracts'
 import { useSendToStage, type SendPhase } from './useSendToStage'
 
-/** Levar a separação pro Multitracks, atualizar o click e a voz guia que estão lá, ou abrir. */
+/** Levar a separação pro Multitracks, atualizar o click, a voz guia e as seções que estão lá, ou abrir. */
 export function SendDialog({ open, ...rest }: SendDialogProps) {
   return open ? <OpenSendDialog {...rest} /> : null
 }
@@ -29,7 +30,7 @@ function OpenSendDialog({ session, stage, onClose }: Omit<SendDialogProps, 'open
   const wait = click.busy === 'click' ? SEND_COPY.waitClick : guide.busy === 'render' && !stale ? SEND_COPY.waitGuide : null
   const busy = click.busy === 'click' || guide.busy === 'render'
   const running = RUNNING.includes(phase)
-  const hasChanges = s.changed.click || s.changed.guide
+  const hasChanges = s.changed.click || s.changed.guide || s.changed.sections
 
   // A frase do erro é a da tentativa feita aqui, não a de uma detecção que falhou antes no painel.
   const [tried, setTried] = useState(false)
@@ -49,7 +50,7 @@ function OpenSendDialog({ session, stage, onClose }: Omit<SendDialogProps, 'open
           body: <>
             {pendingGuide}
             <TrackBars stems={stems} />
-            <p>{goingText(songs, { click: click.hasClick, guide: guide.hasGuide })}</p>
+            <p>{goingText(songs, { click: click.hasClick, guide: guide.hasGuide, sections: guide.cues.filter(isSectionCue).length })}</p>
             <p>{SEND_COPY.stays}</p>
             {wait && <p role="status">{wait}</p>}
           </>,

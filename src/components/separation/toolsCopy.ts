@@ -141,16 +141,20 @@ export const CLICK_COPY = {
 export const KEY_COPY = { title: 'Tom da música' } as const
 
 /** O que mudou aqui desde que a música foi levada. `known` falso: não se sabe o que está lá. */
-export interface ChangedChannels { click: boolean; guide: boolean; known: boolean }
+export interface ChangedParts { click: boolean; guide: boolean; sections: boolean; known: boolean }
 
 const listed = (items: readonly string[]): string => (items.length > 1 ? `${items.slice(0, -1).join(', ')} e ${items[items.length - 1]}` : (items[0] ?? ''))
 const quoted = (name: string): string | null => (name.trim() ? `“${name.trim()}”` : null)
+const partsText = (p: ChangedParts): string => listed([...(p.click ? ['o click'] : []), ...(p.guide ? ['a voz guia'] : []), ...(p.sections ? ['as seções'] : [])])
+/** Com as seções no meio, o que não é trocado: o que a pessoa ajustou no EDITAR do palco. */
+const keepsYours = (p: ChangedParts): string => (p.sections ? ' Se você já mexeu nas seções no palco, as de lá ficam.' : '')
 
-/** A frase do que vai, com o que existe: "As 6 faixas, o click e a voz guia entram...". */
-export function goingText(tracks: number, has: { click: boolean; guide: boolean }): string {
+/** A frase do que vai, com o que existe: "As 6 faixas, o click e a voz guia entram...". `sections`: quantas estão marcadas. */
+export function goingText(tracks: number, has: { click: boolean; guide: boolean; sections: number }): string {
   const items = [tracks === 1 ? 'A faixa' : `As ${tracks} faixas`, ...(has.click ? ['o click'] : []), ...(has.guide ? ['a voz guia'] : [])]
   const verb = tracks === 1 && items.length === 1 ? 'entra' : 'entram'
-  return `${listed(items)} ${verb} no repertório que está aberto no Multitracks, com o volume, o pan e o mudo como estão aqui.`
+  const sections = has.sections === 0 ? '' : has.sections === 1 ? ' A seção marcada vai junto.' : ` As ${has.sections} seções marcadas vão junto.`
+  return `${listed(items)} ${verb} no repertório que está aberto no Multitracks, com o volume, o pan e o mudo como estão aqui.${sections}`
 }
 
 export const SEND_COPY = {
@@ -178,12 +182,11 @@ export const SEND_COPY = {
   open: 'ABRIR O MULTITRACKS',
   already: 'Esta música já está no repertório',
   alreadyText: (name: string) => `${quoted(name) ?? 'Ela'} já pode ser tocada no Multitracks. O que você mudar aqui não mexe no que está lá.`,
-  changed: ({ click, guide, known }: ChangedChannels): string => {
-    const both = click && guide
-    const what = listed([...(click ? ['o click'] : []), ...(guide ? ['a voz guia'] : [])])
-    if (!known) return `Se quiser, ${what} daqui ${both ? 'podem ir pro lugar dos que estão' : `pode ir pro lugar ${click ? 'do' : 'da'} que está`} no Multitracks, sem mexer no volume nem no resto.`
-    const start = what.charAt(0).toUpperCase() + what.slice(1)
-    return `${start} ${both ? 'mudaram' : 'mudou'} aqui depois que ela foi levada. Atualizar troca só ${both ? 'os dois' : click ? 'ele' : 'ela'} no Multitracks, sem mexer no volume nem no resto.`
+  changed: (p: ChangedParts): string => {
+    const what = partsText(p)
+    if (!p.known) return `Se quiser, o Multitracks passa a usar ${what} daqui, sem mexer no volume nem no resto.${keepsYours(p)}`
+    const many = p.sections || (p.click && p.guide)
+    return `${what.charAt(0).toUpperCase()}${what.slice(1)} ${many ? 'mudaram' : 'mudou'} aqui depois que ela foi levada. Atualizar troca só isso no Multitracks, sem mexer no volume nem no resto.${keepsYours(p)}`
   },
   update: 'ATUALIZAR NO MULTITRACKS',
   updating: 'Atualizando no Multitracks',
@@ -191,5 +194,5 @@ export const SEND_COPY = {
   updateError: 'Não deu pra atualizar agora. Confira a internet e tente de novo.',
   updated: 'Pronto, o Multitracks vai usar a versão daqui',
   // Com a VS tocando, o palco só troca na parada: a frase não pode dizer que já trocou.
-  updatedText: ({ click, guide }: ChangedChannels) => `A música do repertório passa a tocar com ${listed([...(click ? ['o click'] : []), ...(guide ? ['a voz guia'] : [])])} daqui. Se ela estiver tocando agora, a troca entra quando parar.`,
+  updatedText: (p: ChangedParts) => `A música do repertório passa a usar ${partsText(p)} daqui. Se ela estiver tocando agora, a troca entra quando parar.${keepsYours(p)}`,
 } as const

@@ -1,12 +1,15 @@
 // O que a tela da Separação guarda no aparelho, por separação (plano de 2026-12-20): o compasso, o
 // "Mover o 1" e o ajuste fino do click, que antes se perdiam ao reabrir; se o BPM 120 foi escolhido de
-// propósito (na separação, "120" quer dizer sem valor); e quais click e voz guia foram pro Multitracks,
-// pra oferecer a atualização só quando eles mudarem aqui.
+// propósito (na separação, "120" quer dizer sem valor); e quais click, voz guia e seções foram pro
+// Multitracks, pra oferecer a atualização só quando eles mudarem aqui.
 import { SEPARATOR_METERS, type SeparatorMeter } from './separatorClick'
 
-/** O click e a voz guia que estão no repertório, pelo arquivo de cada um (nulo: a música foi sem ele). */
-export interface TakenChannels { click: string | null; guide: string | null }
-export interface SepPrefs { meter: SeparatorMeter; shift: number; offsetMs: number; bpmChosen: boolean; taken: TakenChannels | null }
+/**
+ * O que foi pro repertório: o click e a voz guia, pelo arquivo de cada um (nulo: a música foi sem ele), e
+ * as seções (`sectionsKey`; vazio: foi sem nenhuma).
+ */
+export interface TakenParts { click: string | null; guide: string | null; sections: string }
+export interface SepPrefs { meter: SeparatorMeter; shift: number; offsetMs: number; bpmChosen: boolean; taken: TakenParts | null }
 
 export const DEFAULT_SEP_PREFS: SepPrefs = { meter: '4/4', shift: 0, offsetMs: 0, bpmChosen: false, taken: null }
 export const sepPrefsKey = (id: string): string => `ps-separacao:${id}`
@@ -27,7 +30,7 @@ export function readSepPrefs(id: string | null): SepPrefs {
       shift: whole(r.shift, 64),
       offsetMs: whole(r.offsetMs, 500),
       bpmChosen: r.bpmChosen === true,
-      taken: taken ? { click: textOrNull(taken.click), guide: textOrNull(taken.guide) } : null,
+      taken: taken ? { click: textOrNull(taken.click), guide: textOrNull(taken.guide), sections: textOrNull(taken.sections) ?? '' } : null,
     }
   } catch {
     return DEFAULT_SEP_PREFS

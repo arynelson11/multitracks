@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { readSepPrefs, writeSepPrefs } from '../../../lib/separation/sepPrefs'
+import { sectionsKey, separationMarkers } from '../../../lib/separation/stageHandoff'
 import { clickTrack, fakeSession, guideTrack, SIX, type FakeSessionPatch } from '../../../test/fakeSeparationSession'
 import type { SendOptions, SendResult, StageLink } from './contracts'
 import { SendDialog } from './SendDialog'
@@ -38,6 +39,9 @@ const bars = () => [...document.querySelectorAll<HTMLElement>('[data-send-track]
 const lit = () => bars().filter((b) => b.hasAttribute('data-lit')).length
 const EIGHT = [clickTrack(), guideTrack(), ...SIX]
 const FIM = 'no repertório que está aberto no Multitracks, com o volume, o pan e o mudo como estão aqui.'
+const cue = (id: string, time: number, label: string) => ({ id, time, label, file: `Song Sections/Portugese - ${label}.wav` })
+const CUES = [cue('a', 0, 'Intro'), cue('n', 8, '1'), cue('b', 12, 'Verso 1')]
+const KEY = sectionsKey(separationMarkers(CUES))
 
 describe('perguntar', () => {
   it('diz o que vai, com uma tira por faixa na cor dela, e abre com o foco no LEVAR', () => {
@@ -67,6 +71,11 @@ describe('perguntar', () => {
     cleanup()
     mount({ stems: [clickTrack(), SIX[4], SIX[5]] })
     expect(screen.getByText(`As 2 faixas e o click entram ${FIM}`)).toBeTruthy()
+  })
+
+  it('com seções marcadas, diz que elas vão junto (a contagem não conta), mesmo sem a faixa de voz guia', () => {
+    mount({ guide: { cues: CUES } })
+    expect(screen.getByText(`As 6 faixas entram ${FIM} As 2 seções marcadas vão junto.`)).toBeTruthy()
   })
 
   it('fechada não desenha nada, e abrir de novo recomeça da pergunta', async () => {
@@ -168,13 +177,13 @@ describe('levar', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
-  it('pronto: guarda quais click e voz guia foram, e oferece continuar aqui ou abrir', async () => {
-    const { stage, sent, onClose } = mount({ stems: EIGHT })
+  it('pronto: guarda quais click, voz guia e seções foram, e oferece continuar aqui ou abrir', async () => {
+    const { stage, sent, onClose } = mount({ stems: EIGHT, guide: { cues: CUES } })
     await click('LEVAR')
     await act(async () => { sent[0].end({ ok: true }) })
     expect(screen.getByRole('dialog', { name: 'Pronto, está no repertório' })).toBeTruthy()
     expect(screen.getByText('“Porta Aberta” já pode ser tocada no Multitracks. O que você mudar aqui depois não mexe no que está lá.')).toBeTruthy()
-    expect(readSepPrefs('sep_1').taken).toEqual({ click: 'click_1.wav', guide: 'voz_guia_1.wav' })
+    expect(readSepPrefs('sep_1').taken).toEqual({ click: 'click_1.wav', guide: 'voz_guia_1.wav', sections: KEY })
     expect(document.activeElement).toBe(btn('ABRIR O MULTITRACKS'))
     fireEvent.click(btn('CONTINUAR AQUI'))
     expect(onClose).toHaveBeenCalledTimes(1)
@@ -275,8 +284,8 @@ describe('já está no repertório', () => {
   const fetchAudio = () => { const f = vi.fn(async () => new Response(new Blob(['som'], { type: 'audio/wav' }))); vi.stubGlobal('fetch', f); return f }
 
   it('sem mudança, só abre', () => {
-    writeSepPrefs('sep_1', { taken: { click: 'click_1.wav', guide: null } })
-    const { stage, onClose } = mount({ stems: [clickTrack(), ...SIX] }, true)
+    writeSepPrefs('sep_1', { taken: { click: 'click_1.wav', guide: null, sections: KEY } })
+    const { stage, onClose } = mount({ stems: [clickTrack(), ...SIX], guide: { cues: CUES } }, true)
     expect(screen.getByRole('dialog', { name: 'Esta música já está no repertório' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'ATUALIZAR NO MULTITRACKS' })).toBeNull()
     fireEvent.click(btn('CONTINUAR AQUI')); expect(onClose).toHaveBeenCalledTimes(1)
@@ -284,10 +293,10 @@ describe('já está no repertório', () => {
   })
 
   it('o click mudou aqui: atualizar leva só ele, e a conta do que foi acompanha', async () => {
-    writeSepPrefs('sep_1', { taken: { click: 'click_1.wav', guide: 'voz_guia_1.wav' } })
+    writeSepPrefs('sep_1', { taken: { click: 'click_1.wav', guide: 'voz_guia_1.wav', sections: KEY } })
     const fetched = fetchAudio()
-    const { stage } = mount({ stems: [clickTrack('click_2.wav', 'blob:local'), guideTrack(), ...SIX] }, true)
-    expect(screen.getByText('O click mudou aqui depois que ela foi levada. Atualizar troca só ele no Multitracks, sem mexer no volume nem no resto.')).toBeTruthy()
+    const { stage } = mount({ stems: [clickTrack('click_2.wav', 'blob:local'), guideTrack(), ...SIX], guide: { cues: CUES } }, true)
+    expect(screen.getByText('O click mudou aqui depois que ela foi levada. Atualizar troca só isso no Multitracks, sem mexer no volume nem no resto.')).toBeTruthy()
     await click('ATUALIZAR NO MULTITRACKS')
     await waitFor(() => expect(screen.getByRole('dialog', { name: 'Pronto, o Multitracks vai usar a versão daqui' })).toBeTruthy())
     expect(fetched).toHaveBeenCalledExactlyOnceWith('blob:local')
@@ -296,13 +305,37 @@ describe('já está no repertório', () => {
     expect(files.click).toBeInstanceOf(File)
     expect(files.click!.name).toBe('Metrônomo.wav')
     expect(files).not.toHaveProperty('guide')
-    expect(readSepPrefs('sep_1').taken).toEqual({ click: 'click_2.wav', guide: 'voz_guia_1.wav' })
-    expect(screen.getByText('A música do repertório passa a tocar com o click daqui. Se ela estiver tocando agora, a troca entra quando parar.')).toBeTruthy()
+    expect(files).not.toHaveProperty('sections')
+    expect(readSepPrefs('sep_1').taken).toEqual({ click: 'click_2.wav', guide: 'voz_guia_1.wav', sections: KEY })
+    expect(screen.getByText('A música do repertório passa a usar o click daqui. Se ela estiver tocando agora, a troca entra quando parar.')).toBeTruthy()
     expect(btn('ABRIR O MULTITRACKS')).toBeTruthy()
   })
 
+  it('as seções mudaram aqui: vão as de agora, com as que tinham ido antes, sem baixar nada', async () => {
+    writeSepPrefs('sep_1', { taken: { click: null, guide: null, sections: KEY } })
+    const fetched = fetchAudio()
+    const cues = [cue('a', 0, 'Intro'), cue('b', 16, 'Verso 1')]
+    const { stage } = mount({ guide: { cues } }, true)
+    expect(screen.getByText(/^As seções mudaram aqui depois que ela foi levada\..*Se você já mexeu nas seções no palco, as de lá ficam\.$/)).toBeTruthy()
+    await click('ATUALIZAR NO MULTITRACKS')
+    await waitFor(() => expect(screen.getByText(/passa a usar as seções daqui/)).toBeTruthy())
+    expect(stage.update.mock.calls[0][1]).toEqual({ sections: { to: separationMarkers(cues), from: [KEY] } })
+    expect(fetched).not.toHaveBeenCalled()
+    expect(readSepPrefs('sep_1').taken).toEqual({ click: null, guide: null, sections: sectionsKey(separationMarkers(cues)) })
+  })
+
+  it('foi sem seção nenhuma e agora tem: oferece levar; tirar todas aqui não tira as do palco', () => {
+    writeSepPrefs('sep_1', { taken: { click: null, guide: null, sections: '' } })
+    mount({ guide: { cues: CUES } }, true)
+    expect(btn('ATUALIZAR NO MULTITRACKS')).toBeTruthy()
+    cleanup()
+    writeSepPrefs('sep_1', { taken: { click: null, guide: null, sections: KEY } })
+    mount({ guide: { cues: [] } }, true)
+    expect(screen.queryByRole('button', { name: 'ATUALIZAR NO MULTITRACKS' })).toBeNull()
+  })
+
   it('os dois mudaram: vão os dois', async () => {
-    writeSepPrefs('sep_1', { taken: { click: null, guide: null } })
+    writeSepPrefs('sep_1', { taken: { click: null, guide: null, sections: '' } })
     fetchAudio()
     const { stage } = mount({ stems: EIGHT }, true)
     await click('ATUALIZAR NO MULTITRACKS')
@@ -313,24 +346,24 @@ describe('já está no repertório', () => {
 
   it('levada antes desta tela: não diz que mudou, mas dá pra trocar', () => {
     mount({ stems: [clickTrack(), ...SIX] }, true)
-    expect(screen.getByText('Se quiser, o click daqui pode ir pro lugar do que está no Multitracks, sem mexer no volume nem no resto.')).toBeTruthy()
+    expect(screen.getByText('Se quiser, o Multitracks passa a usar o click daqui, sem mexer no volume nem no resto.')).toBeTruthy()
     expect(btn('ATUALIZAR NO MULTITRACKS')).toBeTruthy()
     cleanup()
-    // Sem click nem voz guia aqui, não há o que trocar.
+    // Sem click, voz guia nem seção aqui, não há o que trocar.
     mount({}, true)
     expect(screen.queryByRole('button', { name: 'ATUALIZAR NO MULTITRACKS' })).toBeNull()
   })
 
   it('não atualizou (ou o arquivo não veio): diz, e tenta de novo', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    writeSepPrefs('sep_1', { taken: { click: 'click_0.wav', guide: null } })
+    writeSepPrefs('sep_1', { taken: { click: 'click_0.wav', guide: null, sections: '' } })
     fetchAudio()
     const { stage } = mount({ stems: [clickTrack(), ...SIX] }, true)
     stage.update.mockResolvedValueOnce(false)
     await click('ATUALIZAR NO MULTITRACKS')
     await waitFor(() => expect(screen.getByRole('dialog', { name: 'O Multitracks não foi atualizado' })).toBeTruthy())
     expect(screen.getByRole('alert').textContent).toBe('Não deu pra atualizar agora. Confira a internet e tente de novo.')
-    expect(readSepPrefs('sep_1').taken).toEqual({ click: 'click_0.wav', guide: null })
+    expect(readSepPrefs('sep_1').taken).toEqual({ click: 'click_0.wav', guide: null, sections: '' })
     vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 404 })))
     await click('TENTAR DE NOVO')
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy())

@@ -1,14 +1,16 @@
 // Levar a separação pro Multitracks (plano de 2026-12-20): as contas puras que a ligação usa
-// (useStageLink). O nome, o BPM e o tom que o palco recebe, as faixas que vão (as da nuvem e as locais),
-// o mixer de cada uma, o download tudo ou nada (uma falha derruba o conjunto: nada entra pela metade no
-// repertório) e a frase de cada falha. Cada faixa é gravada no aparelho enquanto desce (Ruling
+// (useStageLink). O nome, o BPM, o tom e as seções que o palco recebe, as faixas que vão (as da nuvem e
+// as locais), o mixer de cada uma, o download tudo ou nada (uma falha derruba o conjunto: nada entra
+// pela metade no repertório) e a frase de cada falha. Cada faixa é gravada no aparelho enquanto desce (Ruling
 // SEP-memoria, manutenção 2026-11-27) e só a id dela segue pro palco. O fetch e o aparelho entram por
 // parâmetro.
 import type { SendError } from '../../components/separation/studio/contracts'
 import type { SavedSeparation, SavedStem } from '../../hooks/useSeparationLibrary'
-import type { ChannelStartState, SeparationLink } from '../../types'
+import type { ChannelStartState, Marker, SeparationLink } from '../../types'
 import { TOO_BIG_NOTE } from '../familyCopy'
 import { KEY_NAMES } from '../keyNames'
+import { isSectionCue, type SectionCue } from './timeline'
+import { sectionColor } from './tracks'
 
 /** Uma faixa já gravada no aparelho (a id é a do canal no repertório) e o nome do arquivo. */
 export interface StoredStem { id: string; name: string }
@@ -75,6 +77,20 @@ export function separationStageMeta(sep: SavedSeparation, bpmChosen = false): St
     originalKey,
     separation: { id: sep.id, createdAt: sep.createdAt },
   }
+}
+
+/** As seções marcadas como o palco guarda: as mesmas da linha SEÇÕES, na cor que têm aqui. A contagem e as dinâmicas não vão. */
+export function separationMarkers(cues: readonly SectionCue[]): Marker[] {
+  return cues.filter(isSectionCue).sort((a, b) => a.time - b.time).map((c) => ({ id: c.id, time: c.time, label: c.label, color: sectionColor(c.label) }))
+}
+
+/**
+ * As mesmas seções nos mesmos lugares dão o mesmo texto, vazio sem nenhuma. Diz se elas mudaram aqui
+ * depois de levadas e se alguém mexeu nelas no palco: a letra escrita numa seção de lá também conta.
+ */
+export function sectionsKey(list: readonly Pick<Marker, 'time' | 'label' | 'lyrics'>[]): string {
+  const valid = list.filter((m) => m != null && Number.isFinite(m.time)).sort((a, b) => a.time - b.time)
+  return valid.length === 0 ? '' : JSON.stringify(valid.map((m) => [Math.round(m.time * 1000), m.label, ...(m.lyrics?.trim() ? [m.lyrics] : [])]))
 }
 
 const isLocal = (url: string): boolean => url.startsWith('blob:')

@@ -4363,10 +4363,10 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         : gridWarning(activeGrid) ?? (activeGrid?.source === 'click' && (activeSong.downbeatAssumed || meterRereads.includes(activeSong.id)) ? 'compasso-assumido' : null);
     const isReadingGrid = !!activeSongId && gridPending.includes(activeSongId);
 
-    // Update markers on a song
-    const setSongMarkers = (songId: string, markers: Marker[]) => {
-        const newPlaylist = playlist.map(s => s.id === songId ? { ...s, markers } : s);
-        updatePlaylistAndSave(newPlaylist);
+    // As seções de uma música, sobre a lista mais nova: o ATUALIZAR da Separação grava logo depois de
+    // trocar um canal, antes de a tela redesenhar, e a lista da renderização traria o canal velho de volta.
+    const setSongMarkers = (songId: string, next: Marker[] | ((now: Marker[]) => Marker[])) => {
+        patchSong(songId, (s) => ({ ...s, markers: typeof next === 'function' ? next(s.markers ?? []) : next }));
     };
 
     // Fase 4: letra/cifra por música (documento corrido). Atualiza o estado local

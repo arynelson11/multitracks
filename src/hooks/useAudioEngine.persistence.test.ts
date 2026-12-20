@@ -9,6 +9,7 @@ import type { Channel, FamilyAssembly, Song } from '../types'
 import { useAudioEngine } from './useAudioEngine'
 import type { SavedSeparation } from './useSeparationLibrary'
 import { useStageLink } from './useStageLink'
+import { sectionsKey, separationMarkers } from '../lib/separation/stageHandoff'
 // Código do motor como texto, pra guarda de forma no fim do arquivo. Pelo ?raw do Vite
 // porque no ambiente jsdom o import.meta.url deixa de ser file://.
 import src from './useAudioEngine.ts?raw'
@@ -1560,6 +1561,32 @@ describe('a ligação da Separação com o motor', () => {
     expect(result.current.e.playlist[0].channels.map((c) => [c.name, c.volume, c.muted])).toEqual([['Metrônomo', 0.35, true], ['Bateria', 0.8, false]])
     expect(savedSong('sp').channels.map((c) => c.name)).toEqual(['Metrônomo', 'Bateria'])
     expect(mem.db.has(stemKey('gc'))).toBe(false)
+  })
+
+  const secao = (id: string, time: number, label: string) => ({ id, time, label, file: `Song Sections/Portugese - ${label}.wav` })
+  const doPalco = (s: { markers?: { time: number; label: string }[] }) => s.markers?.map((m) => `${m.time} ${m.label}`)
+
+  it('as seções marcadas entram com a música e continuam nela quando o app reabre', async () => {
+    const { result, unmount } = await opened()
+    await act(async () => { await result.current.link.send({ ...nova, voiceCues: [secao('v', 14.5, 'Verso'), secao('i', 0, 'Intro'), secao('n', 12, '1')] }, opts()) })
+    expect(doPalco(result.current.e.playlist[0])).toEqual(['0 Intro', '14.5 Verso'])
+    unmount()
+    const de_novo = await opened()
+    expect(doPalco(de_novo.result.current.e.playlist[0])).toEqual(['0 Intro', '14.5 Verso'])
+  })
+
+  it('atualizar o click e as seções juntos: um não desfaz o outro, na tela e no aparelho', async () => {
+    const antes = separationMarkers([secao('i', 0, 'Intro'), secao('v', 14.5, 'Verso')])
+    seed({ ...daSeparacao, markers: antes })
+    const { result } = await opened()
+    const to = separationMarkers([secao('i', 0, 'Intro'), secao('v', 20, 'Verso')])
+    let ok: unknown = null
+    await act(async () => { ok = await result.current.link.update('sep_9', { click: new File(['novo'], 'click_1.wav', { type: 'audio/wav' }), sections: { to, from: [sectionsKey(antes)] } }) })
+    expect(ok).toBe(true)
+    expect(result.current.e.playlist[0].channels.map((c) => c.name)).toEqual(['Metrônomo', 'Bateria'])
+    expect(doPalco(result.current.e.playlist[0])).toEqual(['0 Intro', '20 Verso'])
+    expect(savedSong('sp').channels.map((c) => c.name)).toEqual(['Metrônomo', 'Bateria'])
+    expect(doPalco(savedSong('sp'))).toEqual(['0 Intro', '20 Verso'])
   })
 
   it('atualizar com o motor desligado não abre o repertório: a troca entra quando o Multitracks abrir', async () => {
