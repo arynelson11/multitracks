@@ -38,6 +38,8 @@ export class FakeDevice {
   readonly held = new Map<string, Gate>()
   /** Endereços que respondem com erro. */
   readonly broken = new Set<string>()
+  /** Sem internet: só os endereços locais abrem. */
+  offline = false
   private made = 0
 
   /** Entra no lugar do `AudioContext` do navegador. */
@@ -56,7 +58,7 @@ export class FakeDevice {
     this.fetched.push(url)
     // O navegador resolve o endereço local no começo do pedido.
     const file = url.startsWith('blob:') ? this.local.get(url) : audioFile(this.seconds.get(url))
-    if (!file) throw new TypeError('Failed to fetch')
+    if (!file || (this.offline && !url.startsWith('blob:'))) throw new TypeError('Failed to fetch')
     const { signal } = init ?? {}
     const cancelled = new Promise<void>((r) => { signal?.addEventListener('abort', () => r()) })
     await Promise.race([this.held.get(url)?.promise, ...(this.held.has(url) ? [cancelled] : [])])
@@ -98,16 +100,19 @@ export class FakeCloud {
 
 export interface GridCall { seconds: number; near: number | undefined; beats: number; ok(g?: Partial<BeatGrid>): void; no(): void }
 export interface CuesCall { seconds: number; bpm: string; ok(cues: VoiceCue[]): void; no(): void }
-/** O analista: guarda o que pediram, e o teste responde. */
+/** O analista: guarda o que pediram, e o teste responde (ou `answer`, na hora). */
 export class FakeAnalyst implements Analyst {
   readonly grids: GridCall[] = []
   readonly searches: CuesCall[] = []
+  answer: ((call: GridCall) => Partial<BeatGrid>) | null = null
   disposed = 0
   grid: Analyst['grid'] = (buffer, o) => new Promise((ok, no) => {
-    this.grids.push({
+    const call: GridCall = {
       seconds: buffer.length / buffer.sampleRate, near: o.nearBpm, beats: o.beatsPerBar,
       ok: (g) => ok({ bpm: 98.4, firstBeat: 0.25, downbeat: 0, confidence: 0.9, ...g }), no: () => no(new Error('a conta parou no meio')),
-    })
+    }
+    this.grids.push(call)
+    if (this.answer) call.ok(this.answer(call))
   })
   cues: Analyst['cues'] = (buffer, bpm) => new Promise((ok, no) => {
     this.searches.push({ seconds: buffer.length / buffer.sampleRate, bpm, ok, no: () => no(new Error('a conta parou no meio')) })

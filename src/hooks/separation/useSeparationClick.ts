@@ -8,6 +8,7 @@ import { separatorGridUsable } from '../../lib/autoClick'
 import type { BeatGrid } from '../../lib/beatGrid'
 import { changeClickSelection, getClickSampleUrl, loadClickSelection, saveClickSelection, type ClickLibrarySelection } from '../../lib/clickLibrary'
 import type { Analyst } from '../../lib/separation/analysis'
+import type { MixEngine } from '../../lib/separation/mixEngine'
 import { readSepPrefs, writeSepPrefs, type SepPrefs } from '../../lib/separation/sepPrefs'
 import {
   BEATS_PER_BAR, bpmReport, clickPlan, generateSeparatorClick, normalizeBpm, nudgeOffset, pickGridSource, scaleBpm, stepBpm, tapTempo, type SeparatorMeter,
@@ -43,19 +44,30 @@ export interface SeparationClick {
 
 const numberOf = (text: string): number => { const n = parseFloat(text.replace(',', '.')); return Number.isFinite(n) && n >= 20 ? n : 120 }
 
+/** Espera a faixa chegar ou falhar (já resolvido se ela não está vindo). */
+function settled(engine: MixEngine, id: string): Promise<void> {
+  const coming = () => { const s = engine.getSnapshot().status[id]; return s === 'esperando' || s === 'carregando' }
+  if (!coming()) return Promise.resolve()
+  return new Promise((ok) => { const stop = engine.subscribe(() => { if (!coming()) { stop(); ok() } }) })
+}
+
 /** Toca a amostra escolhida, pra ouvir o som antes de ter o click. */
 async function previewClick(sel: ClickLibrarySelection): Promise<void> {
+  let ctx: AudioContext | undefined
   try {
     const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
-    const ctx = new Ctx()
+    ctx = new Ctx()
+    // No iPhone o áudio só acorda dentro do toque, antes de esperar a amostra.
+    ctx.resume().catch(() => { /* segue dormindo: só não se ouve a prévia */ })
     const node = ctx.createBufferSource()
     node.buffer = await ctx.decodeAudioData(await (await fetch(getClickSampleUrl(sel.type, sel.subdivision))).arrayBuffer())
     node.connect(ctx.destination)
     node.start()
-    setTimeout(() => { void ctx.close() }, 2000)
   } catch {
     // Só uma prévia: sem ela, nada muda.
   }
+  // Também quando a amostra não chega: o navegador só deixa uns poucos áudios abertos.
+  setTimeout(() => { void ctx?.close() }, 2000)
 }
 
 export function useSeparationClick(i: { sepId: string; initialBpm: string; tracks: SeparationTracks; analyst: Analyst; /** Mede sozinho quando a faixa chega. */ autoDetect: boolean }): SeparationClick {
@@ -72,13 +84,17 @@ export function useSeparationClick(i: { sepId: string; initialBpm: string; track
   const taps = useRef<number[]>([])
   /** Mudanças da pessoa que refazem o click. */
   const [edits, setEdits] = useState(0)
+  /** O BPM da tela veio de uma detecção com o pulso pouco claro: não vale até a pessoa confirmar. */
+  const [unsure, setUnsure] = useState(false)
 
   const { meter, shift, offsetMs } = prefs
   const beats = BEATS_PER_BAR[meter]
-  const bpmKnown = bpm !== NO_BPM || prefs.bpmChosen
+  const bpmKnown = !unsure && (bpm !== NO_BPM || prefs.bpmChosen)
   const hasClick = stems.some((s) => s.id === CLICK_ID)
   const from = useMemo(() => pickGridSource(stems), [stems])
-  const fromKey = from && audio.status[from.id] === 'pronta' ? from.key : null
+  const fromId = from?.id ?? null
+  const audioKey = from?.key ?? null
+  const fromKey = fromId !== null && audio.status[fromId] === 'pronta' ? audioKey : null
   const current = measured && measured.key === fromKey && measured.beats === beats && measured.bpm === bpm ? measured : null
   const good = current && separatorGridUsable(current.grid) ? current.grid : null
 
@@ -89,16 +105,15 @@ export function useSeparationClick(i: { sepId: string; initialBpm: string; track
 
   // A mesma medida pedida duas vezes (a régua e o click) é feita uma vez só.
   const cache = useRef<{ key: string; result: Promise<BeatGrid> } | null>(null)
-  const fromId = from?.id ?? null
   const measure = useCallback((near: number | undefined, perBar: number): Promise<BeatGrid> | null => {
     const buffer = fromId === null ? null : engine.bufferOf(fromId)
-    if (!buffer || fromKey === null) return null
-    const key = `${fromKey}|${near ?? 'auto'}|${perBar}`
+    if (!buffer) return null
+    const key = `${audioKey}|${near ?? 'auto'}|${perBar}`
     if (cache.current?.key !== key) cache.current = { key, result: analyst.grid(buffer, { nearBpm: near, beatsPerBar: perBar }) }
     const { result } = cache.current
     result.catch(() => { if (cache.current?.result === result) cache.current = null })
     return result
-  }, [engine, analyst, fromId, fromKey])
+  }, [engine, analyst, fromId, audioKey])
 
   // Sem medida pro que está na tela: mede perto do BPM que há, ou do zero no plano com a detecção.
   const wants = fromKey !== null && !current && (bpmKnown || autoDetect)
@@ -110,9 +125,13 @@ export function useSeparationClick(i: { sepId: string; initialBpm: string; track
       const near = bpmKnown ? numberOf(bpm) : undefined
       const done = (grid: BeatGrid) => {
         if (!alive) return
-        const found = near === undefined && separatorGridUsable(grid) ? bpmReport(grid, '').bpm : bpm
+        const clear = near === undefined && separatorGridUsable(grid)
+        const found = clear ? bpmReport(grid, '').bpm : bpm
         setMeasured({ key: fromKey, bpm: found, beats, grid })
         setBpmText(found)
+        if (clear) setUnsure(false)
+        // Música de 120 de verdade: conta como BPM, também ao reabrir.
+        if (clear && found === NO_BPM) patchPrefs({ bpmChosen: true })
       }
       measure(near, beats)?.then(done, (e: unknown) => {
         console.error('[Separação] a medida do BPM falhou', e)
@@ -120,7 +139,7 @@ export function useSeparationClick(i: { sepId: string; initialBpm: string; track
       })
     }, remeasuring ? MEASURE_DELAY_MS : 0)
     return () => { alive = false; window.clearTimeout(t) }
-  }, [wants, fromKey, bpm, bpmKnown, beats, measure, remeasuring])
+  }, [wants, fromKey, bpm, bpmKnown, beats, measure, remeasuring, patchPrefs])
 
   const grid = useMemo<TimelineGrid | null>(() => {
     if (good) return timelineGrid({ bpm: good.bpm, beatsPerBar: beats, firstBeat: good.firstBeat, downbeat: good.downbeat, shift })
@@ -132,17 +151,22 @@ export function useSeparationClick(i: { sepId: string; initialBpm: string; track
 
   // ───────── Click ─────────
 
-  const duration = audio.duration
   const job = useRef(0)
   const generate = useCallback(async (): Promise<boolean> => {
     const mine = ++job.current
     setBusy('click')
     setMessage(null)
     try {
+      // O click nasce alinhado na bateria: se ela ainda está descendo, espera. E sem BPM, a medida é a
+      // mesma que o plano com a detecção já está fazendo, do zero.
+      if (fromId !== null) await settled(engine, fromId)
+      if (mine !== job.current) return false
       let g: BeatGrid | null = current?.grid ?? null
-      try { g ??= (await measure(numberOf(bpm), beats)) ?? null } catch (e) { console.warn('[Click] a análise falhou, gerando no BPM digitado a partir de 0:00', e) }
+      try { g ??= (await measure(!bpmKnown && autoDetect ? undefined : numberOf(bpm), beats)) ?? null } catch (e) { console.warn('[Click] a análise falhou, gerando no BPM digitado a partir de 0:00', e) }
+      // Mudou (ou a tela fechou) enquanto media: este nem começa a ser feito.
+      if (mine !== job.current) return false
       const plan = clickPlan({ typedBpm: bpm, offsetMs, downbeatShift: shift, grid: g })
-      const url = await generateSeparatorClick({ plan, durationSec: duration || 600, sel, accentBeat1: accent, meter })
+      const url = await generateSeparatorClick({ plan, durationSec: engine.getSnapshot().duration || 600, sel, accentBeat1: accent, meter })
       const blob = await (await fetch(url)).blob()
       URL.revokeObjectURL(url)
       // Outra mudança no meio do caminho: só o click mais novo entra.
@@ -156,13 +180,14 @@ export function useSeparationClick(i: { sepId: string; initialBpm: string; track
     } finally {
       if (mine === job.current) setBusy(null)
     }
-  }, [current, measure, bpm, beats, offsetMs, shift, duration, sel, accent, meter, putGenerated])
+  }, [engine, fromId, current, measure, bpm, bpmKnown, autoDetect, beats, offsetMs, shift, sel, accent, meter, putGenerated])
   const generateRef = useRef(generate)
   useLayoutEffect(() => { generateRef.current = generate })
   // O click que sai da tela no meio da geração não entra em lugar nenhum.
   useEffect(() => () => { job.current += 1 }, [])
   useEffect(() => {
-    if (edits === 0 || !hasClick) return
+    // Com o primeiro click ainda sendo feito também: senão ele nasceria com o ajuste de antes.
+    if (edits === 0 || (!hasClick && busy !== 'click')) return
     const t = window.setTimeout(() => { void generateRef.current() }, REDO_DELAY_MS)
     return () => window.clearTimeout(t)
     // Só uma mudança da pessoa refaz; o click que acabou de entrar não.
@@ -172,6 +197,7 @@ export function useSeparationClick(i: { sepId: string; initialBpm: string; track
 
   const setBpm = useCallback((text: string) => {
     setInfo('')
+    setUnsure(false)
     setBpmText(normalizeBpm(text.replace(',', '.')))
     patchPrefs({ bpmChosen: true })
     touch()
@@ -190,6 +216,7 @@ export function useSeparationClick(i: { sepId: string; initialBpm: string; track
       const report = bpmReport(g, trackLabel(from))
       setMeasured({ key: fromKey, bpm: report.bpm, beats, grid: g })
       setBpmText(report.bpm)
+      setUnsure(!separatorGridUsable(g))
       patchPrefs({ shift: 0, bpmChosen: separatorGridUsable(g) })
       setInfo(report.info)
       touch()
