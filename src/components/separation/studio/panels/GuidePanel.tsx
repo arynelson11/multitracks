@@ -58,7 +58,8 @@ export function GuidePanel({ tool, session, plan, onBlocked, onClose }: ToolPane
         aria-label={GUIDE_COPY.kind} value={kind} onChange={setKind}
         options={[{ value: 'secoes', label: GUIDE_COPY.sections }, { value: 'dinamicas', label: GUIDE_COPY.dynamics }]}
       />
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(88px,1fr))] gap-1.5">
+      {/* 92 px: a menor coluna em que "Instrumental" cabe com a cor do lado. */}
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-1.5">
         {options.map((o) => <CueChip key={o.file} option={o} onAdd={(x) => paid(() => guide.add(x))} />)}
       </div>
       {kind === 'secoes' && (

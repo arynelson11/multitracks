@@ -44,10 +44,10 @@ function OpenSendDialog({ session, stage, onClose }: Omit<SendDialogProps, 'open
         return {
           title: SEND_COPY.ask(songName),
           body: <>
+            {pendingGuide}
             <TrackBars stems={stems} />
             <p>{goingText(songs, { click: click.hasClick, guide: guide.hasGuide })}</p>
             <p>{SEND_COPY.stays}</p>
-            {pendingGuide}
             {wait && <p role="status">{wait}</p>}
           </>,
           footer: <>
@@ -82,8 +82,8 @@ function OpenSendDialog({ session, stage, onClose }: Omit<SendDialogProps, 'open
         return {
           title: SEND_COPY.already,
           body: <>
-            <p>{hasChanges ? SEND_COPY.changed(s.changed) : SEND_COPY.alreadyText(songName)}</p>
             {pendingGuide}
+            <p>{hasChanges ? SEND_COPY.changed(s.changed) : SEND_COPY.alreadyText(songName)}</p>
             {wait && <p role="status">{wait}</p>}
           </>,
           footer: hasChanges ? <>

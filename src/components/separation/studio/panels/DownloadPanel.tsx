@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CloudUpload } from 'lucide-react'
+import { CloudUpload, Lock } from 'lucide-react'
 import { trackLabel } from '../../../../lib/separation/tracks'
 import { Button, Notice, Segmented } from '../../../ui'
 import { DOWNLOAD_COPY } from '../../toolsCopy'
@@ -45,7 +45,7 @@ export function DownloadPanel({ tool, session, plan, isAdmin, onBlocked, onClose
               <span className="min-w-0 flex-1 text-[13.5px] leading-snug font-bold break-words">{name}</span>
               <Button
                 disabled={busy} aria-label={busy ? DOWNLOAD_COPY.downloadingLabel(name) : DOWNLOAD_COPY.downloadLabel(name, files.format)}
-                title={plan.download ? undefined : DOWNLOAD_COPY.locked}
+                title={plan.download ? undefined : DOWNLOAD_COPY.locked} icon={plan.download ? undefined : <Lock className="size-3.5" />}
                 onClick={() => { if (plan.download) void files.download(stem); else onBlocked('download') }}
               >
                 {busy ? DOWNLOAD_COPY.downloading : DOWNLOAD_COPY.download}

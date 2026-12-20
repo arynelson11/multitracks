@@ -20,10 +20,10 @@ const BODY =
   'flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-contain px-[18px] pt-4 pb-[22px] [scrollbar-width:thin] [scrollbar-color:var(--color-ps-s3)_transparent] *:shrink-0'
 const FOOT = 'flex shrink-0 flex-col gap-2.5 border-t border-ps-line bg-ps-raised px-[18px] pt-3.5 pb-4 shadow-[0_-14px_24px_-8px_rgb(0_0_0/.45)]'
 
-/** No celular, tocar num botão não tira o foco do campo: o número digitado vale antes da ação do botão. */
+/** No celular, tocar num botão não tira o foco do campo: o número digitado vale antes da ação do botão. (De um campo pro outro, o navegador já cuida.) */
 function commitField(e: PointerEvent<HTMLElement>): void {
   const now = document.activeElement
-  if (now instanceof HTMLInputElement && now !== e.target && e.currentTarget.contains(now)) now.blur()
+  if (now instanceof HTMLInputElement && !(e.target instanceof HTMLInputElement) && e.currentTarget.contains(now)) now.blur()
 }
 
 /** A moldura das três ferramentas: título e fechar, corpo que rola e pé fixo. Ocupa o espaço que recebe. */

@@ -47,7 +47,7 @@ export function CueRow({ cue, onGo, onTime, onRemove }: CueRowProps) {
       <span aria-hidden="true" data-cue-dot="" className="size-2 shrink-0 rounded-full" style={{ backgroundColor: isSectionCue(cue) ? sectionColor(cue.label) : FAMILY_COLOR.guia }} />
       <button
         type="button" aria-label={GUIDE_COPY.goTo(cue.label)} title={GUIDE_COPY.goTo(cue.label)} onClick={() => onGo(cue.time)}
-        className={`min-h-ps-touch min-w-0 flex-1 rounded-ps-sm text-left leading-snug font-bold break-words ${FOCUS}`}
+        className={`-ml-1 min-h-ps-touch min-w-0 flex-1 rounded-ps-sm px-1 text-left leading-snug font-bold break-words ${FOCUS}`}
       >
         {cue.label}
       </button>

@@ -64,10 +64,10 @@ export function SmallButton(p: Omit<ComponentProps<'button'>, 'className' | 'typ
   return <button {...p} type="button" className={SMALL} />
 }
 
-/** Botão que é só texto (Mostrar todas, Limpar todas). O alvo de 44 px não empurra o que está em volta. */
+/** Botão que é só texto (Mostrar todas, Limpar todas). A folga do alvo de 44 px não empurra o que está em volta. */
 export function TextButton({ children, ...rest }: Omit<ComponentProps<'button'>, 'className'>) {
   return (
-    <button {...rest} type="button" className="-my-1.5 inline-flex min-h-ps-touch min-w-ps-touch items-center rounded-ps-sm font-bold text-ps-mut transition-colors duration-150 hover:text-ps-bone focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ps-or">
+    <button {...rest} type="button" className="-mx-1 -my-1.5 inline-flex min-h-ps-touch min-w-ps-touch items-center rounded-ps-sm px-1 font-bold text-ps-mut transition-colors duration-150 hover:text-ps-bone focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ps-or">
       {children}
     </button>
   )
