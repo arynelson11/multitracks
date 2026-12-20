@@ -98,6 +98,18 @@ describe('voiceGuide', () => {
     expect(view.getInt16(44 + 22050 * 2, true)).toBe(0)
   })
 
+  it('o WAV aos pedaços sai byte a byte igual ao de uma vez só, também quando o pico passa de 1', async () => {
+    const voz = Float32Array.from({ length: 44100 }, (_, i) => Math.sin(i / 9))
+    const fala = { numberOfChannels: 1, length: 44100, getChannelData: () => voz }
+    const cues = [0, 0.5].map((time, i) => ({ id: String(i), time, label: 'Intro', file: 'Song Sections/Portugese - Intro.wav' }))
+    const soma = new Float32Array(Math.ceil(7 * 44100))
+    for (const c of cues) for (let i = 0; i < 44100; i++) soma[Math.floor(c.time * 44100) + i] += voz[i]
+    const aosPoucos = new Uint8Array(await (await renderVoiceGuideWav(cues, 7, async () => fala as never))!.arrayBuffer())
+    const deUmaVez = new Uint8Array(await float32ToWav(soma, 44100).arrayBuffer())
+    expect(aosPoucos.length).toBe(deUmaVez.length)
+    expect(aosPoucos.every((v, i) => v === deUmaVez[i])).toBe(true)
+  })
+
   it('renderVoiceGuideWav sem marcações devolve null', async () => {
     expect(await renderVoiceGuideWav([], 10, async () => null)).toBeNull()
   })

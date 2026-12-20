@@ -4,6 +4,7 @@
 // reserva e pelo painel SEPARAÇÃO do palco.
 import { FAMILY_COLOR, channelFamily, resolveChannelRole } from '../channelNames'
 import { APP_GENERATED_NAMES } from '../generatedChannels'
+import { makeSliceYield } from '../../components/stage/wavePeaks'
 
 export interface VoiceCue { id: string; time: number; label: string; file: string }
 export interface GuideCueOption { label: string; file: string }
@@ -97,19 +98,52 @@ export function parseCueTime(raw: string): number {
   return Math.max(0, (parseInt(parts[0]) || 0) * 60 + (parseFloat(parts[1] || '0') || 0))
 }
 
-export function float32ToWav(samples: Float32Array, sampleRate: number): Blob {
-  const buffer = new ArrayBuffer(44 + samples.length * 2)
-  const view = new DataView(buffer)
+/** WAV mono de 16 bits: o cabeçalho, com lugar pras amostras. */
+function wavShell(length: number, sampleRate: number): DataView<ArrayBuffer> {
+  const view = new DataView(new ArrayBuffer(44 + length * 2))
   const ws = (off: number, str: string) => { for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i)) }
-  ws(0, 'RIFF'); view.setUint32(4, 36 + samples.length * 2, true); ws(8, 'WAVE')
+  ws(0, 'RIFF'); view.setUint32(4, 36 + length * 2, true); ws(8, 'WAVE')
   ws(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true)
   view.setUint16(22, 1, true); view.setUint32(24, sampleRate, true)
   view.setUint32(28, sampleRate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true)
-  ws(36, 'data'); view.setUint32(40, samples.length * 2, true)
-  let peak = 0; for (let i = 0; i < samples.length; i++) peak = Math.max(peak, Math.abs(samples[i]))
-  const scale = peak > 1 ? 1 / peak : 1
-  for (let i = 0; i < samples.length; i++) view.setInt16(44 + i * 2, Math.max(-32768, Math.min(32767, samples[i] * scale * 32767)), true)
-  return new Blob([buffer], { type: 'audio/wav' })
+  ws(36, 'data'); view.setUint32(40, length * 2, true)
+  return view
+}
+function peakIn(samples: Float32Array, from: number, to: number): number {
+  let peak = 0
+  for (let i = from; i < to; i++) peak = Math.max(peak, Math.abs(samples[i]))
+  return peak
+}
+/** As amostras de `from` a `to`, baixadas por igual quando o pico passa de 1. */
+function writeSamples(view: DataView, samples: Float32Array, scale: number, from: number, to: number): void {
+  for (let i = from; i < to; i++) view.setInt16(44 + i * 2, Math.max(-32768, Math.min(32767, samples[i] * scale * 32767)), true)
+}
+const scaleFor = (peak: number) => (peak > 1 ? 1 / peak : 1)
+
+export function float32ToWav(samples: Float32Array, sampleRate: number): Blob {
+  const view = wavShell(samples.length, sampleRate)
+  writeSamples(view, samples, scaleFor(peakIn(samples, 0, samples.length)), 0, samples.length)
+  return new Blob([view.buffer], { type: 'audio/wav' })
+}
+
+/** Amostras por pedaço (uns 2 ms de trabalho) antes de ver se é hora de ceder a vez. */
+const WAV_SLICE = 1 << 17
+
+/** O mesmo WAV, aos pedaços que cedem a vez: a voz guia é gerada com a música tocando e a tela viva. */
+async function float32ToWavInSlices(samples: Float32Array, sampleRate: number): Promise<Blob> {
+  const yieldIfDue = makeSliceYield()
+  const view = wavShell(samples.length, sampleRate)
+  const each = async (work: (from: number, to: number) => void) => {
+    for (let i = 0; i < samples.length; i += WAV_SLICE) {
+      work(i, Math.min(samples.length, i + WAV_SLICE))
+      const pause = yieldIfDue()
+      if (pause) await pause
+    }
+  }
+  let peak = 0
+  await each((from, to) => { peak = Math.max(peak, peakIn(samples, from, to)) })
+  await each((from, to) => writeSamples(view, samples, scaleFor(peak), from, to))
+  return new Blob([view.buffer], { type: 'audio/wav' })
 }
 
 /** O que a mistura precisa do áudio de uma fala (um AudioBuffer serve). */
@@ -135,7 +169,7 @@ export async function renderVoiceGuideWav(cues: readonly VoiceCue[], durationSec
     }
     for (let i = 0; i < mono.length && start + i < output.length; i++) output[start + i] += mono[i]
   }
-  return float32ToWav(output, sr)
+  return float32ToWavInSlices(output, sr)
 }
 
 export type MonoSource = Pick<AudioBuffer, 'numberOfChannels' | 'length' | 'sampleRate' | 'duration' | 'getChannelData'>
