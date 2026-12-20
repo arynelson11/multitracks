@@ -84,7 +84,7 @@ export function SeparatorHome({ separations, loading, onBack, onPickFile, onOpen
           <span className="truncate text-ps-base font-bold text-ps-bone">{HOME_COPY.area}</span>
         </span>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div data-separator-scroll="" className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-5 px-ps-gutter pt-9 pb-16 short:pt-5">
           {notice}
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">

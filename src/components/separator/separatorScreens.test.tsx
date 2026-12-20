@@ -144,13 +144,16 @@ describe('SeparatorHome', () => {
   it('a miniatura só ocupa memória perto da tela: longe dela, o desenho é solto', () => {
     fakeCanvas()
     let avisa: ((visivel: boolean) => void) | null = null
+    let quem: unknown = null
     vi.stubGlobal('IntersectionObserver', class {
-      constructor(cb: IntersectionObserverCallback) { avisa = (v) => cb([{ isIntersecting: v } as IntersectionObserverEntry], this as unknown as IntersectionObserver) }
+      constructor(cb: IntersectionObserverCallback, o: IntersectionObserverInit) { quem = o.root; avisa = (v) => cb([{ isIntersecting: v } as IntersectionObserverEntry], this as unknown as IntersectionObserver) }
       observe() {}
       disconnect() {}
     })
     home({ separations: [SEP_B] })
     const canvas = document.querySelector('[data-separation-thumb]') as HTMLCanvasElement
+    // Perto de quem rola (a lista), não da janela: senão o cartão só desenharia já na tela.
+    expect(quem).toBe(document.querySelector('[data-separator-scroll]'))
     avisa!(true)
     expect(canvas.width).toBe(400)
     avisa!(false)

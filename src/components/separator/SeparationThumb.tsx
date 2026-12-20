@@ -29,11 +29,13 @@ export function SeparationThumb({ stems }: { stems: readonly SavedStem[] }) {
     draw()
     const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(draw)
     resized?.observe(box)
+    // Quem rola é a lista, não a janela: é em volta dela que a folga vale.
+    const root = canvas.closest('[data-separator-scroll]')
     const seen = near ? null : new IntersectionObserver(([e]) => {
       near = e.isIntersecting
       if (near) draw()
       else canvas.width = 0
-    }, { rootMargin: '400px' })
+    }, { root, rootMargin: '400px' })
     seen?.observe(box)
     return () => { resized?.disconnect(); seen?.disconnect() }
   }, [stems])
