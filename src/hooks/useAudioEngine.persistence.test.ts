@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, renderHook } from '@testing-library/react'
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import JSZip from 'jszip'
 import { REPERTOIRE_SCHEMA_VERSION, type SavedSong } from '../lib/repertoireSchema'
 import { groupChannelId, isGroupChannelId, type GroupKey } from '../lib/familyGroups'
 import { NO_CURRENT_SONG } from '../lib/songRemoval'
 import type { Channel, FamilyAssembly, Song } from '../types'
 import { useAudioEngine } from './useAudioEngine'
+import type { SavedSeparation } from './useSeparationLibrary'
+import { useStageLink } from './useStageLink'
 // Código do motor como texto, pra guarda de forma no fim do arquivo. Pelo ?raw do Vite
 // porque no ambiente jsdom o import.meta.url deixa de ser file://.
 import src from './useAudioEngine.ts?raw'
@@ -92,6 +94,7 @@ vi.mock('idb-keyval', () => ({
     if (mem.delGate?.key === key) await mem.delGate.until
     mem.db.delete(key)
   },
+  update: async (key: string, change: (value: unknown) => unknown) => { mem.db.set(key, change(mem.db.get(key))) },
   keys: async () => [...mem.db.keys()],
 }))
 vi.mock('tone', () => ({ setContext: () => {} }))
@@ -1058,9 +1061,8 @@ describe('música nova', () => {
   })
 })
 
-// Parte 3 (faixa D): a música separada abre no palco. O motor guarda de qual separação ela veio e
-// o mixer salvo na separação, e o painel SEPARAÇÃO troca o click e a voz guia gerados numa troca
-// só (nem os dois, nem nenhum).
+// A música separada que foi pro Multitracks. O motor guarda de qual separação ela veio e o mixer salvo
+// na separação, e troca o click e a voz guia gerados numa troca só (nem os dois, nem nenhum).
 const sepSong: SavedSong = {
   id: 'sp', name: 'Separada', duration: 200, pitch: 0, originalKey: 'D', lyrics: null, lyricsSynced: null, chords: null,
   channelOrder: 'auto', schemaVersion: REPERTOIRE_SCHEMA_VERSION,
@@ -1475,6 +1477,105 @@ describe('separação no palco', () => {
     expect(song(result, 'sp').channels.map((c) => c.id)).toEqual(['dr'])
     expect(savedSong('sp').clickRemoved).toBe(true)
     expect(mem.db.has(stemKey('gc'))).toBe(false)
+  })
+})
+
+// LEVAR PRO MULTITRACKS com o motor de verdade: a ligação (useStageLink) tem os testes dela com um
+// palco de mentira; aqui, que o palco que toca não sente nada e que o aparelho fica certo.
+describe('a ligação da Separação com o motor', () => {
+  const nova: SavedSeparation = {
+    id: 'sep_9', songName: 'Nova', artist: 'Banda', bpm: '90', songKey: 'D', voiceCues: [], createdAt: 7,
+    stems: [
+      { id: 'metronome', name: 'Metrônomo', url: 'blob:click', color: '#e2e8f0', state: { muted: false, soloed: false, volume: 0.8, pan: 0 } },
+      { id: 'vocals', name: 'Voz', url: 'https://r2/v.wav', color: '#06b6d4', state: { muted: false, soloed: false, volume: 0.6, pan: 0.2 } },
+    ],
+  }
+  const daSeparacao: SavedSong = { ...sepSong, separation: { id: 'sep_9', createdAt: 7 } }
+  const mount = () => renderHook(() => {
+    const e = useAudioEngine('u1')
+    const link = useStageLink({ ...e, userId: 'u1', separatorOpen: true, startBehind: e.initEngine, showStage: () => {} })
+    return { e, link }
+  })
+  const opened = async () => {
+    const hook = mount()
+    await act(async () => { await hook.result.current.e.initEngine() })
+    return hook
+  }
+  const arquivos = () => [...mem.db.keys()].filter((k) => k.includes(':ch:')).sort()
+  const opts = (over: object = {}) => ({ signal: new AbortController().signal, onProgress: () => {}, onLoading: () => {}, ...over })
+  beforeEach(() => { vi.stubGlobal('fetch', async (url: string) => ({ ok: true, status: 200, blob: async () => new Blob([url], { type: 'audio/wav' }) })) })
+
+  it('com a VS tocando, a música entra no fim e o que toca não muda: nem a atual, nem o tempo, nem uma fonte', async () => {
+    seed(sepSong)
+    const { result } = await opened()
+    await act(async () => { await result.current.e.play() })
+    const fontes = mem.sources.length
+    let r: unknown = null
+    await act(async () => { r = await result.current.link.send(nova, opts()) })
+    expect(r).toEqual({ ok: true })
+    expect(result.current.e.playlist.map((s) => s.name)).toEqual(['Separada', 'Banda - Nova'])
+    expect(result.current.e.isPlaying).toBe(true)
+    expect(result.current.e.activeSongIndex).toBe(0)
+    expect(mem.sources).toHaveLength(fontes)
+    expect(result.current.link.has('sep_9')).toBe(true)
+    const levada = result.current.e.playlist[1]
+    expect(levada).toMatchObject({ bpm: 90, originalKey: 'D', separation: { id: 'sep_9', createdAt: 7 } })
+    expect(levada.channels.map((c) => [c.name, c.volume, c.pan])).toEqual([['Metrônomo', 0.8, 0], ['Voz', 0.6, 0.2]])
+    expect(saved().map((s) => s.name)).toEqual(['Separada', 'Banda - Nova'])
+  })
+
+  it('com o motor desligado: liga, espera o repertório voltar e põe a música depois das dele', async () => {
+    seed(sepSong)
+    const { result } = mount()
+    let r: unknown = null
+    // Sem esperar dentro do act: o motor fica de pé numa renderização no meio do caminho.
+    act(() => { void result.current.link.send(nova, opts()).then((v) => { r = v }) })
+    await waitFor(() => expect(r).toEqual({ ok: true }))
+    expect(result.current.e.playlist.map((s) => s.name)).toEqual(['Separada', 'Banda - Nova'])
+    expect(saved().map((s) => s.name)).toEqual(['Separada', 'Banda - Nova'])
+    expect(mem.db.get('mt_files_u1:staged') ?? []).toEqual([])
+  })
+
+  it('cancelar com o palco abrindo as faixas não deixa música, registro nem arquivo', async () => {
+    seed(sepSong)
+    const { result } = await opened()
+    const antes = arquivos()
+    const ctrl = new AbortController()
+    mem.decodeDelay = 15
+    let r: unknown = null
+    await act(async () => { r = await result.current.link.send(nova, opts({ signal: ctrl.signal, onLoading: () => { setTimeout(() => ctrl.abort(), 5) } })) })
+    expect(r).toEqual({ ok: false, cancelled: true })
+    expect(result.current.e.playlist.map((s) => s.name)).toEqual(['Separada'])
+    expect(saved().map((s) => s.name)).toEqual(['Separada'])
+    expect(arquivos()).toEqual(antes)
+    expect(mem.db.get('mt_files_u1:staged') ?? []).toEqual([])
+  })
+
+  it('atualizar troca só o click, com o volume e o lugar do que sai, e guarda no aparelho', async () => {
+    seed({ ...daSeparacao, channels: daSeparacao.channels.map((c) => (c.id === 'gc' ? { ...c, volume: 0.35, muted: true } : c)) })
+    const { result } = await opened()
+    let ok: unknown = null
+    await act(async () => { ok = await result.current.link.update('sep_9', { click: new File(['novo'], 'click_1.wav', { type: 'audio/wav' }) }) })
+    expect(ok).toBe(true)
+    expect(result.current.e.playlist[0].channels.map((c) => [c.name, c.volume, c.muted])).toEqual([['Metrônomo', 0.35, true], ['Bateria', 0.8, false]])
+    expect(savedSong('sp').channels.map((c) => c.name)).toEqual(['Metrônomo', 'Bateria'])
+    expect(mem.db.has(stemKey('gc'))).toBe(false)
+  })
+
+  it('atualizar com o motor desligado não abre o repertório: a troca entra quando o Multitracks abrir', async () => {
+    seed(daSeparacao)
+    const { result } = mount()
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+    expect(result.current.link.has('sep_9')).toBe(true)
+    let ok: unknown = null
+    await act(async () => { ok = await result.current.link.update('sep_9', { click: new File(['novo'], 'click_1.wav', { type: 'audio/wav' }) }) })
+    expect(ok).toBe(true)
+    expect(result.current.e.isReady).toBe(false)
+    expect(mem.decoded).toEqual([])
+    await act(async () => { await result.current.e.initEngine() })
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+    expect(result.current.e.playlist[0].channels.map((c) => c.name)).toEqual(['Metrônomo', 'Bateria'])
+    expect(savedSong('sp').channels.map((c) => c.name)).toEqual(['Metrônomo', 'Bateria'])
   })
 })
 
