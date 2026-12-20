@@ -1,0 +1,307 @@
+// @vitest-environment jsdom
+// A separação aberta inteira (plano de 2026-12-20): faixas, click, voz guia, arquivos e gravação juntos,
+// com o motor, o analista e as ondas de verdade sobre um aparelho de mentira. O que cada peça faz sozinha
+// está nos testes dela (src/hooks/separation); aqui é o que só aparece com todas ligadas.
+import { StrictMode } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import { act, cleanup, renderHook } from '@testing-library/react'
+import type { CloudPublishInput } from '../lib/separation/cloudPublish'
+import { CLICK_ID, GUIDE_ID } from '../lib/separation/tracks'
+import type { SeparationRequest, SeparationResponse } from '../workers/separationWorker'
+import { audioFile, cue, FakeCloud, FakeDevice, separation, stemUrl } from './separation/separationTestKit'
+import type { SaveSeparation } from './separation/useSeparationSave'
+import { useSeparationSession, type SeparationSource } from './useSeparationSession'
+
+const r2 = vi.hoisted(() => ({ uploadToR2: vi.fn() }))
+const synth = vi.hoisted(() => ({ generateSeparatorClick: vi.fn() }))
+const voice = vi.hoisted(() => ({ renderVoiceGuideWav: vi.fn() }))
+const nuvem = vi.hoisted(() => ({ publishToCloud: vi.fn() }))
+vi.mock('../lib/r2', () => r2)
+vi.mock('../lib/separation/separatorClick', async (orig) => ({ ...(await orig<typeof import('../lib/separation/separatorClick')>()), ...synth }))
+vi.mock('../lib/separation/voiceGuide', async (orig) => ({ ...(await orig<typeof import('../lib/separation/voiceGuide')>()), ...voice }))
+vi.mock('../lib/separation/cloudPublish', async (orig) => ({ ...(await orig<typeof import('../lib/separation/cloudPublish')>()), ...nuvem }))
+
+/** O Worker responde sozinho: a medida sai no BPM pedido, ou em 98,4 quando é do zero. */
+const fake = vi.hoisted(() => {
+  class FakeWorker {
+    static all: FakeWorker[] = []
+    static answers = true
+    readonly asked: SeparationRequest[] = []
+    onmessage: ((e: { data: SeparationResponse }) => void) | null = null
+    terminated = false
+    constructor() { FakeWorker.all.push(this) }
+    postMessage(r: SeparationRequest) {
+      this.asked.push(r)
+      if (!FakeWorker.answers) return
+      queueMicrotask(() => {
+        if (r.kind === 'grade') this.onmessage?.({ data: { id: r.id, kind: 'grade', grid: { bpm: r.nearBpm ?? 98.4, firstBeat: 0.25, downbeat: 0, confidence: 0.9 } } })
+      })
+    }
+    terminate() { this.terminated = true }
+  }
+  return { FakeWorker }
+})
+vi.mock('../workers/separationWorker?worker&inline', () => ({ default: fake.FakeWorker }))
+const { FakeWorker } = fake
+
+let device: FakeDevice
+let cloud: FakeCloud
+let save: Mock<SaveSeparation>
+type Saved = Parameters<SaveSeparation>[0]
+const saved = (): Saved => save.mock.calls.at(-1)![0]
+const savedUrls = () => Object.fromEntries(saved().stems.map((s) => [s.id, s.url]))
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  device = new FakeDevice()
+  cloud = new FakeCloud()
+  save = vi.fn<SaveSeparation>(async (d) => d.id ?? 'sep_criada_pela_biblioteca')
+  FakeWorker.all.length = 0
+  FakeWorker.answers = true
+  for (const m of [r2.uploadToR2, synth.generateSeparatorClick, voice.renderVoiceGuideWav, nuvem.publishToCloud]) m.mockReset()
+  r2.uploadToR2.mockImplementation(cloud.upload)
+  synth.generateSeparatorClick.mockImplementation(async () => device.createObjectURL(audioFile()))
+  voice.renderVoiceGuideWav.mockImplementation(async () => audioFile())
+  nuvem.publishToCloud.mockResolvedValue(undefined)
+  vi.stubGlobal('Worker', FakeWorker)
+  vi.stubGlobal('AudioContext', device.Context)
+  vi.stubGlobal('fetch', device.fetch)
+  URL.createObjectURL = device.createObjectURL
+  URL.revokeObjectURL = device.revokeObjectURL
+  localStorage.clear()
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+})
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
+
+const settle = (ms = 50) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+interface Opening { autoDetect?: boolean; isAdmin?: boolean; strict?: boolean }
+function open(source: SeparationSource = separation(), o: Opening = {}) {
+  const hook = renderHook(
+    () => useSeparationSession(source, { userId: 'u1', isAdmin: o.isAdmin ?? false, autoDetect: o.autoDetect ?? true, saveSeparation: save }),
+    o.strict ? { wrapper: StrictMode } : {},
+  )
+  return { now: () => hook.result.current, close: () => hook.unmount() }
+}
+async function loaded(source?: SeparationSource, o?: Opening) {
+  const s = open(source, o)
+  await settle()
+  return s
+}
+/** Fechou: nenhum áudio, Worker nem endereço local fica pra trás. */
+function expectNothingLeft() {
+  expect(device.openContexts()).toHaveLength(0)
+  expect(FakeWorker.all.filter((w) => !w.terminated)).toHaveLength(0)
+  expect(device.local.size).toBe(0)
+}
+
+describe('abrir', () => {
+  it('mede sozinha e grava o BPM achado, com a data da separação', async () => {
+    const src = separation(undefined, { bpm: '120' })
+    const s = await loaded(src)
+    expect(s.now().click).toMatchObject({ bpm: '98.4', bpmKnown: true })
+    expect(s.now().save.state).toBe('salvando')
+    await settle(800)
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(saved()).toMatchObject({ id: 'sep_1', createdAt: src.createdAt, bpm: '98.4' })
+    expect(s.now().save.state).toBe('salvo')
+  })
+
+  it('no Livre não mede nem grava nada só por abrir', async () => {
+    const s = await loaded(separation(undefined, { bpm: '120' }), { autoDetect: false })
+    await settle(10_000)
+    expect(FakeWorker.all).toHaveLength(0)
+    expect(save).not.toHaveBeenCalled()
+    expect(s.now().click.bpmKnown).toBe(false)
+  })
+
+  it('a miniatura das faixas é gravada uma vez; ao reabrir não há o que gravar', async () => {
+    const src = separation()
+    for (const x of src.stems) delete x.thumb
+    const s = await loaded(src)
+    await settle(5000)
+    expect(save).toHaveBeenCalledTimes(1)
+    const { stems } = saved()
+    expect(stems.every((x) => x.thumb)).toBe(true)
+    s.close()
+    await settle()
+    save.mockClear()
+    await loaded(separation(undefined, { stems }))
+    await settle(5000)
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('nome, artista, tom e mixer mudados vão na gravação', async () => {
+    const s = await loaded()
+    act(() => s.now().setMeta({ songName: 'Outro Nome' }))
+    act(() => s.now().setMeta({ artist: 'Outra Banda', songKey: 'A' }))
+    act(() => s.now().tracks.setMix('vocals', { volume: 0.5, muted: true }))
+    await settle(800)
+    expect(saved()).toMatchObject({ songName: 'Outro Nome', artist: 'Outra Banda', songKey: 'A', bpm: '98' })
+    expect(saved().stems.find((x) => x.id === 'vocals')!.state).toEqual({ volume: 0.5, pan: 0, muted: true, soloed: false })
+  })
+})
+
+describe('os canais gerados', () => {
+  it('o click só vai pra separação guardada com o endereço da nuvem, com o volume dele', async () => {
+    const s = await loaded()
+    await act(async () => { await s.now().click.generate() })
+    await settle(800)
+    expect(savedUrls()).toEqual({ drums: stemUrl('drums'), bass: stemUrl('bass'), vocals: stemUrl('vocals') })
+    cloud.uploads[0].done()
+    await settle()
+    await settle(800)
+    expect(savedUrls()[CLICK_ID]).toBe(cloud.uploads[0].url)
+    expect(saved().stems.find((x) => x.id === CLICK_ID)).toMatchObject({ name: 'Metrônomo', state: { volume: 0.8 }, thumb: expect.any(String) })
+  })
+
+  it('o envio que falha não põe endereço local na separação guardada, nem ao sair', async () => {
+    const s = await loaded()
+    await act(async () => { await s.now().click.generate() })
+    cloud.uploads[0].fail()
+    await settle(5000)
+    s.close()
+    await settle()
+    expect(save.mock.calls.flatMap(([d]) => d.stems).filter((x) => x.url.startsWith('blob:'))).toEqual([])
+    expect(saved().stems).toHaveLength(3)
+  })
+
+  it('sair com o click e a voz guia ainda subindo: os dois entram na separação quando terminam', async () => {
+    const src = separation(undefined, { voiceCues: [cue('a', 2.25)] })
+    const s = await loaded(src)
+    await act(async () => { await s.now().click.generate() })
+    await act(async () => { await s.now().guide.commit() })
+    s.close()
+    await settle()
+    expect(saved().stems).toHaveLength(3)
+    cloud.uploads[0].done()
+    await settle(3000)
+    cloud.uploads[1].done()
+    await settle()
+    expect(savedUrls()).toMatchObject({ [CLICK_ID]: cloud.uploads[0].url, [GUIDE_ID]: cloud.uploads[1].url })
+    expect(saved()).toMatchObject({ id: 'sep_1', createdAt: src.createdAt, voiceCues: src.voiceCues })
+    expectNothingLeft()
+  })
+
+  it('a separação como está agora (pra levar pro Multitracks) tem o mixer e os canais locais', async () => {
+    const s = await loaded()
+    await act(async () => { await s.now().click.generate() })
+    act(() => s.now().tracks.setMix('bass', { pan: -0.5 }))
+    const now = s.now().current()
+    expect(now).toMatchObject({ id: 'sep_1', songName: 'Canção de Teste', createdAt: separation().createdAt, bpm: '98' })
+    expect(now.stems.map((x) => x.id)).toEqual([CLICK_ID, 'drums', 'bass', 'vocals'])
+    expect(now.stems[0]).toMatchObject({ url: expect.stringMatching(/^blob:/), state: { volume: 0.8 } })
+    expect(now.stems[2].state).toEqual({ volume: 1, pan: -0.5, muted: false, soloed: false })
+  })
+})
+
+describe('recém-feita que não gravou', () => {
+  it('é gravada com a identidade que a tela usa, e o ajuste do click volta ao reabrir por ela', async () => {
+    save.mockResolvedValueOnce(null)
+    const s = await loaded(separation(undefined, { id: null }))
+    act(() => s.now().click.setMeter('6/8'))
+    act(() => s.now().click.moveOne(1))
+    act(() => s.now().click.nudge(-10))
+    await settle(800)
+    expect(s.now().save).toMatchObject({ state: 'falhou', saved: false })
+    await act(async () => { await s.now().save.now() })
+    expect(s.now().save).toMatchObject({ state: 'salvo', saved: true })
+    const { id } = s.now().save
+    expect(s.now().current().id).toBe(id)
+    s.close()
+    await settle()
+    expect(new Set(save.mock.calls.map(([d]) => d.id))).toEqual(new Set([id]))
+    const again = open(separation(undefined, { id }))
+    expect(again.now().click).toMatchObject({ meter: '6/8', shift: 1, offsetMs: -10 })
+  })
+})
+
+describe('publicar', () => {
+  const sent = () => nuvem.publishToCloud.mock.calls.at(-1)![0] as CloudPublishInput
+  const publish = async (s: ReturnType<typeof open>) => { let ok: boolean | undefined; await act(async () => { ok = await s.now().publish() }); return ok }
+
+  it('a voz guia que ainda não virou canal vai junto, misturada na hora; e a separação é gravada', async () => {
+    const s = await loaded(separation(undefined, { voiceCues: [cue('a', 2.25)] }))
+    expect(await publish(s)).toBe(true)
+    expect(sent()).toMatchObject({ songName: 'Canção de Teste', artist: 'Banda de Teste', songKey: 'G', bpm: 98, userId: 'u1', isGlobal: false })
+    expect(sent().stems.map((x) => x.id)).toEqual(['drums', 'bass', 'vocals'])
+    expect(await sent().voiceGuide!()).toBeInstanceOf(Blob)
+    expect(voice.renderVoiceGuideWav).toHaveBeenCalledWith([expect.objectContaining({ id: 'a' })], 20, expect.any(Function))
+    expect(save).toHaveBeenCalledTimes(1)
+  })
+
+  it('com o canal pronto ele vai como faixa, uma vez só; sem marcação não há voz guia', async () => {
+    const s = await loaded(separation(undefined, { voiceCues: [cue('a', 2.25)] }))
+    await act(async () => { await s.now().guide.commit() })
+    await publish(s)
+    expect(sent().stems.map((x) => x.id)).toEqual([GUIDE_ID, 'drums', 'bass', 'vocals'])
+    expect(sent().voiceGuide).toBeNull()
+    const plain = await loaded(separation(undefined, { id: 'sep_2' }))
+    await publish(plain)
+    expect(sent().voiceGuide).toBeNull()
+  })
+
+  it('sem nome não publica nem grava; se a nuvem falha, também não', async () => {
+    const s = await loaded()
+    act(() => s.now().setMeta({ songName: ' ' }))
+    expect(await publish(s)).toBe(false)
+    expect(nuvem.publishToCloud).not.toHaveBeenCalled()
+    act(() => s.now().setMeta({ songName: 'Canção de Teste' }))
+    nuvem.publishToCloud.mockRejectedValueOnce(new Error('HTTP 500'))
+    expect(await publish(s)).toBe(false)
+    expect(s.now().files.cloud.message).toBeTruthy()
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it.each([[true, true], [false, false]])('pra todos os usuários, só o admin (%s)', async (isAdmin, isGlobal) => {
+    const s = await loaded(undefined, { isAdmin })
+    act(() => s.now().files.setCloud({ publishGlobal: true }))
+    await publish(s)
+    expect(sent().isGlobal).toBe(isGlobal)
+  })
+})
+
+describe('sair e abrir', () => {
+  it('sair no meio da medida solta o áudio, o Worker e os endereços, e nada volta a acontecer', async () => {
+    FakeWorker.answers = false
+    const s = await loaded(separation(undefined, { bpm: '120' }))
+    expect(FakeWorker.all[0].asked).toHaveLength(1)
+    await act(async () => { await s.now().tracks.engine.play() })
+    act(() => { void s.now().click.generate() })
+    s.close()
+    await settle(60_000)
+    expectNothingLeft()
+    expect(synth.generateSeparatorClick).not.toHaveBeenCalled()
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(saved().bpm).toBe('120')
+  })
+
+  it.each([['guardada', 'sep_1'], ['recém-feita que não gravou', null]])('abrir e fechar duas vezes à toa (StrictMode), %s: tudo funciona, uma separação só', async (_, id) => {
+    const s = await loaded(separation(undefined, { id, bpm: '120', voiceCues: [cue('a', 2.25)] }), { strict: true })
+    expect(Object.values(s.now().tracks.audio.status)).toEqual(Array(3).fill('pronta'))
+    expect(device.openContexts()).toHaveLength(1)
+    expect(s.now().click.bpm).toBe('98.4')
+    expect(FakeWorker.all.filter((w) => !w.terminated)).toHaveLength(1)
+    await act(async () => { await s.now().tracks.engine.play() })
+    await act(async () => { await s.now().click.generate() })
+    act(() => s.now().click.nudge(10))
+    await settle(800)
+    expect(synth.generateSeparatorClick).toHaveBeenCalledTimes(2)
+    cloud.uploads[1].done()
+    await settle()
+    await settle(800)
+    expect(s.now().save).toMatchObject({ state: 'salvo', saved: true })
+    expect(device.sounding()).toHaveLength(4)
+    s.close()
+    await settle(60_000)
+    expectNothingLeft()
+    expect(savedUrls()[CLICK_ID]).toBe(cloud.uploads[1].url)
+    expect(new Set(save.mock.calls.map(([d]) => d.id)).size).toBe(1)
+    for (const [d] of save.mock.calls) expect(d.createdAt).toBe(separation().createdAt)
+  })
+
+  it('abrir uma guardada no StrictMode não a deixa com mudança por gravar', async () => {
+    const s = await loaded(undefined, { strict: true })
+    expect(s.now().save.state).toBe('salvo')
+  })
+})

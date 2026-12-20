@@ -31,9 +31,13 @@ export interface SeparationSave {
   late(stemId: string, key: string, url: string): void
 }
 
-export function useSeparationSave(source: SeparationSource, data: SeparationData, save: SaveSeparation): SeparationSave {
-  // A id nasce aqui quando a separação nova não gravou: repetir a gravação nunca cria duas.
-  const [id] = useState(() => source.id ?? `sep_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`)
+/** A id de uma separação que ainda não foi gravada, no formato da biblioteca. */
+export const newSeparationId = (): string => `sep_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+
+/** `newId`: a id que a separação nova vai ter, quando quem monta já escolheu. */
+export function useSeparationSave(source: SeparationSource, data: SeparationData, save: SaveSeparation, newId?: string): SeparationSave {
+  // A id nasce uma vez só quando a separação nova não gravou: repetir a gravação nunca cria duas.
+  const [id] = useState(() => source.id ?? newId ?? newSeparationId())
   const [savedData, setSavedData] = useState<SeparationData | null>(source.id ? data : null)
   const [phase, setPhase] = useState<'parado' | 'gravando' | 'falhou'>(source.id ? 'parado' : 'falhou')
   const queue = useRef<Promise<unknown>>(Promise.resolve())
