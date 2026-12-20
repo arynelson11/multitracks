@@ -1353,6 +1353,29 @@ describe('troca do canal do painel SEPARAÇÃO: parado, com o mixer de antes e l
     expect(savedMetro()!.id).toBe(metroOf(hook)!.id)
   })
 
+  // ATUALIZAR NO MULTITRACKS com o palco tocando atrás da Separação: a janela não pode ficar presa até o
+  // fim da música. Com o canal novo pronto e só a troca esperando, quem pediu fica sabendo.
+  it('a troca que vai esperar a parada avisa quem pediu, com o canal já pronto; parada, não avisa', async () => {
+    const hook = await openApp()
+    await load(hook, [['DRUMS.wav', 'bateria']], { bpm: 120, separation: SEP })
+    await settled(hook)
+    const id = hook.result.current.playlist[0].id
+    const onWaiting = vi.fn()
+    await act(async () => { await hook.result.current.replaceAppChannel(id, ['Metrônomo'], panelClick(), { onWaiting }) })
+    await settled(hook)
+    expect(onWaiting).not.toHaveBeenCalled()
+    const firstId = metroOf(hook)!.id
+    await act(async () => { await hook.result.current.play() })
+    let swap!: Promise<unknown>
+    await act(async () => { swap = hook.result.current.replaceAppChannel(id, ['Metrônomo'], panelClick('click34'), { onWaiting }) })
+    await wait(300)
+    expect(onWaiting).toHaveBeenCalledTimes(1)
+    expect(metroOf(hook)!.id).toBe(firstId)
+    act(() => { hook.result.current.pause() })
+    await act(async () => { await swap })
+    expect(metroOf(hook)!.id).not.toBe(firstId)
+  })
+
   it('sep-1 I3: na pré-contagem a troca também espera', async () => {
     const hook = await openApp()
     await load(hook, [['DRUMS.wav', 'bateria']], { bpm: 120, separation: SEP })

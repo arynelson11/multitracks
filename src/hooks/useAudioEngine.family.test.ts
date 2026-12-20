@@ -570,6 +570,27 @@ describe('teto, aviso e marca de preparo (T5)', () => {
     expect(hook.result.current.tooBigSongs).toEqual([])
   })
 
+  // LEVAR PRO MULTITRACKS no celular e no iPad: cancelar com o palco abrindo as faixas para na que está.
+  it('cancelado no meio da montagem: as outras faixas nem são lidas, a música não entra e nada fica no aparelho', async () => {
+    const hook = await openApp()
+    const files = [['Click.wav', 'click'], ['Kick.wav', 'kick'], ['Snare.wav', 'snare'], ['Violao.wav', 'violao']].map(([n, c]) => new File([c], n, { type: 'audio/wav' }))
+    const ctrl = new AbortController()
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let ok = true
+    await act(async () => {
+      ok = await hook.result.current.loadFiles(files, 'Separada', undefined, undefined, undefined, undefined, {
+        signal: ctrl.signal, onProgress: (done) => { if (done === 2) ctrl.abort() },
+      })
+    })
+    errors.mockRestore()
+    expect(ok).toBe(false)
+    expect(mem.decoded).toEqual(['click', 'kick'])
+    expect(hook.result.current.playlist).toEqual([])
+    expect(saved()).toEqual([])
+    expect([...mem.db.keys()].filter((k) => k.startsWith('mt_files_u1:ch:'))).toEqual([])
+    expect(hook.result.current.isLoading).toBe(false)
+  })
+
   it('no computador nada disso: a música de 2 horas abre faixa por faixa e nenhuma marca é gravada', async () => {
     setDevice(MAC_CHROME, 0)
     seed([HUGE])

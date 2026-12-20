@@ -821,6 +821,15 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
     // de uma sessão que caiu no meio (src/lib/stagedStems.ts).
     const putStagedStem = (file: File) => putStaged(DB_KEY_FILES, fileKey, file);
     const discardStagedStems = (ids: readonly string[]) => discardStaged(DB_KEY_FILES, fileKey, ids);
+    // As separações que estão no repertório salvo, lidas do aparelho: a Separação abre pela tela inicial
+    // com o motor desligado, e o botão dela precisa saber se a música já foi levada.
+    const savedSeparationIds = async (): Promise<string[]> => {
+        const list = await get<SavedSong[]>(DB_KEY_META);
+        return (Array.isArray(list) ? list : []).flatMap((s) => {
+            const link = sanitizeSeparationLink(s?.separation);
+            return link ? [link.id] : [];
+        });
+    };
     const { settings, updateSetting } = useSettings();
     // Pra volta dos pans antigos na restauração (Ruling I1-rota), que roda fora da renderização:
     // se o aparelho veio do pan automático ligado e como gravar a saída nova.
@@ -2950,8 +2959,12 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
     // `files`: o FileList do seletor ou uma lista (vazia quando as faixas já estão no aparelho, storedStems).
     // `onProgress(feitas, total)` (v1.4.27, item 6): o andamento da decodificação, pra Biblioteca mostrar
     // "Preparando as multitracks (3 de 9)..."; (0 de N) no começo e uma a mais por faixa, também a que falha.
-    const loadFilesNow = async (files: FileList | readonly File[], overrideSongName?: string, coverImage?: string, songMarkers?: Marker[], overrideOriginalKey?: string | null, overrideBpm?: number, meta?: { artist?: string; lyrics?: string | null; lyricsSynced?: string | null; chords?: string | null; sourceId?: string; timeSignature?: TimeSignature | null; separation?: SeparationLink; channelStates?: readonly (ChannelStartState | undefined)[]; storedStems?: readonly { id: string; name: string }[]; onProgress?: (done: number, total: number) => void; onTooBig?: () => void }): Promise<boolean> => {
+    // `signal` (LEVAR PRO MULTITRACKS): cancelado na fila ou no meio de abrir, a música não entra e nada
+    // dela fica no aparelho; depois que ela entra, não vale mais.
+    const loadFilesNow = async (files: FileList | readonly File[], overrideSongName?: string, coverImage?: string, songMarkers?: Marker[], overrideOriginalKey?: string | null, overrideBpm?: number, meta?: { artist?: string; lyrics?: string | null; lyricsSynced?: string | null; chords?: string | null; sourceId?: string; timeSignature?: TimeSignature | null; separation?: SeparationLink; channelStates?: readonly (ChannelStartState | undefined)[]; storedStems?: readonly { id: string; name: string }[]; onProgress?: (done: number, total: number) => void; onTooBig?: () => void; signal?: AbortSignal }): Promise<boolean> => {
         if (!audioCtxRef.current || !masterGainRef.current) return false;
+        const cancelled = () => meta?.signal?.aborted === true;
+        if (cancelled()) return false;
         const timeSignature = sanitizeTimeSignature(meta?.timeSignature) ?? undefined;
         const separation = sanitizeSeparationLink(meta?.separation);
         // Perfil de pouca memória (celular e iPad, T3): a montagem por família, uma faixa por vez.
@@ -3140,6 +3153,7 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
                     read: async () => {
                         const srcFile = sources.get(p.uuid) ?? null;
                         sources.delete(p.uuid);
+                        if (cancelled()) return null;
                         if (!srcFile) {
                             console.error(`Sem fonte para o stem ${p.idx} (${p.name})`);
                             return null;
@@ -3167,7 +3181,7 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
                 else setTooBigSongs((list) => [...list, songName]);
                 return false;
             }
-        } else for (let i = 0; i < prepared.length; i += BATCH_SIZE) {
+        } else for (let i = 0; i < prepared.length && !cancelled(); i += BATCH_SIZE) {
             const batch = prepared.slice(i, i + BATCH_SIZE);
             const batchPromises = batch.map(async (p) => {
                 if (!audioCtxRef.current || !masterGainRef.current) return null;
@@ -3229,6 +3243,13 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
             results.push(...batchResults);
         }
         const newChannels: Channel[] = results.filter((ch): ch is Channel => ch !== null);
+
+        // Cancelada: o que já abriu sai do grafo, e o registro provisório e as faixas, do aparelho.
+        if (cancelled()) {
+            for (const ch of newChannels) { ch.gainNode.disconnect(); ch.pannerNode.disconnect(); }
+            await undo();
+            return false;
+        }
 
         // Se NADA decodificou (arquivos corrompidos ou cache offline quebrado),
         // desfaz o registro provisório (arquivos + meta) pra não deixar uma música
@@ -3617,7 +3638,9 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
     // pré-contagem, a troca espera a parada. O canal novo herda volume, mudo, solo e pan do canal do
     // mesmo papel que sai e, com a ordem arrastada à mão, o lugar dele (sep-1 I4 e M6). O click do
     // app sem rota própria pro Click entra mudo (Ruling SEP-metronomo-X1).
-    const replaceAppChannel = async (songId: string, names: readonly string[] | ((name: string) => boolean), file: File): Promise<Channel | null> => {
+    // `onWaiting`: o canal novo está pronto e só a troca espera a parada (quem pediu não precisa ficar
+    // olhando até o fim da música).
+    const replaceAppChannel = async (songId: string, names: readonly string[] | ((name: string) => boolean), file: File, opts?: { onWaiting?(): void }): Promise<Channel | null> => {
         if (!playlistRef.current.some((s) => s.id === songId)) return null;
         const prepared = await prepareChannel(file);
         if (!prepared) return null;
@@ -3625,7 +3648,10 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         const wanted = (name: string) => (listed ? listed.has(name) : (names as (name: string) => boolean)(name));
         const isClick = resolveChannelRole(prepared) === 'click';
         // Daqui até a gravação não há await: a VS parada agora continua parada na troca.
-        if (engineBusy()) await whenVsQuiet();
+        if (engineBusy()) {
+            opts?.onWaiting?.();
+            await whenVsQuiet();
+        }
         let newChannel: Channel = prepared;
         let gone: Channel[] = [];
         let grew = false;
@@ -5187,6 +5213,7 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         loadFiles,
         putStagedStem,
         discardStagedStems,
+        savedSeparationIds,
         isLoading,
         isRestoring,
         unfinishedSongs,

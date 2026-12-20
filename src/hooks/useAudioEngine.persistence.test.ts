@@ -1345,6 +1345,64 @@ describe('separação no palco', () => {
     expect(saved()[0]).not.toHaveProperty('separation')
   })
 
+  // LEVAR PRO MULTITRACKS (2026-12-20): a janela da Separação tem Cancelar também com o palco abrindo as
+  // faixas, e o cancelado não deixa nada: nem a música, nem registro, nem arquivo.
+  it('loadFiles com o sinal cancelado no meio: a música não entra e nada dela fica no aparelho', async () => {
+    for (const toque of [true, false]) {
+      vi.stubGlobal('matchMedia', (q: string) => ({ matches: toque && q.includes('coarse'), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }))
+      mem.db.clear()
+      const { result, unmount } = await openApp()
+      await act(async () => { await result.current.loadFiles([new File(['GTR'], 'GTR.wav', { type: 'audio/wav' })], 'De antes') })
+      const arquivos = () => [...mem.db.keys()].filter((k) => k.includes(':ch:')).sort()
+      const antes = arquivos()
+      const stored: { id: string; name: string }[] = []
+      for (const n of ['Vocais.wav', 'Bateria.wav', 'Baixo.wav']) {
+        let id = ''
+        await act(async () => { id = await result.current.putStagedStem(new File([n], n, { type: 'audio/wav' })) })
+        stored.push({ id, name: n })
+      }
+      const ctrl = new AbortController()
+      const feitas: number[] = []
+      let ok: unknown = null
+      await act(async () => {
+        ok = await result.current.loadFiles(NO_FILES, 'Separada', undefined, undefined, null, undefined, {
+          separation: { id: 'sep_c', createdAt: 1 }, storedStems: stored, signal: ctrl.signal,
+          onProgress: (done) => { feitas.push(done); if (done === 1) ctrl.abort() },
+        })
+      })
+      expect(ok).toBe(false)
+      expect(result.current.playlist.map((s) => s.name)).toEqual(['De antes'])
+      expect(saved().map((s) => s.name)).toEqual(['De antes'])
+      expect(arquivos()).toEqual(antes)
+      expect(result.current.isLoading).toBe(false)
+      // Uma por vez (celular e iPad): cancelou, as outras nem são abertas.
+      if (toque) expect(feitas).toEqual([0, 1])
+      unmount()
+    }
+  })
+
+  it('loadFiles cancelado antes da vez dele na fila: não começa, e nada é gravado no repertório', async () => {
+    const { result } = await openApp()
+    const ctrl = new AbortController()
+    ctrl.abort()
+    resetWrites()
+    let ok: unknown = null
+    await act(async () => { ok = await result.current.loadFiles(NO_FILES, 'Separada', undefined, undefined, null, undefined, { storedStems: [{ id: 'x', name: 'Vocais.wav' }], signal: ctrl.signal }) })
+    expect(ok).toBe(false)
+    expect(mem.metaWrites).toHaveLength(0)
+    expect(result.current.playlist).toEqual([])
+  })
+
+  // A Separação abre pela tela inicial com o motor desligado: o botão NO REPERTÓRIO lê o que está salvo.
+  it('savedSeparationIds lê do aparelho as separações do repertório salvo, sem ligar o motor', async () => {
+    seed(v1, { ...sepSong, separation: { id: 'sep_salva', createdAt: 5 } })
+    const hook = renderHook(() => useAudioEngine('u1'))
+    await expect(hook.result.current.savedSeparationIds()).resolves.toEqual(['sep_salva'])
+    expect(hook.result.current.isReady).toBe(false)
+    mem.db.clear()
+    await expect(hook.result.current.savedSeparationIds()).resolves.toEqual([])
+  })
+
   it('replaceAppChannel troca o Click gerado pelo Metrônomo e marca clickRemoved', async () => {
     seed(sepSong)
     const { result } = await openApp()
