@@ -24,10 +24,31 @@ Apagar `SEPARATION_ENGINE` em Production e publicar de novo. O Replicate volta n
 
 ## Custo
 
-| | MVSEP | Replicate hoje |
+| | MVSEP | Replicate hoje (medido) |
 |---|---|---|
-| Música de 5 minutos | US$ 0,075 | cerca de US$ 0,012 |
-| Pro usando as 50 do mês | cerca de R$ 21 | cerca de R$ 3,40 |
-| Studio usando as 150 | cerca de R$ 64 | cerca de R$ 10 |
+| Por separação | cerca de R$ 0,43 (música de 5 minutos) | R$ 0,28 em média |
+| Pro usando as 50 do mês | cerca de R$ 21 | cerca de R$ 14 |
+| Studio usando as 150 | cerca de R$ 64 | cerca de R$ 42 |
 
-Dólar a R$ 5,68. O do Replicate é a média que a página do modelo mostra.
+Dólar a R$ 5,68. O do Replicate saiu de Custos de IA em 2026-12-20: 22 separações de 6 faixas, R$ 6,15, com 3 min 48 s de processamento em média. A estimativa antiga (US$ 0,012, da página do modelo) estava errada pra menos.
+
+## Teste de ponta a ponta no Preview (2026-12-20)
+
+Gravação "Not Alone" (Fredy V, CC-BY 4.0), 60 segundos, com os canais originais como gabarito. Nota em dB de SDR, maior é melhor.
+
+| Canal | Motor atual (6 faixas) | BS Roformer SW (6) | SC-Former (4) |
+|---|---|---|---|
+| Voz | 9,1 | 14,1 | 14,2 |
+| Bateria | 10,4 | 12,5 | 12,7 |
+| Baixo | 13,0 | 15,2 | 16,3 |
+| Guitarra | 2,5 | 7,2 | |
+| Piano | 0,8 | 8,8 | |
+| Outros | 0,9 | 8,1 | 10,6 |
+| Média | 6,1 | 11,0 | 13,5 |
+
+A gravação é pública: pode ter entrado no treino de algum dos modelos. "Outros" em 4 faixas inclui guitarra e piano.
+
+- Tempo, do pedido às faixas no R2: 45 s em 6 faixas, 40 s em 4.
+- A reserva funcionou duas vezes sem querer, antes das correções do código do trabalho: o Replicate assumiu e o usuário só veria a separação demorar mais.
+- "Baixar em WAV" conferido: WAV de 16 bits, 44,1 kHz.
+- Custo no admin: R$ 0,09 por minuto de música, nos dois modelos.
