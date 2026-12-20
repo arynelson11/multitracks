@@ -8,7 +8,7 @@ const el = (html: string): Element => {
   return document.body.querySelector('[data-x]') ?? document.body.firstElementChild ?? document.body
 }
 const act = (key: string, target: Element | null = document.body, over: Partial<KeyboardEvent> = {}) =>
-  deskKeyAction({ key, target, repeat: false, altKey: false, ctrlKey: false, metaKey: false, isComposing: false, defaultPrevented: false, ...over })
+  deskKeyAction({ key, target, altKey: false, ctrlKey: false, metaKey: false, isComposing: false, defaultPrevented: false, ...over })
 
 afterEach(() => { cleanup(); document.body.innerHTML = '' })
 
@@ -53,14 +53,12 @@ describe('atalhos da mesa', () => {
     }
   })
 
-  it('ignora Ctrl, Cmd, Alt, acento no meio e evento já tratado; segurar a tecla só repete setas e zoom', () => {
+  it('ignora Ctrl, Cmd, Alt, acento no meio e evento já tratado', () => {
     expect(act('c', document.body, { metaKey: true })).toBeNull()
     expect(act('s', document.body, { ctrlKey: true })).toBeNull()
     expect(act('m', document.body, { altKey: true })).toBeNull()
     expect(act('c', document.body, { isComposing: true })).toBeNull()
     expect(act('c', document.body, { defaultPrevented: true })).toBeNull()
-    for (const key of [' ', 'c', 'k', 'm', 's', 'z']) expect(act(key, document.body, { repeat: true }), key).toBeNull()
-    for (const key of ['ArrowLeft', 'ArrowDown', '+', '-']) expect(act(key, document.body, { repeat: true }), key).not.toBeNull()
   })
 })
 
@@ -74,6 +72,15 @@ describe('useDeskKeys', () => {
     rerender({ on: false })
     fireEvent.keyDown(document.body, { key: ' ' })
     expect(run).toHaveBeenCalledTimes(1)
+  })
+
+  it('segurar a tecla só repete setas e zoom; o Espaço segurado não repete nem rola a página', () => {
+    const run = vi.fn()
+    renderHook(() => useDeskKeys(run, true))
+    for (const key of [' ', 'c', 'k', 'm', 's', 'z']) expect(fireEvent.keyDown(document.body, { key, repeat: true }), key).toBe(false)
+    expect(run).not.toHaveBeenCalled()
+    for (const key of ['ArrowLeft', 'ArrowDown', '+', '-']) fireEvent.keyDown(document.body, { key, repeat: true })
+    expect(run).toHaveBeenCalledTimes(4)
   })
 
   it('soltar o Espaço em cima de um botão não aperta o botão', () => {

@@ -8,7 +8,7 @@ export type DeskKeyAction =
   | 'toggle' | 'start' | 'end' | 'loop' | 'click' | 'mute' | 'solo' | 'fit' | 'escape'
   | 'trackUp' | 'trackDown' | 'barBack' | 'barForward' | 'zoomIn' | 'zoomOut'
 
-type DeskKeyEvent = Pick<KeyboardEvent, 'key' | 'repeat' | 'altKey' | 'ctrlKey' | 'metaKey' | 'isComposing' | 'defaultPrevented'> & { target: EventTarget | null }
+type DeskKeyEvent = Pick<KeyboardEvent, 'key' | 'altKey' | 'ctrlKey' | 'metaKey' | 'isComposing' | 'defaultPrevented'> & { target: EventTarget | null }
 
 const KEYS: Readonly<Record<string, DeskKeyAction>> = {
   ' ': 'toggle', enter: 'start', home: 'start', end: 'end', c: 'loop', k: 'click', m: 'mute', s: 'solo', z: 'fit', escape: 'escape',
@@ -30,7 +30,7 @@ export function deskKeyAction(e: DeskKeyEvent): DeskKeyAction | null {
   if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return null
   const key = e.key.toLowerCase()
   const action = Object.hasOwn(KEYS, key) ? KEYS[key] : null
-  if (!action || (e.repeat && !REPEATS.has(action))) return null
+  if (!action) return null
   const target = e.target instanceof Element ? e.target : null
   if (target?.closest(MODAL)) return null
   if (action === 'escape') return action
@@ -48,7 +48,10 @@ export function useDeskKeys(run: (action: DeskKeyAction) => boolean | void, enab
     if (!enabled) return
     const down = (e: KeyboardEvent) => {
       const action = deskKeyAction(e)
-      if (action && latest.current(action) !== false) e.preventDefault()
+      if (!action) return
+      // Segurada, a tecla não repete a ação, mas também não rola a página (o Espaço rolaria).
+      if (e.repeat && !REPEATS.has(action)) e.preventDefault()
+      else if (latest.current(action) !== false) e.preventDefault()
     }
     // O Espaço é sempre tocar e pausar, mesmo com um botão em foco (o Enter aperta o botão).
     const up = (e: KeyboardEvent) => {

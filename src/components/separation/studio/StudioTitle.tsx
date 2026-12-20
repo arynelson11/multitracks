@@ -24,7 +24,7 @@ const ARTIST =
   'min-w-0 overflow-hidden whitespace-nowrap group-data-[fit=1]/artist:text-ps-sm group-data-[fit=3]/artist:hidden ' +
   'group-data-[fit=2]/artist:max-h-[2.3em] group-data-[fit=2]/artist:text-ps-micro group-data-[fit=2]/artist:leading-[1.15] group-data-[fit=2]/artist:whitespace-normal'
 const SAVE =
-  'relative -mx-1 -my-3.5 inline-flex min-h-ps-touch min-w-ps-touch shrink-0 items-center gap-1 rounded-ps-sm px-1 text-left leading-tight focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ps-or'
+  'relative -mx-1 inline-flex min-h-ps-touch min-w-ps-touch items-center gap-1 rounded-ps-sm px-1 text-left leading-tight focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ps-or'
 
 /**
  * O nome da música, o artista e o estado da gravação. Tudo grava sozinho; tocar no estado grava na hora, e
@@ -44,7 +44,7 @@ export function StudioTitle({ songName, artist, save, onSave }: StudioTitleProps
         <button
           type="button" data-save-state={save} onClick={onSave} aria-busy={save === 'salvando' || undefined}
           title={failed ? DESK_COPY.saveFailed : save === 'salvando' ? DESK_COPY.savingTitle : DESK_COPY.savedTitle}
-          className={cx(SAVE, failed ? 'shrink text-ps-alert' : save === 'salvo' ? 'text-ps-moss-hi' : 'text-ps-mut')}
+          className={cx(SAVE, failed ? '-my-1.5 text-ps-alert' : cx('-my-3.5 shrink-0', save === 'salvo' ? 'text-ps-moss-hi' : 'text-ps-mut'))}
         >
           {save === 'salvo' && <Icon name="check" className="size-3 [stroke-width:3]" />}
           {save === 'salvando' && <Loader2 aria-hidden="true" className="size-3 animate-spin motion-reduce:animate-none" />}

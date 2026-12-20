@@ -22,7 +22,7 @@ export interface TransportButtonProps {
 const BASE =
   'flex flex-col items-center justify-center gap-[5px] rounded-ps-lg select-none transition-[background-color,box-shadow,color,scale] duration-150 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ps-or disabled:pointer-events-none disabled:opacity-35'
 const PLACES = {
-  barra: 'h-[54px] min-w-[58px] px-2 max-[1020px]:min-w-[50px] short:size-ps-touch short:min-w-ps-touch short:px-0',
+  barra: 'h-[54px] min-w-[58px] px-2 max-[1100px]:min-w-[50px] short:size-ps-touch short:min-w-ps-touch short:px-0',
   baixo: 'h-[50px] min-w-ps-touch px-1',
 } as const
 const ON = 'bg-ps-or-soft text-ps-or inset-ring inset-ring-ps-or-line'

@@ -21,7 +21,7 @@ export interface DeskDisplayProps {
   onKey(): void
 }
 
-const CELL = 'flex min-w-0 flex-col items-center justify-center gap-[5px] px-[13px] max-[1020px]:px-2.5 max-[900px]:w-auto max-[900px]:flex-1 compact:px-1 short:w-auto short:flex-none short:px-[11px]'
+const CELL = 'flex min-w-0 flex-col items-center justify-center gap-[5px] px-[13px] max-[1100px]:px-2.5 max-[900px]:w-auto max-[900px]:flex-1 compact:px-1 short:w-auto short:flex-none short:px-[11px]'
 const LINE = 'border-l border-ps-line'
 const SMALL = 'text-ps-micro leading-none font-bold tracking-[0.08em] whitespace-nowrap text-ps-mut max-[380px]:tracking-[0.02em]'
 const NUMBER = 'ps-num text-[17px] leading-none font-bold tracking-[-0.02em] text-ps-bone short:text-[15px]'
@@ -58,11 +58,11 @@ export function DeskDisplay(p: DeskDisplayProps) {
       role="group" aria-label={DESK_COPY.display} data-studio-display=""
       className="flex h-14 items-stretch rounded-[13px] bg-ps-ink-0 shadow-[inset_0_3px_10px_color-mix(in_srgb,var(--color-ps-ink-0)_70%,transparent),0_1px_0_var(--color-ps-line)] inset-ring inset-ring-ps-line-2 max-[900px]:flex-1 compact:h-12 short:h-ps-touch short:flex-none"
     >
-      <div className={cx(CELL, 'w-[92px] max-[1020px]:w-[78px] short:w-[78px]')}>
+      <div className={cx(CELL, 'w-[92px] max-[1100px]:w-[78px] short:w-[78px]')}>
         <b ref={position} data-display-position="" className="ps-num text-[25px] leading-none font-extrabold tracking-[-0.02em] text-ps-bone compact:text-[21px] max-[350px]:text-[17px] short:text-[19px]" />
         <small className={SMALL}>{DESK_COPY.position}</small>
       </div>
-      <div className={cx(CELL, LINE, 'w-[92px] max-[1020px]:w-[82px] short:w-[84px]')}>
+      <div className={cx(CELL, LINE, 'w-[92px] max-[1100px]:w-[82px] short:w-[84px]')}>
         <b ref={time} data-display-time="" className={cx(NUMBER, 'compact:text-[15px] max-[350px]:text-[13px]')} />
         <small className={SMALL}>{DESK_COPY.time}</small>
       </div>

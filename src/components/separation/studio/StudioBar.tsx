@@ -32,7 +32,7 @@ export interface StudioBarProps {
 const BAR =
   'grid min-h-[74px] grid-cols-[minmax(0,1fr)_auto_minmax(min-content,1fr)] items-center gap-3.5 border-b border-ps-line bg-ps-ink-0 py-[9px] pt-[max(9px,env(safe-area-inset-top))] pr-[max(16px,env(safe-area-inset-right))] pl-[max(16px,env(safe-area-inset-left))] ' +
   'max-[1440px]:grid-cols-[minmax(0,1fr)_auto_auto] max-[900px]:grid-cols-[minmax(0,1fr)_auto] max-[900px]:gap-x-3 max-[900px]:gap-y-2.5 max-[900px]:px-3 max-[900px]:pb-2.5 ' +
-  'compact:min-h-0 compact:px-2.5 compact:pb-2 short:min-h-0 short:grid-cols-[minmax(0,1fr)_auto_auto] short:gap-2.5 short:py-[5px] short:pr-[max(12px,env(safe-area-inset-right))] short:pl-[max(12px,env(safe-area-inset-left))]'
+  'compact:min-h-0 compact:px-2.5 compact:pt-[max(6px,env(safe-area-inset-top))] compact:pb-2 short:min-h-0 short:grid-cols-[minmax(0,1fr)_auto_auto] short:gap-2.5 short:py-[5px] short:pr-[max(12px,env(safe-area-inset-right))] short:pl-[max(12px,env(safe-area-inset-left))]'
 const MIDDLE = 'flex items-center gap-3.5 max-[900px]:col-span-full max-[900px]:row-start-2 short:col-span-1 short:col-start-2 short:row-start-1 short:gap-2'
 const LONG = 'max-[1220px]:hidden max-[900px]:inline compact:hidden short:hidden'
 const SHORT = 'hidden max-[1220px]:inline max-[900px]:hidden compact:inline short:inline'

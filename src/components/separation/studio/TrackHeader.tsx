@@ -91,9 +91,9 @@ export function TrackHeader(p: TrackHeaderProps) {
           </button>
         </span>
       </div>
-      <div className={cx('relative flex items-center gap-2', dim)}>
+      <div className={cx('pointer-events-none relative flex items-center gap-2 *:pointer-events-auto', dim)}>
         <VolumeRail label={DESK_COPY.volume(label)} gain={mix.volume} readLevel={() => p.readLevel(id)} frame={p.frame} onChange={(volume) => p.onMix(id, { volume })} className={cx('min-w-0 flex-1', low ? 'h-[25px]' : 'h-7')} />
-        <span data-track-value="" aria-hidden="true" className="ps-num w-[34px] shrink-0 text-right text-ps-sm leading-none font-medium text-ps-mut max-[900px]:hidden">{panShown ? panText(mix.pan) : dbLabel(mix.volume)}</span>
+        <span data-track-value="" aria-hidden="true" className="ps-num pointer-events-none! w-[34px] shrink-0 text-right text-ps-sm leading-none font-medium text-ps-mut max-[900px]:hidden">{panShown ? panText(mix.pan) : dbLabel(mix.volume)}</span>
         <PanDial label={DESK_COPY.pan(label)} pan={mix.pan} onChange={setPan} className={cx('compact:hidden', low ? 'size-[25px]' : 'size-8 p-0.5')} />
         <button
           type="button" data-track-download="" aria-label={p.downloading ? DESK_COPY.downloading(label) : DESK_COPY.downloadTrack(label)} aria-busy={p.downloading || undefined}
