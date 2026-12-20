@@ -26,9 +26,9 @@ const TONES = {
   on: 'bg-ps-or-soft text-ps-or inset-ring-ps-or-line',
 } as const
 
-function Pill({ icon, text, title, pressed, tone, onPress }: { icon: ReactNode; text: string; title?: string; pressed?: boolean; tone: keyof typeof TONES; onPress(): void }) {
+function Pill({ icon, text, title, pressed, tone, tool, onPress }: { icon: ReactNode; text: string; title?: string; pressed?: boolean; tone: keyof typeof TONES; tool?: StudioTool; onPress(): void }) {
   return (
-    <button type="button" aria-pressed={pressed} title={title} onClick={onPress} className={PILL}>
+    <button type="button" data-tool-button={tool} aria-pressed={pressed} title={title} onClick={onPress} className={PILL}>
       <span className={cx(FACE, TONES[tone])}>{icon}{text}</span>
     </button>
   )
@@ -73,7 +73,7 @@ export function LensRow({ view, tool, locked, onTool }: LensRowProps) {
       </div>
       <div role="group" aria-label={DESK_COPY.tools} className="flex shrink-0 items-center gap-2">
         {tools.map((t) => (
-          <Pill key={t.id} icon={locked[t.id] ? <Lock aria-hidden="true" className={SMALL} /> : t.icon} text={t.text} title={locked[t.id] ? t.lockedTitle : undefined} pressed={tool === t.id} tone={tool === t.id ? 'on' : 'off'} onPress={() => onTool(t.id)} />
+          <Pill key={t.id} tool={t.id} icon={locked[t.id] ? <Lock aria-hidden="true" className={SMALL} /> : t.icon} text={t.text} title={locked[t.id] ? t.lockedTitle : undefined} pressed={tool === t.id} tone={tool === t.id ? 'on' : 'off'} onPress={() => onTool(t.id)} />
         ))}
       </div>
     </div>

@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react'
 import { cx } from '../../ui'
 import { Icon } from '../../stage/icons'
 import type { IconName } from '../../stage/iconNames'
+import type { StudioTool } from './contracts'
 import { DESK_COPY } from './studioCopy'
 
 export interface TransportButtonProps {
@@ -16,6 +17,8 @@ export interface TransportButtonProps {
   disabled?: boolean
   /** `barra`: em cima, com caixa. `baixo`: a barra do celular, sem caixa. */
   place: 'barra' | 'baixo'
+  /** Abre uma ferramenta: o foco volta pra ele quando ela fecha. */
+  tool?: StudioTool
   onPress(): void
 }
 
@@ -29,9 +32,9 @@ const ON = 'bg-ps-or-soft text-ps-or inset-ring inset-ring-ps-or-line'
 const OFF = { barra: 'bg-ps-s1 text-ps-bone inset-ring inset-ring-ps-line hover:inset-ring-ps-line-2', baixo: 'text-ps-bone' } as const
 
 /** COMEÇO, LOOP, CLICK e, no celular, GUIA e BAIXAR: desenho em cima, nome embaixo. */
-export function TransportButton({ icon, text, label, title, pressed, busy = false, disabled, place, onPress }: TransportButtonProps) {
+export function TransportButton({ icon, text, label, title, pressed, busy = false, disabled, place, tool, onPress }: TransportButtonProps) {
   return (
-    <button type="button" aria-label={label} title={title} aria-pressed={pressed} aria-busy={busy || undefined} disabled={disabled} onClick={onPress} className={cx(BASE, PLACES[place], pressed ? ON : OFF[place])}>
+    <button type="button" data-tool-button={tool} aria-label={label} title={title} aria-pressed={pressed} aria-busy={busy || undefined} disabled={disabled} onClick={onPress} className={cx(BASE, PLACES[place], pressed ? ON : OFF[place])}>
       {busy ? <Loader2 aria-hidden="true" className="size-5 animate-spin motion-reduce:animate-none" /> : typeof icon === 'string' ? <Icon name={icon as IconName} /> : icon}
       <span aria-hidden="true" className={cx('text-ps-micro leading-none font-bold tracking-[0.08em] max-[380px]:tracking-[0.02em]', pressed ? 'text-ps-or' : 'text-ps-mut', place === 'barra' && 'short:hidden')}>{text}</span>
     </button>

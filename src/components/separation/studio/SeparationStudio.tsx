@@ -75,6 +75,12 @@ function Desk({ session, plan, isAdmin, stage, ad, onBlocked, onBack, onPlayingC
     if (tool !== t && locked[t]) { onBlocked(feature[t]); return }
     setTool(tool === t ? null : t)
   }
+  const closeTool = () => {
+    const inside = document.activeElement?.closest('[data-studio-tool]')
+    setTool(null)
+    // Quem fechou pelo teclado volta pro botão que abriu (o que está à vista: em cima ou na barra do celular).
+    if (inside) [...document.querySelectorAll<HTMLElement>(`[data-tool-button="${tool}"]`)].find((b) => b.getClientRects().length > 0)?.focus()
+  }
 
   const transport = useDeskTransport({
     session, view, spans,
@@ -111,7 +117,7 @@ function Desk({ session, plan, isAdmin, stage, ad, onBlocked, onBack, onPlayingC
     toggle: transport.toggle, start: transport.toStart, end: transport.toEnd, loop: transport.toggleLoop, click: transport.toggleClick, fit: view.fit,
     mute: () => flip('muted'), solo: () => flip('soloed'), trackUp: () => pickNext(-1), trackDown: () => pickNext(1),
     barBack: () => transport.step(-1), barForward: () => transport.step(1), zoomIn: () => view.zoomBy(0.1), zoomOut: () => view.zoomBy(-0.1),
-    escape: () => { if (tool === null) return false; setTool(null) },
+    escape: () => { if (tool === null) return false; closeTool() },
   }
   useDeskKeys((action) => KEYS[action](), !sending)
 
@@ -137,7 +143,7 @@ function Desk({ session, plan, isAdmin, stage, ad, onBlocked, onBack, onPlayingC
         />
         {tool && (
           <div data-studio-tool={tool} className={SLOT}>
-            <ToolPanel tool={tool} session={session} plan={plan} isAdmin={isAdmin} onBlocked={onBlocked} onClose={() => setTool(null)} />
+            <ToolPanel tool={tool} session={session} plan={plan} isAdmin={isAdmin} onBlocked={onBlocked} onClose={closeTool} />
           </div>
         )}
       </div>

@@ -129,6 +129,19 @@ describe('transporte e teclado', () => {
   })
 })
 
+describe('fechar a ferramenta pelo teclado', () => {
+  it('devolve o foco pro botão que abriu', () => {
+    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList)
+    open()
+    fireEvent.click(button('BAIXAR'))
+    const inside = document.createElement('input')
+    document.querySelector('[data-studio-tool]')!.append(inside)
+    inside.focus()
+    fireEvent.keyDown(inside, { key: 'Escape' })
+    expect(document.activeElement).toBe(button('BAIXAR'))
+  })
+})
+
 describe('o ciclo do LOOP', () => {
   const cycleOf = () => vi.mocked(engine().setCycle).mock.lastCall![0]
 

@@ -109,7 +109,7 @@ export function TrackArea({ session, view, scroller, corner, transport, spans, s
             </div>
             <div className="relative flex h-(--sections) items-center justify-between border-b border-ps-ink-0 pl-4 compact:pl-3">
               <span className="ps-label compact:tracking-[0.06em]">{DESK_COPY.sections}</span>
-              <button type="button" aria-label={DESK_COPY.addSection} title={DESK_COPY.addSection} onClick={onAddSection} className="group/add absolute right-1.5 bottom-0 grid size-ps-touch place-items-center text-ps-mut focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ps-or compact:-right-0">
+              <button type="button" aria-label={DESK_COPY.addSection} title={DESK_COPY.addSection} onClick={onAddSection} className="group/add absolute right-1.5 bottom-0 grid size-ps-touch place-items-center text-ps-mut focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ps-or compact:right-0">
                 <span className="absolute bottom-[3px] grid h-[26px] w-8 place-items-center rounded-[7px] group-hover/add:bg-ps-s3 group-hover/add:text-ps-bone short:bottom-0"><Icon name="plus" className="size-[15px]" /></span>
               </button>
             </div>

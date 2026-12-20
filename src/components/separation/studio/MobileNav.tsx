@@ -26,8 +26,8 @@ export function MobileNav({ transport, audio, clickBusy, tool, locked, onTool }:
       <TransportButton place="baixo" icon="loop" text={DESK_COPY.loop} label="Loop" title={DESK_COPY.loopTitle} pressed={transport.loopOn} disabled={empty} onPress={transport.toggleLoop} />
       <DeskPlay place="baixo" playing={audio.playing} waiting={audio.waiting} progress={audio.progress} onToggle={transport.toggle} />
       <TransportButton place="baixo" icon="metro" text={DESK_COPY.click} label="Click" title={DESK_COPY.clickTitle} pressed={transport.clickOn} busy={clickBusy} disabled={empty} onPress={transport.toggleClick} />
-      <TransportButton place="baixo" icon={locked.guia ? <Lock aria-hidden="true" className="size-5" /> : <Megaphone aria-hidden="true" className="size-5" />} text={DESK_COPY.guideShort} label="Voz guia" title={locked.guia ? DESK_COPY.guideLocked : 'Voz guia'} pressed={tool === 'guia'} onPress={() => onTool('guia')} />
-      <TransportButton place="baixo" icon={locked.baixar ? <Lock aria-hidden="true" className="size-5" /> : <Download aria-hidden="true" className="size-5" />} text={DESK_COPY.download} label="Baixar" title={locked.baixar ? DESK_COPY.downloadLocked : 'Baixar'} pressed={tool === 'baixar'} onPress={() => onTool('baixar')} />
+      <TransportButton place="baixo" tool="guia" icon={locked.guia ? <Lock aria-hidden="true" className="size-5" /> : <Megaphone aria-hidden="true" className="size-5" />} text={DESK_COPY.guideShort} label="Voz guia" title={locked.guia ? DESK_COPY.guideLocked : 'Voz guia'} pressed={tool === 'guia'} onPress={() => onTool('guia')} />
+      <TransportButton place="baixo" tool="baixar" icon={locked.baixar ? <Lock aria-hidden="true" className="size-5" /> : <Download aria-hidden="true" className="size-5" />} text={DESK_COPY.download} label="Baixar" title={locked.baixar ? DESK_COPY.downloadLocked : 'Baixar'} pressed={tool === 'baixar'} onPress={() => onTool('baixar')} />
     </nav>
   )
 }
