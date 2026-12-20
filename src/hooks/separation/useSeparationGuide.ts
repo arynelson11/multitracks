@@ -1,9 +1,10 @@
 // As marcações da separação aberta (seções e dinâmicas) e o canal de voz guia feito com elas. Marcar
-// gruda no tempo da agulha; a voz só se ouve no canal, e mudar uma marcação avisa que falta atualizar.
+// gruda no tempo da agulha, e a seção detectada, no "1"; a voz só se ouve no canal, e mudar uma
+// marcação avisa que falta atualizar.
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { VOICE_COPY } from '../../components/separation/toolsCopy'
 import type { Analyst } from '../../lib/separation/analysis'
-import { snapToBeat, type TimelineGrid } from '../../lib/separation/timeline'
+import { isSectionCue, snapToBar, snapToBeat, type TimelineGrid } from '../../lib/separation/timeline'
 import { GUIDE_ID } from '../../lib/separation/tracks'
 import { parseCueTime, renderVoiceGuideWav, voiceSourceTrack, type GuideAudio, type GuideCueOption, type VoiceCue } from '../../lib/separation/voiceGuide'
 import { engineReaches, sized, type SeparationTracks } from './useSeparationTracks'
@@ -110,7 +111,7 @@ export function useSeparationGuide(i: { initial: readonly VoiceCue[]; bpm: strin
       const buffer = source ? engine.bufferOf(source.id) : null
       if (!buffer) throw new Error(source ? VOICE_COPY.waitTracks : 'Sem faixas para analisar')
       const found = await analyst.cues(buffer, bpm)
-      setCues(found.map((c) => ({ ...c, time: snapToBeat(c.time, grid, duration) })).sort(byTime))
+      setCues(found.map((c) => ({ ...c, time: (isSectionCue(c) ? snapToBar : snapToBeat)(c.time, grid, duration) })).sort(byTime))
     } catch (e) {
       console.error('[Voz guia] a detecção falhou', e)
       setMessage(VOICE_COPY.detectError(e instanceof Error ? e.message : String(e)))

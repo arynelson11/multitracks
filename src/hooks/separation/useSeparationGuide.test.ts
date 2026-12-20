@@ -128,15 +128,15 @@ describe('o tempo digitado', () => {
 })
 
 describe('detectar', () => {
-  it('escuta a voz no BPM da tela e troca as marcações pelas achadas, coladas no tempo e em ordem', async () => {
+  it('escuta a voz no BPM da tela e troca as marcações pelas achadas, em ordem: a seção cola no "1" (no palco o pulo entra nela no compasso), a contagem no tempo', async () => {
     device.seconds.set(stemUrl('vocals'), 17)
     const s = await loaded(marked([cue('velha', 1)]))
     act(() => { void s.guide().detect() })
     expect(s.guide().busy).toBe('detect')
     expect(analyst.searches).toMatchObject([{ seconds: 17, bpm: '98' }])
-    analyst.searches[0].ok([cue('n2', 9.9, 'Refrão'), cue('n1', 1.1, 'Intro')])
+    analyst.searches[0].ok([cue('n2', 9.4, 'Refrão'), cue('n3', 7.1, '1'), cue('n1', 0, 'Intro')])
     await settle()
-    expect(s.list()).toEqual([['Intro', 1.25], ['Refrão', 9.75]])
+    expect(s.list()).toEqual([['Intro', 0], ['1', 7.25], ['Refrão', 10.25]])
     expect(s.guide()).toMatchObject({ busy: null, message: null, pending: true })
   })
 

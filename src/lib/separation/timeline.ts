@@ -75,6 +75,18 @@ export function snapToBeat(t: number, g: TimelineGrid | null, duration: number):
   return clamp(g.firstBar + Math.round((t - g.firstBar) / beat) * beat, 0, duration)
 }
 
+/**
+ * Cola no "1" mais perto, sempre antes do fim. É pra seção que a análise achou: ela mede de 2 em 2
+ * segundos, e uma seção que começa no meio do compasso faria o pulo do palco sair do tempo. O zero da
+ * música não mexe, e sem grade nada gruda.
+ */
+export function snapToBar(t: number, g: TimelineGrid | null, duration: number): number {
+  if (!g || t <= 0) return clamp(t, 0, duration)
+  const bar = barSeconds(g)
+  const last = Math.ceil((duration - g.firstBar) / bar) - 1
+  return Math.max(0, g.firstBar + Math.min(last, Math.round((t - g.firstBar) / bar)) * bar)
+}
+
 /** Setas: o próximo "1", ou o começo deste compasso (do anterior, em cima da linha). Sem grade, 5 segundos. */
 export function stepBar(t: number, dir: 1 | -1, g: TimelineGrid | null, duration: number): number {
   if (!g) return clamp(t + dir * FREE_STEP, 0, duration)

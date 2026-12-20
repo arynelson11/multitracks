@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
   autoLaneHeight, barBeatAt, barSeconds, barStart, beatSeconds, clockText, cycleFromDrag, followScroll, isSectionCue, laneHeightFromZoom,
   laneZoomOf, MAX_PX_PER_SECOND, moveCycle, moveSectionStart, positionText, pxPerSecond, resizeCycle, rulerMarks, scrollForAnchor,
-  sectionAt, sectionSpans, snapToBeat, stepBar, timelineGrid, timelineWidth, zoomOfPxPerSecond, type TimelineGrid,
+  sectionAt, sectionSpans, snapToBar, snapToBeat, stepBar, timelineGrid, timelineWidth, zoomOfPxPerSecond, type TimelineGrid,
 } from './timeline'
 
 // A música do protótipo: 68 BPM em 4/4, o primeiro "1" cheio em 1,2854 s.
@@ -95,6 +95,32 @@ describe('snapToBeat: colar no tempo', () => {
   it('sem grade não gruda em nada, só fica dentro da música', () => {
     expect(snapToBeat(12.345, null, DUR)).toBe(12.345)
     expect(snapToBeat(-1, null, DUR)).toBe(0)
+  })
+})
+
+describe('snapToBar: a seção que a análise achou começa num compasso', () => {
+  it('vai pro "1" mais perto, mesmo a meio compasso dele', () => {
+    const bar = barSeconds(G)
+    const one = barStart(5, G)
+    expect(snapToBar(one + 0.45 * bar, G, DUR)).toBeCloseTo(one, 6)
+    expect(snapToBar(one - 0.45 * bar, G, DUR)).toBeCloseTo(one, 6)
+    expect(snapToBar(one + 0.55 * bar, G, DUR)).toBeCloseTo(barStart(6, G), 6)
+  })
+
+  it('o zero da música não mexe, e ninguém passa do último "1" antes do fim', () => {
+    expect(snapToBar(0, G, DUR)).toBe(0)
+    expect(snapToBar(0.1, G, DUR)).toBeCloseTo(G.firstBar, 6)
+    const last = snapToBar(DUR - 0.01, G, DUR)
+    expect(last).toBeLessThan(DUR)
+    expect(barBeatAt(last, G).beat).toBe(1)
+    expect(DUR - last).toBeLessThanOrEqual(barSeconds(G))
+    // Compasso maior que a música: fica no começo.
+    expect(snapToBar(4, { bpm: 60, beatsPerBar: 12, firstBar: 6 }, 5)).toBe(0)
+  })
+
+  it('sem grade fica onde está', () => {
+    expect(snapToBar(12.345, null, DUR)).toBe(12.345)
+    expect(snapToBar(-1, null, DUR)).toBe(0)
   })
 })
 
