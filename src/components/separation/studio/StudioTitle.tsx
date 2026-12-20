@@ -8,7 +8,7 @@ import { DESK_COPY } from './studioCopy'
 
 export interface StudioTitleProps { songName: string; artist: string; save: SaveState; onSave(): void }
 
-/** Passos do nome comprido: uma linha grande, duas menores, duas pequenas e três no mínimo (o último corta). */
+/** Passos do nome comprido: uma linha grande, duas menores, duas pequenas, três no mínimo e, por fim, as linhas que ele precisar (a barra cresce; com mais de seis, corta). */
 const NAME_STEPS = 4
 /** Do artista: menor, menor ainda em duas linhas e, sem lugar nenhum, some (está em Minhas separações). */
 const ARTIST_STEPS = 3
@@ -19,7 +19,7 @@ const NAME =
   'group-data-[fit=1]/name:max-h-[2.3em] group-data-[fit=1]/name:text-[14px] group-data-[fit=1]/name:leading-[1.15] ' +
   'group-data-[fit=2]/name:max-h-[2.3em] group-data-[fit=2]/name:text-[12px] group-data-[fit=2]/name:leading-[1.15] ' +
   'group-data-[fit=3]/name:max-h-[3.4em] group-data-[fit=3]/name:text-ps-sm group-data-[fit=3]/name:leading-[1.12] ' +
-  'group-data-[fit=4]/name:line-clamp-3 group-data-[fit=4]/name:text-ps-sm group-data-[fit=4]/name:leading-[1.12]'
+  'group-data-[fit=4]/name:line-clamp-6 group-data-[fit=4]/name:text-ps-sm group-data-[fit=4]/name:leading-[1.12]'
 const ARTIST =
   'min-w-0 overflow-hidden whitespace-nowrap group-data-[fit=1]/artist:text-ps-sm group-data-[fit=3]/artist:hidden ' +
   'group-data-[fit=2]/artist:max-h-[2.3em] group-data-[fit=2]/artist:text-ps-micro group-data-[fit=2]/artist:leading-[1.15] group-data-[fit=2]/artist:whitespace-normal'
