@@ -149,6 +149,23 @@ describe('TrackLoader', () => {
     expect(t.loader.rate).toBe(rate)
   })
 
+  it('no celular, soltar o áudio no meio da primeira decodificação não prende a taxa cheia pra quando ele voltar', async () => {
+    let soltar!: () => void
+    const preso = new Promise<void>((r) => { soltar = r })
+    let primeira = true
+    const t = setup({ memory: 'celular', decode: async () => { if (primeira) { primeira = false; await preso } return new FakeAudioBuffer(2, 330 * 48000, 48000) } })
+    const ids = ['drums', 'bass', 'guitar', 'piano', 'vocals', 'other']
+    for (const id of ids) t.loader.add(track(id))
+    await flush(3)
+    t.loader.clear()
+    soltar()
+    await flush(3)
+    for (const id of ids) t.loader.add(track(id))
+    await flush(60)
+    expect(t.ready).toHaveLength(6)
+    expect(t.ready.every((r) => r[2] < 48000)).toBe(true)
+  })
+
   it('no celular, a música curta fica na taxa do aparelho', async () => {
     const t = setup({ memory: 'celular', seconds: 60 })
     for (const id of ['drums', 'bass']) t.loader.add(track(id))
