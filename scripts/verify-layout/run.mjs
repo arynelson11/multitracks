@@ -1,13 +1,8 @@
 #!/usr/bin/env node
 // Verificador de texto cortado e de alvos de toque do palco novo (T20), no Chrome headless.
 // Uso: node scripts/verify-layout/run.mjs [--only 1280x800[,1440x900]] [--estado normal[,tom]] [--jobs 3] [--no-build]
-//   sem --estado: 497 combinações (a conta abaixo é de antes; o README tem a tabela de hoje). Nos 8 tamanhos, 36 estados (288): os 11 do palco e das Configurações
-//   da T19, os 2 da tela inicial e 23 dos 24 da faixa C (com os 5 da
-//   manutenção de 2026-11-27). Em 390x844, 23 (a tela inicial, os 20 da faixa C que abrem no celular e
-//   o download-celular, só de celular); em
-//   844x390, a tela inicial (2). O Separador: 4 páginas em 7 tamanhos e 1 janela em 2 (30). A
-//   Biblioteca e os Planos: 8 estados em 5 tamanhos (40, JANELAS_INICIO). A faixa B (login e
-//   Configurações): 10 estados em 1024x740, 1280x800, 1920x1080, 390x844 e 844x390 (50);
+//   sem --estado: 669 combinações, cada estado nos tamanhos dele (`sizesFor`, embaixo); a tabela por
+//   grupo fica no README;
 //   --estado quebrado: só a prova (um botão de largura fixa com texto longo), que tem de falhar
 //   (com --only 390x844, a prova da moldura do celular).
 // Sai com código 1 se alguma combinação falhar (ou não responder). Resultados em scripts/verify-layout/results/.
@@ -38,8 +33,8 @@ const ESTADOS = ['normal', 'contando', 'pads', 'editar', 'livre', 'selo', 'reper
   'familia-aviso', 'familia-aviso-antigo',
   // Demais telas da Parte 3 (faixa C), a mesma lista de telasEstados.ts.
   'metronomo', 'padsnuvem', 'padsnuvem-editar', 'letra', 'cifra', 'teleprompter', 'teleprompter-vazio', 'teleprompter-letra', 'teleprompter-cifra', 'novidades', 'atualizacao', 'atualizacao-web', 'tour', 'tour-centro', 'download', 'download-ajuda', 'download-celular', 'aovivo', 'aovivo-cheio', 'aovivo-erro', 'adminlogin', 'letra-fora', 'padsnuvem-falha', 'padsnuvem-salvando', 'padsnuvem-apagando', 'padsnuvem-apagar-falha',
-  // Separador (Parte 3, faixa D), a mesma lista de telasEstados.ts.
-  'separador-inicio', 'separador-vazio', 'separador-opcoes', 'separador-andamento', 'separador-publicar',
+  // Em volta da tela da Separação, a mesma lista de telasEstados.ts.
+  'separador-inicio', 'separador-vazio', 'separador-opcoes', 'separador-andamento',
   // Biblioteca na Nuvem e Planos (Parte 3, partes 3 a 5), a mesma lista de telasEstados.ts.
   'biblioteca', 'biblioteca-editar', 'biblioteca-excluir', 'biblioteca-carregando', 'biblioteca-vazia', 'planos', 'planos-oferta', 'planos-troca',
   // v1.4.27: a frase do palco da música que não terminou de abrir (telasEstados.ts).
@@ -79,14 +74,20 @@ const ESTADOS_B = ['login', 'criarconta', 'recuperar', 'novasenha', 'config-perf
 // 844x390: celular deitado, onde as Configurações cortavam o fim de cada aba (revisão macro BC, BC1-M6).
 const TELAS_B_SIZES = ['1024x740', '1280x800', '1920x1080', '390x844', '844x390']
 /**
- * Páginas do Separador (a lista, vazia e cheia, as opções e o andamento): abrem em qualquer tela, então
+ * Em volta da tela da Separação (a lista vazia, as opções e o andamento): abrem em qualquer tela, então
  * medem no computador, no iPad em pé (820x1180) e no celular em pé, deitado e no menor (320x568).
  */
-const PAGINAS_SEPARADOR = ['separador-inicio', 'separador-vazio', 'separador-opcoes', 'separador-andamento']
+const PAGINAS_SEPARADOR = ['separador-vazio', 'separador-opcoes', 'separador-andamento']
 const PAGINAS_SEPARADOR_SIZES = ['1024x740', '1280x800', '1920x1080', '820x1180', '390x844', '320x568', '844x390']
-/** A janela "Publicar na Nuvem" da Separação, no celular em pé e na menor tela do palco. */
-const JANELAS_SEPARADOR = ['separador-publicar']
-const JANELAS_SEPARADOR_SIZES = ['390x844', '1024x740']
+/**
+ * A tela da Separação (2026-12-20), a mesma lista de separacao.ts: abre em qualquer tela, então mede nos
+ * 8 tamanhos, no iPad em pé, nos celulares em pé (390x844, 360x640 e 320x568) e no deitado. A lista com
+ * as miniaturas (`separador-inicio`) vai junto nos mesmos tamanhos.
+ */
+const SEPARACAO = ['separacao-seis', 'separacao-oito', 'separacao-abrindo', 'separacao-falhou', 'separacao-sem-bpm', 'separacao-livre', 'separacao-guia', 'separacao-bpm', 'separacao-baixar', 'separacao-nuvem', 'separacao-tom', 'separacao-levar', 'separacao-atualizar']
+const SEPARACAO_SIZES = [...SIZES, '820x1180', '390x844', '360x640', '320x568', '844x390']
+/** Deitado o botão TOM não existe (o visor fica com a posição, o tempo e o BPM): o balão não abre lá. */
+const SEPARACAO_SEM = { 'separacao-tom': ['844x390'] }
 /**
  * Janelas do começo do app (Parte 3, partes 3 a 5: Biblioteca e Planos): abrem em qualquer tela,
  * nos dois palcos e no celular, então medem em 1024x740, 1280x800, 1920x1080, 390x844 e 844x390
@@ -122,10 +123,10 @@ const opt = (name) => {
 const list = (v) => (v ? v.split(',').map((s) => s.trim()).filter(Boolean) : null)
 const onlySizes = list(opt('--only'))
 const sizes = onlySizes ?? SIZES
-const estados = list(opt('--estado')) ?? [...ESTADOS, ...ESTADOS_B]
+const estados = list(opt('--estado')) ?? [...ESTADOS, ...SEPARACAO, ...ESTADOS_B]
 const jobs = Math.max(1, Number(opt('--jobs') ?? 3) || 3)
 for (const s of sizes) if (!/^\d{3,4}x\d{3,4}$/.test(s)) usage(`tamanho inválido: ${s}`)
-for (const e of estados) if (e !== PROVA && !ESTADOS.includes(e) && !ESTADOS_B.includes(e)) usage(`estado desconhecido: ${e}`)
+for (const e of estados) if (e !== PROVA && ![...ESTADOS, ...SEPARACAO, ...ESTADOS_B].includes(e)) usage(`estado desconhecido: ${e}`)
 
 function serve() {
   const server = http.createServer((req, res) => {
@@ -238,8 +239,8 @@ const frame = await calibrate(port)
 const sizesFor = (estado) => {
   if (onlySizes) return sizes
   if (ESTADOS_B.includes(estado)) return TELAS_B_SIZES
+  if (SEPARACAO.includes(estado) || estado === 'separador-inicio') return SEPARACAO_SIZES.filter((s) => !SEPARACAO_SEM[estado]?.includes(s))
   if (PAGINAS_SEPARADOR.includes(estado)) return PAGINAS_SEPARADOR_SIZES
-  if (JANELAS_SEPARADOR.includes(estado)) return JANELAS_SEPARADOR_SIZES
   if (JANELAS_INICIO.includes(estado)) return JANELAS_INICIO_SIZES
   if (TELAS_C_SO_CELULAR.includes(estado)) return [CELULAR]
   if (FAMILIA_PALCO.includes(estado)) return FAMILIA_PALCO_SIZES

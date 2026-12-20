@@ -217,8 +217,7 @@ export function TelaPage({ estado }: { estado: TelaEstado }) {
       {estado === 'aovivo-cheio' && <LiveModeModal {...LIVE} devices={BANDA_CHEIA} approvedIps={BANDA_CHEIA.slice(0, 2)} serverError={null} />}
       {estado === 'aovivo-erro' && <LiveModeModal {...LIVE} serverUrl={null} serverError="Não deu pra abrir a porta 3000: outro programa está usando (EADDRINUSE)." />}
       {estado === 'adminlogin' && <AdminLogin />}
-      {(estado === 'separador-inicio' || estado === 'separador-vazio' || estado === 'separador-opcoes' || estado === 'separador-andamento'
-        || estado === 'separador-publicar') && <SeparatorPage estado={estado} />}
+      {(estado === 'separador-inicio' || estado === 'separador-vazio' || estado === 'separador-opcoes' || estado === 'separador-andamento') && <SeparatorPage estado={estado} />}
       {(estado === 'biblioteca' || estado === 'biblioteca-editar' || estado === 'biblioteca-excluir' || estado === 'biblioteca-carregando' || estado === 'biblioteca-vazia') && <LibraryPage estado={estado} />}
       {(estado === 'planos' || estado === 'planos-oferta' || estado === 'planos-troca') && <PlansPage estado={estado} />}
       {/* Como no App (v1.4.27): o Toast âmbar no alto, sem tela por cima. O prazo longo só segura a frase na medida. */}

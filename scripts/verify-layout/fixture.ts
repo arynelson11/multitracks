@@ -4,7 +4,6 @@
 // Nada daqui entra no app.
 import type { PadPanelProps } from '../../src/components/stage/PadPanel'
 import { TELA_ESTADOS } from './telasEstados'
-import type { CloudSaveFormProps } from '../../src/components/separation/CloudSaveForm'
 import type { RepertoirePanelProps, RepertoireSongItem } from '../../src/components/stage/RepertoirePanel'
 import type { StageShellActions } from '../../src/components/stage/StageShell'
 import { stageGatesFor } from '../../src/components/stage/buildStageView'
@@ -231,16 +230,3 @@ export const OUTPUT_CASES: OutputsCase[] = [
   { outputs: { mode: 'multi', earOnSecond: false, multi: { vsPair: 0, click: 2, guide: 3 } }, maxChannels: 2, supportsDevicePick: false, loadWarnings: ['lado-assumido'] },
   { outputs: { mode: 'multi', earOnSecond: false, multi: { vsPair: 0, click: 2, guide: 3 } }, maxChannels: 8, supportsDevicePick: true, loadWarnings: [] },
 ]
-
-// ---------- Gaveta SEPARAÇÃO (Parte 3, faixa D) ----------
-
-/**
- * A janela "Publicar na Nuvem" da Separação no pior caso: nome e
- * artista longos, o BPM, o admin com a visibilidade global, a capa com nome comprido e um erro.
- */
-export const CLOUD_FORM_PROPS: CloudSaveFormProps = {
-  channels: 7, name: SONG.name, artist: 'Ministério de Louvor Diante do Trono e Convidados Especiais', bpm: '72.5', songKey: 'F#',
-  cover: new File(['x'], 'capa-do-culto-de-domingo-a-noite-com-a-banda-toda.png', { type: 'image/png' }),
-  showBpm: true, isAdmin: true, publishGlobal: true, saving: false, progress: 0, status: '',
-  message: 'Não deu pra salvar agora. Confira a internet e tente de novo.', onChange: noop, onSubmit: noop,
-}

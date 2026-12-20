@@ -22,6 +22,8 @@ import type { Estado } from './fixture'
 import { ACTIONS, CLOCK, FAMILY_VIEW, OUTPUT_CASES, PADS, makePeaks, outputWarningFor, parseEstado, repertoireProps, viewFor } from './fixture'
 import { expectB, parseEstadoB, prepareB, setupB } from './telasB'
 import { TelasBPage } from './TelasBPage'
+import { expectSeparacao, parseSeparacao, SEPARACAO_PREPARE, separacaoStructure, setupSeparacao } from './separacao'
+import { SeparacaoPage } from './SeparacaoPage'
 
 const noop = () => {}
 const peaks = makePeaks()
@@ -302,12 +304,19 @@ const raw = params.get('estado')
 const estado = parseEstado(raw)
 // Telas da faixa B da Parte 3 (login e Configurações): página própria, sem as regras do palco.
 const estadoB = parseEstadoB(raw)
+// A tela da Separação (2026-12-20): página própria, com as regras de estrutura dela.
+const separacao = parseSeparacao(raw)
 
 if (estadoB) {
   window.addEventListener('error', (e) => reportFatal(name, estadoB, `erro na página: ${e.message}`))
   setupB(estadoB)
   createRoot(document.getElementById('root')!).render(<StrictMode><TelasBPage estado={estadoB} /></StrictMode>)
   void verifyPage(name, estadoB, { prepare: prepareB(estadoB), expect: () => expectB(estadoB) })
+} else if (separacao) {
+  window.addEventListener('error', (e) => reportFatal(name, separacao, `erro na página: ${e.message}`))
+  setupSeparacao(separacao)
+  createRoot(document.getElementById('root')!).render(<StrictMode><SeparacaoPage estado={separacao} /></StrictMode>)
+  void verifyPage(name, separacao, { prepare: SEPARACAO_PREPARE[separacao], expect: () => expectSeparacao(separacao), checks: separacaoStructure })
 } else if (!estado) {
   reportFatal(name, String(raw), `estado desconhecido: ${String(raw)}`)
 } else {

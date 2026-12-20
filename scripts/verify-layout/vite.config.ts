@@ -29,11 +29,13 @@ function appClasses(): Plugin {
 /**
  * Simulações das telas da faixa B (Parte 3): a conta (useAuth) e as configurações (SettingsContext)
  * do app saem daqui só neste build, pra as Configurações abrirem logadas e com dados fixos, sem
- * Supabase nem pedido de microfone. O palco não usa nenhum dos dois.
+ * Supabase nem pedido de microfone. O palco não usa nenhum dos dois. A sessão da tela da Separação
+ * (useSeparationSession) também: a tela de verdade, com os dados do estado no lugar do áudio.
  */
 const FAKES = new Map([
   [path.resolve(HERE, '../../src/hooks/useAuth.ts'), path.resolve(HERE, 'fakes/useAuth.ts')],
   [path.resolve(HERE, '../../src/contexts/SettingsContext.tsx'), path.resolve(HERE, 'fakes/SettingsContext.tsx')],
+  [path.resolve(HERE, '../../src/hooks/useSeparationSession.ts'), path.resolve(HERE, 'fakes/useSeparationSession.ts')],
 ])
 function fakes(): Plugin {
   return {

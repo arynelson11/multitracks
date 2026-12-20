@@ -11,31 +11,24 @@ import { INVALID_BPM_MESSAGE } from '../../src/lib/cloudBpm'
 import { PricingView } from '../../src/components/pricing/PricingView'
 import type { PricingCardView } from '../../src/components/pricing/PricingView'
 import { PRICING_PLANS } from '../../src/components/pricing/pricingCatalog'
-import { CloudSaveForm } from '../../src/components/separation/CloudSaveForm'
-import { CLOUD_COPY } from '../../src/components/separation/toolsCopy'
-import { StageDialog } from '../../src/components/stage/StageDialog'
 import { Notice } from '../../src/components/ui'
-import { CLOUD_FORM_PROPS } from './fixture'
 
 const noop = () => {}
 
 /**
- * O Separador em volta da tela da separação: a lista com 6 cartões (uma tira por faixa, com a
- * miniatura em quem tem), a lista vazia com a frase de erro no topo, as opções de quem paga, o
- * andamento na etapa de frase mais longa e a janela de publicar por cima da lista.
+ * O Separador em volta da tela da separação (que está em SeparacaoPage.tsx): a lista com 6 cartões
+ * (uma tira por faixa, com a miniatura em quem tem), a lista vazia com a frase de erro no topo, as
+ * opções de quem paga e o andamento na etapa de frase mais longa.
  */
-export function SeparatorPage({ estado }: { estado: 'separador-inicio' | 'separador-vazio' | 'separador-opcoes' | 'separador-andamento' | 'separador-publicar' }) {
+export function SeparatorPage({ estado }: { estado: 'separador-inicio' | 'separador-vazio' | 'separador-opcoes' | 'separador-andamento' }) {
   if (estado === 'separador-opcoes') return <SeparatorOptions options={[2, 4, 6]} onBack={noop} onChoose={noop} />
   if (estado === 'separador-andamento') return <SeparatorProgress title={PROGRESS_COPY.title} subtitle={PROGRESS_COPY.subtitle} percent={84} detail={PROGRESS_COPY.steps.waiting} />
   const vazio = estado === 'separador-vazio'
   return (
-    <>
-      <SeparatorHome
-        separations={vazio ? [] : SEPARATIONS} loading={false} onBack={noop} onPickFile={noop} onOpen={noop} onDelete={noop}
-        notice={vazio ? <Notice tone="alert" role="alert">{PROGRESS_COPY.processError('')}</Notice> : null}
-      />
-      {estado === 'separador-publicar' && <StageDialog open title={CLOUD_COPY.title} onClose={noop}><CloudSaveForm {...CLOUD_FORM_PROPS} /></StageDialog>}
-    </>
+    <SeparatorHome
+      separations={vazio ? [] : SEPARATIONS} loading={false} onBack={noop} onPickFile={noop} onOpen={noop} onDelete={noop}
+      notice={vazio ? <Notice tone="alert" role="alert">{PROGRESS_COPY.processError('')}</Notice> : null}
+    />
   )
 }
 
