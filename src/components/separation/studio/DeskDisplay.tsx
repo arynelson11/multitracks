@@ -78,7 +78,7 @@ export function DeskDisplay(p: DeskDisplayProps) {
         <b className={NUMBER}>{p.bpm ?? '–'}</b>
         <small className={SMALL}>{DESK_COPY.bpm}<span className="ml-1.5 text-ps-bone compact:hidden">{p.meter}</span></small>
       </button>
-      {/* O KeyPicker (parte C) abre ancorado neste botão: quem junta as partes liga ele no `onKey` da tela. */}
+      {/* O KeyPicker abre ancorado neste botão. */}
       <button
         type="button" data-key-button="" aria-haspopup="dialog" aria-expanded={p.keyOpen} title={DESK_COPY.keyTitle} aria-label={`${DESK_COPY.key} ${p.songKey}. ${DESK_COPY.keyTitle}`} onClick={p.onKey}
         className={cx(CELL, LINE, BUTTON, 'rounded-r-[13px] short:hidden')}
