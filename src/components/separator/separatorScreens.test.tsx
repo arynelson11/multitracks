@@ -208,10 +208,10 @@ describe('SeparatorOptions', () => {
   it('opções: só as do plano, cada uma com o texto de hoje, e tocar chama onChoose', () => {
     const onChoose = vi.fn<(c: 2 | 4 | 6) => void>()
     render(<SeparatorOptions options={[4, 6]} onBack={onBack} onChoose={onChoose} />)
-    expect(screen.queryByText('Vocais, Instrumental')).toBeNull()
+    expect(screen.queryByText('Voz, Instrumental')).toBeNull()
     expect(screen.queryByText('Separação Básica')).toBeNull()
     expect(screen.getByText('Separação Avançada')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /Vocais, Bateria, Baixo, Outros/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Voz, Bateria, Baixo, Outros/ }))
     expect(onChoose).toHaveBeenCalledWith(4)
     fireEvent.click(screen.getByRole('button', { name: /Guitarra, Piano/ }))
     expect(onChoose).toHaveBeenCalledWith(6)
@@ -223,7 +223,7 @@ describe('SeparatorOptions', () => {
   it('quem paga vê a básica também', () => {
     render(<SeparatorOptions options={[2, 4, 6]} onBack={onBack} onChoose={vi.fn<(c: 2 | 4 | 6) => void>()} />)
     expect(screen.getByText('Separação Básica')).toBeTruthy()
-    expect(screen.getByRole('button', { name: /Vocais, Instrumental/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Voz, Instrumental/ })).toBeTruthy()
     expect(screen.getByText('Selecione o nível de isolamento de instrumentos desejado')).toBeTruthy()
   })
 })

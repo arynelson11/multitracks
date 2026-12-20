@@ -266,6 +266,23 @@ describe('gerar', () => {
     expect(made[0].input.plan).toEqual({ bpm: 98, firstBeat: 0.01, downbeat: 0 })
   })
 
+  it('sem BPM e com o pulso pouco claro não há em que alinhar: o click não sai em 120, e a frase pede o BPM', async () => {
+    analyst.answer = () => ({ bpm: 87.3, confidence: 0.05 })
+    const s = await loaded(noBpm())
+    const end = s.start('generate')
+    await settle()
+    expect(end()).toBe(false)
+    expect(made).toHaveLength(0)
+    expect(s.click()).toMatchObject({ hasClick: false, busy: null, message: 'Diga o BPM antes de criar o click: detecte, bata o tempo ou digite o número.' })
+    // Com o BPM que a pessoa pôs, sai.
+    s.touch((c) => c.setBpm('90'))
+    await settle(1000)
+    s.start('generate')
+    await settle()
+    expect(made[0].input.plan).toMatchObject({ bpm: 90 })
+    expect(s.click().message).toBeNull()
+  })
+
   it('com a bateria ainda descendo, espera ela: o click nasce alinhado e do tamanho da música', async () => {
     measuresFine()
     const drums = gate()

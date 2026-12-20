@@ -118,7 +118,7 @@ const bloqueia = (f: BlockedFeature) => act(() => { studio().onBlocked(f) })
 const tempo = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 
 /** Escolhe o arquivo e o número de faixas; a separação anda com o relógio de mentira. */
-async function comeca(faixas: RegExp = /Vocais, Instrumental/) {
+async function comeca(faixas: RegExp = /Voz, Instrumental/) {
   vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 5 })
   const input = document.querySelector('input[type="file"]') as HTMLInputElement
   fireEvent.change(input, { target: { files: [new File(['a'], 'Louvor Novo.mp3', { type: 'audio/mpeg' })] } })
@@ -262,7 +262,7 @@ describe('Livre: as 3 músicas do mês e o anúncio', () => {
     livre()
     h.lib.separations = [savedSeparation()]
     const { set } = mount(LIVRE)
-    await separaUma(/Vocais, Bateria, Baixo, Outros/)
+    await separaUma(/Voz, Bateria, Baixo, Outros/)
     // Acabou de separar: é deste mês, abre sem contar.
     expect(h.livre.noteSongOpened).not.toHaveBeenCalled()
     const ad = document.querySelector('[data-separation-studio] [data-ad="separation-done"]') as HTMLElement
@@ -344,7 +344,7 @@ describe('a cota do mês', () => {
     livre()
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
     mount(LIVRE)
-    await comeca(/Vocais, Bateria, Baixo, Outros/)
+    await comeca(/Voz, Bateria, Baixo, Outros/)
     expect(h.livre.requestLimit).toHaveBeenCalledWith('separations')
     expect(alertSpy).not.toHaveBeenCalled()
     expect(planos()).toBeNull()
@@ -373,7 +373,7 @@ describe('a cota do mês', () => {
     livre()
     vi.spyOn(console, 'error').mockImplementation(() => {})
     mount(LIVRE)
-    await comeca(/Vocais, Bateria, Baixo, Outros/)
+    await comeca(/Voz, Bateria, Baixo, Outros/)
     expect(h.livre.requestLimit).toHaveBeenCalledWith('separations')
     expect(naLista()).toBeTruthy()
     expect(screen.queryByRole('alert')).toBeNull()
@@ -508,7 +508,7 @@ describe('os Planos e a tela de limite por cima de qualquer tela', () => {
     fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File(['a'], 'a.mp3', { type: 'audio/mpeg' })] } })
     verOsPlanos()
     route = async (url) => (url.includes('/api/separate-audio') ? new Promise(() => {}) : separa(url))
-    fireEvent.click(screen.getByRole('button', { name: /Vocais, Instrumental/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Voz, Instrumental/ }))
     await act(async () => { await new Promise((r) => setTimeout(r, 5)) })
     expect(screen.getByText('Analisando Frequências')).toBeTruthy()
     verOsPlanos()
@@ -519,7 +519,7 @@ describe('os Planos e a tela de limite por cima de qualquer tela', () => {
     h.livre.limit = 'download'
     route = async (url) => (url.includes('/api/separate-audio') ? new Promise(() => {}) : separa(url))
     const { set } = mount(LIVRE)
-    await comeca(/Vocais, Bateria, Baixo, Outros/)
+    await comeca(/Voz, Bateria, Baixo, Outros/)
     fireEvent.click(screen.getByRole('button', { name: 'Ver os planos' }))
     h.livre.limit = null
     const semDesconto = () => planos()?.getAttribute('data-hide-offer')

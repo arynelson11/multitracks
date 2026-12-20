@@ -91,7 +91,7 @@ function Desk({ session, plan, isAdmin, stage, ad, onBlocked, onBack, onPlayingC
   }
 
   const transport = useDeskTransport({
-    session, view, spans,
+    session, view, spans, canMeasure: plan.bpmDetection,
     onClickMade: () => setNotice(DESK_COPY.clickMade(click.bpm.replace('.', ','))),
     onNeedBpm: () => { setTool('bpm'); setNotice(DESK_COPY.clickNeedsBpm) },
   })

@@ -67,8 +67,15 @@ describe('BPM E CLICK: o BPM', () => {
     expect(calls).toEqual(['digitou 90', 'passo 1'])
   })
 
-  it('sem BPM ainda: o campo fica vazio e a frase diz o que fazer; criar o click pede o BPM antes', () => {
+  it('sem BPM ainda, com a detecção no plano: criar o click já espera a medida', () => {
     const { click } = mount({ click: { bpm: '120', bpmKnown: false, grid: null } })
+    fireEvent.click(btn('CRIAR A FAIXA DE CLICK'))
+    expect(click.generate).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('sem BPM e sem a detecção: o campo fica vazio e a frase diz o que fazer; criar o click pede o BPM antes', () => {
+    const { click } = mount({ click: { bpm: '120', bpmKnown: false, grid: null } }, { plan: { ...ALL, bpmDetection: false } })
     expect(field().value).toBe('')
     expect(screen.getByText('O BPM desta música ainda não foi medido. Detecte, bata o tempo ou digite o número.')).toBeTruthy()
     fireEvent.click(btn('CRIAR A FAIXA DE CLICK'))

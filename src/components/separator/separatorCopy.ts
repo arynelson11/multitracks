@@ -26,9 +26,9 @@ export function savedCount(n: number): string {
 }
 
 export const STEM_OPTION_COPY: Record<StemCount, string> = {
-  2: 'Vocais, Instrumental',
-  4: 'Vocais, Bateria, Baixo, Outros',
-  6: 'Vocais, Bateria, Baixo, Guitarra, Piano, Outros',
+  2: 'Voz, Instrumental',
+  4: 'Voz, Bateria, Baixo, Outros',
+  6: 'Voz, Bateria, Baixo, Guitarra, Piano, Outros',
 }
 
 export const OPTIONS_COPY = {

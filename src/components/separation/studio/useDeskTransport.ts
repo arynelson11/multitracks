@@ -47,6 +47,8 @@ export function useDeskTransport(i: {
   spans: readonly SectionSpan[]
   /** O click acabou de nascer. */
   onClickMade(): void
+  /** O plano tem a detecção: sem BPM ainda, criar o click espera a medida. */
+  canMeasure: boolean
   /** Sem BPM não há como criar o click. */
   onNeedBpm(): void
 }): DeskTransport {
@@ -88,8 +90,9 @@ export function useDeskTransport(i: {
         return
       }
       if (click.busy === 'click') return
-      if (!click.bpmKnown) { i.onNeedBpm(); return }
-      void click.generate().then((ok) => { if (ok) i.onClickMade() })
+      const { bpmKnown } = click
+      if (!bpmKnown && !i.canMeasure) { i.onNeedBpm(); return }
+      void click.generate().then((ok) => { if (ok) i.onClickMade(); else if (!bpmKnown) i.onNeedBpm() })
     }),
   }
 }

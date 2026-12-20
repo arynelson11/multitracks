@@ -19,8 +19,9 @@ export function ClickPanel({ tool, session, plan, onBlocked, onClose }: ToolPane
   const needsBpm = asking && !click.bpmKnown
 
   const create = () => {
-    // Sem BPM o click sairia em 120, fora da música: pede o número antes.
-    if (click.bpmKnown) void click.generate()
+    // Sem BPM o click sairia em 120, fora da música: o plano com a detecção espera a medida, e os
+    // outros pedem o número antes.
+    if (click.bpmKnown || plan.bpmDetection) void click.generate()
     else { setAsking(true); fieldRef.current?.focus() }
   }
   const detect = () => { if (plan.bpmDetection) void click.detect(); else onBlocked('bpmDetection') }

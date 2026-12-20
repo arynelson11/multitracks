@@ -208,9 +208,21 @@ describe('o CLICK', () => {
     expect(screen.getByText('Click criado no tempo da música: 60 BPM.')).toBeTruthy()
   })
 
-  it('sem BPM, abre o BPM E CLICK em vez de criar no tempo errado', () => {
+  it('sem BPM ainda, o plano com a detecção cria assim que a medida sai; se não der pra medir, abre o BPM E CLICK', async () => {
+    const unknown = { bpmKnown: false, bpm: '120', grid: null }
+    session = fakeSession({ click: unknown })
+    const { again } = open()
+    await act(async () => { key('k') })
+    expect(session.click.generate).toHaveBeenCalledTimes(1)
+    expect(toolOpen()).toBeNull()
+    again(fakeSession({ click: { ...unknown, generate: vi.fn(async () => false) } }))
+    await act(async () => { key('k') })
+    expect(toolOpen()).toBe('bpm')
+  })
+
+  it('sem BPM e sem a detecção no plano, abre o BPM E CLICK em vez de criar no tempo errado', () => {
     session = fakeSession({ click: { bpmKnown: false, bpm: '120', grid: null } })
-    const { container } = open()
+    const { container } = open({ plan: FREE })
     key('k')
     expect(session.click.generate).not.toHaveBeenCalled()
     expect(toolOpen()).toBe('bpm')

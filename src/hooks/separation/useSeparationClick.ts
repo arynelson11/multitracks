@@ -3,7 +3,7 @@
 // que a pessoa escolheu, ou pelo botão. O click nasce alinhado nela e, depois de criado, é refeito
 // sozinho quando o BPM, o compasso, o som ou o ajuste mudam.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { BPM_COPY } from '../../components/separation/toolsCopy'
+import { BPM_COPY, CLICK_COPY } from '../../components/separation/toolsCopy'
 import { separatorGridUsable } from '../../lib/autoClick'
 import type { BeatGrid } from '../../lib/beatGrid'
 import { changeClickSelection, getClickSampleUrl, loadClickSelection, saveClickSelection, type ClickLibrarySelection } from '../../lib/clickLibrary'
@@ -157,6 +157,11 @@ export function useSeparationClick(i: { sepId: string; initialBpm: string; track
       try { g ??= (await measure(!bpmKnown && autoDetect ? undefined : numberOf(bpm), beats)) ?? null } catch (e) { if (mine === job.current) console.warn('[Click] a análise falhou, gerando no BPM digitado a partir de 0:00', e) }
       // Mudou (ou a tela fechou) enquanto media: este nem começa a ser feito.
       if (mine !== job.current) return false
+      // Sem BPM e com o pulso pouco claro não há em que alinhar: sair em 120 seria um palpite.
+      if (!bpmKnown && !separatorGridUsable(g)) {
+        setMessage(CLICK_COPY.needBpm)
+        return false
+      }
       const plan = clickPlan({ typedBpm: bpm, offsetMs, downbeatShift: shift, grid: g })
       const url = await generateSeparatorClick({ plan, durationSec: engine.getSnapshot().duration || 600, sel, accentBeat1: accent, meter })
       const blob = await (await fetch(url)).blob()
@@ -189,6 +194,7 @@ export function useSeparationClick(i: { sepId: string; initialBpm: string; track
 
   const setBpm = useCallback((text: string) => {
     setInfo('')
+    setMessage(null)
     setBpmText(normalizeBpm(text.replace(',', '.')))
     patchPrefs({ bpmChosen: true })
     touch()
