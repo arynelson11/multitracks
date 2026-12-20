@@ -29,6 +29,11 @@ export interface SeparationGuide {
 }
 
 const byTime = (a: VoiceCue, b: VoiceCue) => a.time - b.time
+/** O campo mostra o tempo cortado ("0:12" pra quem está em 12,25 s): o mesmo texto de volta não é mudança. */
+const asShown = (time: number, typed: number, raw: string): boolean => {
+  const k = 10 ** (raw.trim().split('.')[1]?.length ?? 0)
+  return Math.floor(time * k + 1e-6) === Math.round(typed * k)
+}
 
 /** Só decodifica as falas, na taxa em que a mistura é escrita (não toca nada). */
 function guideDecoder(): BaseAudioContext {
@@ -62,20 +67,30 @@ export function useSeparationGuide(i: { initial: readonly VoiceCue[]; bpm: strin
     }
   }, [])
 
-  const edit = useCallback((f: (c: readonly VoiceCue[]) => readonly VoiceCue[]) => setCues((c) => [...f(c)].sort(byTime)), [])
-  const move = useCallback((id: string, time: number) => edit((c) => c.map((x) => (x.id === id ? { ...x, time } : x))), [edit])
+  // A mesma lista de volta: nada mudou, então nada fica pendente nem é gravado.
+  const edit = useCallback((f: (c: readonly VoiceCue[]) => readonly VoiceCue[]) => setCues((c) => { const n = f(c); return n === c ? c : [...n].sort(byTime) }), [])
+  const move = useCallback((id: string, time: number) => edit((c) => (
+    c.some((x) => x.id === id && Math.abs(x.time - time) > 1e-6) ? c.map((x) => (x.id === id ? { ...x, time } : x)) : c
+  )), [edit])
   const render = useCallback(() => renderVoiceGuideWav(cues, duration || 300, decode), [cues, duration, decode])
 
   const actions = useMemo(() => ({
     add: (o: GuideCueOption) => {
       const time = snapToBeat(engine.now(), grid, duration)
       seq.current += 1
-      edit((c) => [...c, { id: `${Date.now()}-${seq.current}`, time, label: o.label, file: o.file }])
+      const id = `${Date.now()}-${seq.current}`
+      edit((c) => [...c, { id, time, label: o.label, file: o.file }])
     },
-    remove: (id: string) => edit((c) => c.filter((x) => x.id !== id)),
-    setTime: (id: string, raw: string) => move(id, Math.min(parseCueTime(raw.replace(',', '.')), Math.max(0, duration - 0.5))),
+    remove: (id: string) => edit((c) => (c.some((x) => x.id === id) ? c.filter((x) => x.id !== id) : c)),
+    setTime: (id: string, text: string) => {
+      const raw = text.replace(',', '.')
+      const typed = parseCueTime(raw)
+      if (cues.some((x) => x.id === id && asShown(x.time, typed, raw))) return
+      // Com a música ainda por carregar, não há fim pra respeitar.
+      move(id, duration > 0 ? Math.min(typed, Math.max(0, duration - 0.5)) : typed)
+    },
     clear: () => setCues([]),
-  }), [engine, grid, duration, edit, move])
+  }), [engine, grid, duration, cues, edit, move])
 
   const detect = useCallback(async () => {
     setMessage(null)
