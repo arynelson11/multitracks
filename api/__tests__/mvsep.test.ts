@@ -53,6 +53,24 @@ describe('createMvsepSeparation: pede a separação', () => {
     expect((await createMvsepSeparation({ token: 't', audioUrl: AUDIO, stems: 6, fetchFn })).id).toBe(ID)
   })
 
+  // Visto no Preview em 2026-12-20: "Job created successfully" sem success igual a true.
+  it.each([
+    ['sem o campo success', { data: { message: 'Job created successfully', hash: REMOTE } }],
+    ['com success em número', { success: 1, data: { message: 'Job created successfully', hash: REMOTE } }],
+    ['com o código só no endereço', { data: { message: 'Job created successfully', link: `https://mvsep.com/api/separation/get-remote?hash=${REMOTE}` } }],
+  ])('o que vale é o código do trabalho: aceita a resposta %s', async (_nome, body) => {
+    const out = await createMvsepSeparation({ token: 't', audioUrl: AUDIO, stems: 6, fetchFn: async () => json(body), now: new Date('2026-12-20T06:12:15Z') })
+    expect(out).toEqual({ id: REMOTE_ID, status: 'starting' })
+  })
+
+  it('sem código, o erro conta o formato da resposta, nunca os valores', async () => {
+    const fetchFn = async () => json({ success: true, data: { message: 'ok segredo', token: 'segredo', files: [1, 2] } })
+    const err = await createMvsepSeparation({ token: 'segredo', audioUrl: AUDIO, stems: 6, fetchFn }).catch((e: Error) => e) as Error
+    expect(err.message).toContain('"success":"boolean"')
+    expect(err.message).toContain('"files":"array(2)"')
+    expect(err.message).not.toContain('segredo')
+  })
+
   it('recusa da MVSEP vira erro com o motivo, sem a chave', async () => {
     const fetchFn = async () => json({ success: false, errors: ['invalid token'], data: { message: 'invalid token segredo' } }, 401)
     const err = await createMvsepSeparation({ token: 'segredo', audioUrl: AUDIO, stems: 6, fetchFn }).catch((e: Error) => e)

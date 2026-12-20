@@ -100,18 +100,24 @@ export async function createMvsepSeparation(i: {
   body.set('is_demo', '0')       // nunca publica a música na página de demonstração
 
   const res = await (i.fetchFn ?? fetch)(`${API}/create`, { method: 'POST', body, signal: AbortSignal.timeout(CREATE_TIMEOUT_MS) })
-  const data = await res.json().catch(() => null) as { success?: boolean; data?: { hash?: unknown; message?: unknown } } | null
-  const hash = data?.data?.hash
-  if (res.ok && data?.success === true) {
-    if (isHash(hash)) return { id: `${ID_PREFIX}${hash}`, status: 'starting' }
-    if (typeof hash === 'string' && REMOTE_HASH_RE.test(hash)) {
-      const seconds = Math.floor((i.now ?? new Date()).getTime() / 1000)
-      return { id: `${ID_PREFIX}r${seconds}_${hash}`, status: 'starting' }
-    }
-    throw new Error('MVSEP aceitou o pedido, mas o código do trabalho veio fora do formato')
-  }
-  const why = typeof data?.data?.message === 'string' ? data.data.message.replaceAll(i.token, '***').slice(0, 160) : 'resposta fora do formato'
-  throw new Error(`MVSEP recusou o pedido (status ${res.status}): ${why}`)
+  const answer = await res.json().catch(() => null) as { data?: JobAnswer['data'] & { message?: unknown } } | null
+  // O que vale é o código: a resposta de sucesso nem sempre traz success igual a true.
+  const codes = res.ok ? [answer?.data?.hash, hashInLink(answer?.data?.link)] : []
+  const ready = codes.find(isHash)
+  if (ready) return { id: `${ID_PREFIX}${ready}`, status: 'starting' }
+  const remote = codes.find((c): c is string => typeof c === 'string' && REMOTE_HASH_RE.test(c))
+  if (remote) return { id: `${ID_PREFIX}r${Math.floor((i.now ?? new Date()).getTime() / 1000)}_${remote}`, status: 'starting' }
+
+  const why = typeof answer?.data?.message === 'string' ? answer.data.message.replaceAll(i.token, '***').slice(0, 160) : 'sem motivo'
+  throw new Error(`MVSEP não deu o código do trabalho (status ${res.status}): ${why}. Formato: ${JSON.stringify(shapeOf(answer)).slice(0, 300)}`)
+}
+
+/** O formato de uma resposta (nomes dos campos e tipos), sem nenhum valor: pode ir pro log. */
+function shapeOf(value: unknown): unknown {
+  if (Array.isArray(value)) return `array(${value.length})`
+  if (typeof value === 'string') return `string(${value.length})`
+  if (value === null || typeof value !== 'object') return value === null ? 'null' : typeof value
+  return Object.fromEntries(Object.entries(value).slice(0, 20).map(([k, v]) => [k, shapeOf(v)]))
 }
 
 type MvsepFile = { type?: unknown; url?: unknown; bytes?: unknown }
@@ -152,11 +158,13 @@ function utcIso(raw: unknown): string | null {
 
 type JobAnswer = { status?: unknown; data?: { files?: unknown; date?: unknown; hash?: unknown; link?: unknown } }
 
-// O código da separação vem no campo hash; se faltar, está no endereço de consulta.
+// O código vem no campo hash; se faltar, está no endereço de consulta.
+function hashInLink(link: unknown): string | null {
+  try { return typeof link === 'string' ? new URL(link).searchParams.get('hash') : null } catch { return null }
+}
+
 function separationHash(data: JobAnswer['data']): string {
-  let fromLink: string | null = null
-  try { fromLink = typeof data?.link === 'string' ? new URL(data.link).searchParams.get('hash') : null } catch { /* endereço estranho */ }
-  const hash = isHash(data?.hash) ? data.hash : fromLink
+  const hash = isHash(data?.hash) ? data.hash : hashInLink(data?.link)
   if (!isHash(hash)) throw new Error('MVSEP baixou o áudio, mas o código da separação veio fora do formato')
   return hash
 }
