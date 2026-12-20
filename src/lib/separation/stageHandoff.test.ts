@@ -36,6 +36,11 @@ describe('stageHandoff', () => {
     expect(separationStageMeta(sep({ songKey: 'H' })).originalKey).toBeUndefined()
   })
 
+  it('separationStageMeta: o 120 que a pessoa confirmou (ou a música mediu) vai pro palco como 120', () => {
+    expect(separationStageMeta(sep(), true).bpm).toBe(120)
+    expect(separationStageMeta(sep({ bpm: '' }), true).bpm).toBeUndefined()
+  })
+
   it('separationChannelStates leva o mixer salvo e deixa vazio o que não tem', () => {
     expect(separationChannelStates(stemsToSend(sep()))).toEqual([{ muted: false, soloed: true, volume: 0.7, pan: 0.2 }, undefined, undefined])
   })

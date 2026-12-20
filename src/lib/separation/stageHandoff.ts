@@ -59,13 +59,14 @@ export function sendErrorOf(e: unknown): SendError {
 
 /**
  * Nome "Artista - Música" quando há artista (como a Biblioteca), "Sem título" sem nome. BPM "120"
- * e tom "C" são o padrão sem valor da separação (P6): o palco recebe sem eles e lê sozinho.
+ * e tom "C" são o padrão sem valor da separação (P6): o palco recebe sem eles e lê sozinho. O 120
+ * escolhido ou medido na tela dela (`bpmChosen`, sepPrefs.ts) é valor e vai.
  */
-export function separationStageMeta(sep: SavedSeparation): StageSeparationMeta {
+export function separationStageMeta(sep: SavedSeparation, bpmChosen = false): StageSeparationMeta {
   const title = sep.songName?.trim() || 'Sem título'
   const artist = sep.artist?.trim() || undefined
   const n = Number(sep.bpm)
-  const bpm = sep.bpm !== '120' && sep.bpm?.trim() !== '' && Number.isFinite(n) && n >= 20 && n <= 300 ? n : undefined
+  const bpm = (sep.bpm !== '120' || bpmChosen) && sep.bpm?.trim() !== '' && Number.isFinite(n) && n >= 20 && n <= 300 ? n : undefined
   const originalKey = sep.songKey && sep.songKey !== 'C' && KEY_NAMES.includes(sep.songKey) ? sep.songKey : undefined
   return {
     name: artist ? `${artist} - ${title}` : title,

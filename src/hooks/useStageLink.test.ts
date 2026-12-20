@@ -2,6 +2,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SendOptions, SendResult } from '../components/separation/studio/contracts'
+import { writeSepPrefs } from '../lib/separation/sepPrefs'
 import { SEND_ERROR_TEXT } from '../lib/separation/stageHandoff'
 import type { SavedSeparation } from './useSeparationLibrary'
 import type { StageLinkInput } from './useStageLink'
@@ -131,6 +132,19 @@ describe('levar pro Multitracks', () => {
     expect(p.props.jumpToSong).not.toHaveBeenCalled()
     p.set({ playlist: [song('a'), song('b', 'sep_1')], isPlaying: false })
     expect(p.props.jumpToSong).not.toHaveBeenCalled()
+  })
+
+  it('o BPM 120 só vai quando foi escolhido na tela da Separação (sem isso, 120 quer dizer sem valor)', async () => {
+    const bpmDe = async () => {
+      const p = palco()
+      await act(async () => { await p.link().send(sep({ bpm: '120' }), ctl().o) })
+      return vi.mocked(p.props.loadFiles).mock.calls[0][5]
+    }
+    localStorage.clear()
+    expect(await bpmDe()).toBeUndefined()
+    writeSepPrefs('sep_1', { bpmChosen: true })
+    expect(await bpmDe()).toBe(120)
+    localStorage.clear()
   })
 
   it('com o motor desligado: solta o áudio daqui, liga por trás, espera o repertório voltar e só então abre', async () => {

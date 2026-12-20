@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { SendOptions, SendResult, StageLink } from '../components/separation/studio/contracts'
 import { SEPARATOR_CLICK_NAME, VOICE_GUIDE_NAME, isAppClickName } from '../lib/generatedChannels'
+import { readSepPrefs } from '../lib/separation/sepPrefs'
 import {
   fetchSeparationStems, findSeparationSong, isQuotaError, sendError, sendErrorOf, separationChannelStates, separationStageMeta, stemsToSend, type StoredStem,
 } from '../lib/separation/stageHandoff'
@@ -98,7 +99,7 @@ export function useStageLink(i: StageLinkInput): StageLink {
       }
       // O repertório que acabou de voltar do aparelho pode já ter essa separação.
       if (inStage()) return { ok: true }
-      const meta = separationStageMeta(sep)
+      const meta = separationStageMeta(sep, readSepPrefs(sep.id).bpmChosen)
       entered = await live.current.loadFiles([], meta.name, undefined, undefined, meta.originalKey, meta.bpm, {
         artist: meta.artist, separation: meta.separation, channelStates: separationChannelStates(tracks), storedStems: stored, signal,
         onTooBig: () => { tooBig = true },
