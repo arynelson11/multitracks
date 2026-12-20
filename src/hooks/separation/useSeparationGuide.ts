@@ -6,7 +6,7 @@ import { VOICE_COPY } from '../../components/separation/toolsCopy'
 import type { Analyst } from '../../lib/separation/analysis'
 import { isSectionCue, snapToBar, snapToBeat, type TimelineGrid } from '../../lib/separation/timeline'
 import { GUIDE_ID } from '../../lib/separation/tracks'
-import { parseCueTime, renderVoiceGuideWav, voiceSourceTrack, type GuideAudio, type GuideCueOption, type VoiceCue } from '../../lib/separation/voiceGuide'
+import { MissingVoice, parseCueTime, renderVoiceGuideWav, voiceSourceTrack, type GuideAudio, type GuideCueOption, type VoiceCue } from '../../lib/separation/voiceGuide'
 import { engineReaches, sized, type SeparationTracks } from './useSeparationTracks'
 
 export interface SeparationGuide {
@@ -133,7 +133,7 @@ export function useSeparationGuide(i: { initial: readonly VoiceCue[]; bpm: strin
       setCommitted(cues)
     } catch (e) {
       console.error('[Voz guia] o canal não foi gerado', e)
-      setMessage(VOICE_COPY.renderError)
+      setMessage(e instanceof MissingVoice ? e.message : VOICE_COPY.renderError)
     } finally {
       setBusy(null)
     }

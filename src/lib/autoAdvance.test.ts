@@ -46,6 +46,11 @@ describe('shouldAutoAdvance', () => {
     expect(shouldAutoAdvance({ mode: 'continue', activeIndex: 1, length: 3, allowed: false })).toBe(false)
   })
 
+  it('a próxima que espera a pessoa (chegou com a VS no ar) não entra sozinha', () => {
+    expect(shouldAutoAdvance({ mode: 'continue', activeIndex: 0, length: 2, allowed: true, nextWaits: true })).toBe(false)
+    expect(shouldAutoAdvance({ mode: 'continue', activeIndex: 0, length: 2, allowed: true, nextWaits: false })).toBe(true)
+  })
+
   it('stop e fade-out não avançam; a última música não avança', () => {
     expect(shouldAutoAdvance({ mode: 'stop', activeIndex: 0, length: 2, allowed: true })).toBe(false)
     expect(shouldAutoAdvance({ mode: 'fade-out', activeIndex: 0, length: 2, allowed: true })).toBe(false)

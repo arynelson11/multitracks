@@ -113,6 +113,17 @@ describe('medir sozinha', () => {
     expect(analyst.grids).toHaveLength(1)
   })
 
+  it('separação de antes desta tela, com o click já feito em 120: o 120 é o BPM dela, e medir não troca', async () => {
+    const s = await loaded(withClick({ bpm: '120' }))
+    expect(s.click().bpmKnown).toBe(true)
+    expect(analyst.grids).toMatchObject([{ near: 120 }])
+    // A bateria até parece 98 se medida do zero: o click que toca nela está em 120.
+    analyst.grids[0].ok({ bpm: 119.96 })
+    await settle(10_000)
+    expect(s.click()).toMatchObject({ bpm: '120', grid: { bpm: 119.96 } })
+    expect(made).toHaveLength(0)
+  })
+
   it('pulso pouco claro: continua sem BPM, com a régua no tempo do relógio, e não fica medindo de novo', async () => {
     analyst.answer = () => ({ bpm: 87.3, confidence: 0.05 })
     const s = await loaded(noBpm())
@@ -428,9 +439,9 @@ describe('refazer o click', () => {
 
   it('abrir uma separação que já tem click não gera nada', async () => {
     measuresFine()
-    const s = await loaded(withClick({ bpm: '120' }))
+    const s = await loaded(withClick())
     await settle(10_000)
-    expect(s.click()).toMatchObject({ hasClick: true, bpm: '98.4' })
+    expect(s.click()).toMatchObject({ hasClick: true, bpm: '98' })
     expect(made).toHaveLength(0)
   })
 

@@ -1,7 +1,7 @@
 // Publicar a separação na biblioteca da nuvem, fora da tela (Parte 3): é o "Salvar & Publicar" de
 // hoje do Separador sem o estado da tela. Capa no R2, a música, cada faixa (a remota copiada pelo
-// servidor, a local subida pelo R2), a voz guia renderizada no fim e o registro das faixas. Quem
-// chama decide o `isGlobal` (só admin) e o 100% do fim. Erro lança com a frase.
+// servidor, a local subida pelo R2), a voz guia e o registro das faixas. Quem chama decide o `isGlobal`
+// (só admin) e o 100% do fim. Erro lança com a frase.
 import { apiUrl } from '../api'
 import { uploadToR2 } from '../r2'
 import { getAuthHeaders } from '../supabase'
@@ -34,6 +34,9 @@ export async function publishToCloud(i: CloudPublishInput, onStatus: (s: Status)
   let progress = 0
   const status = (text: string, p = progress) => { progress = p; onStatus({ status: text, progress }) }
   status(CLOUD_STATUS.start, 0)
+
+  // Antes de tudo: se ela não ficar pronta, nada é criado na biblioteca pela metade.
+  const guideBlob = await i.voiceGuide?.()
 
   let cover_url: string | null = null
   if (i.cover) {
@@ -85,16 +88,12 @@ export async function publishToCloud(i: CloudPublishInput, onStatus: (s: Status)
     status(CLOUD_STATUS.stem(stem.name, n + 1, total))
   }
 
-  if (i.voiceGuide) {
+  if (guideBlob) {
     status(CLOUD_STATUS.guide)
-    try {
-      const guideBlob = await i.voiceGuide()
-      if (guideBlob) {
-        const guideFile = new File([guideBlob], 'voz_guia.wav', { type: 'audio/wav' })
-        const up = await uploadToR2('stems', `${songId}/voz_guia_${Date.now()}.wav`, guideFile)
-        if (!up.error && up.url) stemsData.push({ song_id: songId, name: 'Voz Guia', file_url: up.url, order: total + 1 })
-      }
-    } catch (e) { console.error('Voz Guia render error', e) }
+    const guideFile = new File([guideBlob], 'voz_guia.wav', { type: 'audio/wav' })
+    const up = await uploadToR2('stems', `${songId}/voz_guia_${Date.now()}.wav`, guideFile)
+    if (up.error || !up.url) throw new Error(up.error || 'Falha ao subir a voz guia')
+    stemsData.push({ song_id: songId, name: 'Voz Guia', file_url: up.url, order: total + 1 })
   }
 
   status(CLOUD_STATUS.finish)

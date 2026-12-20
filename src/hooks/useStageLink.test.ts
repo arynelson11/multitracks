@@ -49,7 +49,7 @@ function palco(over: Partial<StageLinkInput> = {}) {
   let n = 0
   const base: StageLinkInput = {
     userId: 'u1', separatorOpen: true,
-    isReady: true, isRestoring: false, isPlaying: false, isCountingIn: false, playlist: [song('a')], activeSongIndex: 0,
+    isReady: true, isRestoring: false, isPlaying: false, isCountingIn: false, isOnAir: () => false, playlist: [song('a')], activeSongIndex: 0,
     putStagedStem: vi.fn(async (file: File) => { const id = `f${++n}`; disk.set(id, file.name); log.push(`grava ${file.name}`); return id }),
     discardStagedStems: vi.fn(async (ids: readonly string[]) => { for (const id of ids) disk.delete(id) }),
     loadFiles: vi.fn<StageLinkInput['loadFiles']>(async () => { log.push('palco abre'); return true }),
@@ -317,6 +317,16 @@ describe('abrir no Multitracks', () => {
     expect(p.props.jumpToSong).toHaveBeenCalledWith(1)
   })
 
+  it('entre duas músicas do AUTO ela ainda espera; na parada seguinte vira a atual', () => {
+    const p = palco({ playlist: [song('a'), song('b'), song('c', 'sep_1')], isPlaying: true })
+    act(() => { p.link().open('sep_1') })
+    p.set({ isPlaying: false, isOnAir: () => true })
+    expect(p.props.jumpToSong).not.toHaveBeenCalled()
+    p.set({ isPlaying: true, isOnAir: () => false, activeSongIndex: 1 })
+    p.set({ isPlaying: false })
+    expect(p.props.jumpToSong).toHaveBeenCalledWith(2)
+  })
+
   it('um pedido que não achou a música não vale mais quando ela é levada de novo: levar nunca troca a atual', async () => {
     // O repertório salvo dizia que ela estava lá, mas ela não voltou dele.
     const p = palco()
@@ -367,12 +377,34 @@ describe('atualizar o click e a voz guia no Multitracks', () => {
     expect(p.props.replaceAppChannel).not.toHaveBeenCalled()
   })
 
-  it('falso quando não deu: a música saiu, ficou guardada sem abrir, o canal não abriu ou o disco encheu', async () => {
+  it('a música guardada sem abrir: a troca espera ela abrir, mesmo feita com o motor desligado, e as outras não esperam por ela', async () => {
+    const fechada = song('b', 'sep_1', { held: { reason: 'caiu' } } as never)
+    const p = palco({ isReady: false, playlist: [], savedSeparationIds: vi.fn(async () => ['sep_1', 'sep_2']) })
+    expect(await update(p, { click })).toBe(true)
+    expect(await update(p, { guide }, 'sep_2')).toBe(true)
+    p.set({ isReady: true, playlist: [fechada, song('c', 'sep_2')] })
+    await turn(5)
+    expect(nomes(p)).toMatchObject([{ id: 'c', file: 'Voz Guia.wav' }])
+    // Ela abriu ("Tentar abrir" do palco): entra a que esperava, uma vez só.
+    p.set({ playlist: [song('b', 'sep_1'), song('c', 'sep_2')] })
+    await turn(5)
+    expect(nomes(p)).toMatchObject([{ id: 'c' }, { id: 'b', file: 'Metrônomo.wav' }])
+    p.set({ isPlaying: true })
+    p.set({ isPlaying: false })
+    await turn(5)
+    expect(p.props.replaceAppChannel).toHaveBeenCalledTimes(2)
+    // Com o palco aberto também: quem pediu recebe a resposta na hora, como com a VS tocando.
+    const q = palco({ playlist: [fechada] })
+    expect(await update(q, { click })).toBe(true)
+    expect(q.props.replaceAppChannel).not.toHaveBeenCalled()
+    q.set({ playlist: [song('b', 'sep_1')] })
+    await turn(5)
+    expect(nomes(q)).toMatchObject([{ id: 'b', file: 'Metrônomo.wav' }])
+  })
+
+  it('falso quando não deu: a música saiu, o canal não abriu ou o disco encheu', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     expect(await update(palco(), { click })).toBe(false)
-    const guardada = palco({ playlist: [song('b', 'sep_1', { held: { reason: 'caiu' } } as never)] })
-    expect(await update(guardada, { click })).toBe(false)
-    expect(guardada.props.replaceAppChannel).not.toHaveBeenCalled()
     const com = (replaceAppChannel: StageLinkInput['replaceAppChannel']) => palco({ playlist: [song('b', 'sep_1')], replaceAppChannel })
     expect(await update(com(vi.fn(async () => null)), { click })).toBe(false)
     expect(await update(com(vi.fn(async () => { throw new Error('não decodificou') })), { click })).toBe(false)

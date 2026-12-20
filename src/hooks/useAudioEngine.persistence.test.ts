@@ -1589,6 +1589,95 @@ describe('a ligação da Separação com o motor', () => {
     expect(doPalco(savedSong('sp'))).toEqual(['0 Intro', '20 Verso'])
   })
 
+  describe('com o AUTO ligado', () => {
+    let frame: (() => void) | null = null
+    beforeEach(() => { frame = null; vi.stubGlobal('requestAnimationFrame', (f: () => void) => { frame = f; return 1 }) })
+    afterEach(() => { vi.useRealTimers() })
+    const musica = (id: string, name: string, over: Partial<SavedSong> = {}): SavedSong => ({
+      ...sepSong, separation: undefined, id, name, duration: 300,
+      channels: [{ id: `${id}-dr`, name: 'Bateria', volume: 0.8, muted: false, soloed: false, pan: 0, bus: '1/2' }], ...over,
+    })
+    type Hook = Awaited<ReturnType<typeof opened>>
+    const agora = ({ result }: Hook) => ({ tocando: result.current.e.isPlaying, atual: result.current.e.playlist[result.current.e.activeSongIndex].name })
+    const toca = (h: Hook) => act(async () => { await h.result.current.e.playWithPrecount() })
+    const leva = (h: Hook) => act(async () => { expect(await h.result.current.link.send(nova, opts())).toEqual({ ok: true }) })
+    /** A que toca chega ao fim; `depois`: passados os 5 s em que o AUTO chama a próxima. */
+    const acaba = async (h: Hook) => {
+      vi.useFakeTimers()
+      mem.ctx!.currentTime += 301
+      await act(async () => { frame?.() })
+      const logo = agora(h)
+      for (let k = 0; k < 120; k++) await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+      vi.useRealTimers()
+      return { logo, depois: agora(h) }
+    }
+
+    it('a levada durante a última do culto não toca sozinha: a VS para no fim, e quem dá a vez pra ela é a pessoa', async () => {
+      seed(musica('s1', 'Última do culto'))
+      const h = await opened()
+      await toca(h)
+      await leva(h)
+      const parada = { tocando: false, atual: 'Última do culto' }
+      expect(await acaba(h)).toEqual({ logo: parada, depois: parada })
+      await act(async () => { h.result.current.e.nextSong() })
+      expect(agora(h)).toEqual({ tocando: true, atual: 'Banda - Nova' })
+    })
+
+    it('levada duas antes: o AUTO segue pras que já estavam e para antes dela', async () => {
+      seed(musica('s1', 'Primeira'), musica('s2', 'Segunda'))
+      const h = await opened()
+      await toca(h)
+      await leva(h)
+      expect((await acaba(h)).depois).toEqual({ tocando: true, atual: 'Segunda' })
+      expect((await acaba(h)).depois).toEqual({ tocando: false, atual: 'Segunda' })
+    })
+
+    it('levada no intervalo entre duas músicas também conta como no meio do culto', async () => {
+      seed(musica('s1', 'Primeira'), musica('s2', 'Segunda'))
+      const h = await opened()
+      await toca(h)
+      mem.ctx!.currentTime += 301
+      await act(async () => { frame?.() })
+      expect(agora(h).tocando).toBe(false)
+      await leva(h)
+      await act(async () => { h.result.current.e.nextSong() })
+      expect(agora(h)).toEqual({ tocando: true, atual: 'Segunda' })
+      expect((await acaba(h)).depois).toEqual({ tocando: false, atual: 'Segunda' })
+    })
+
+    it('pausar e voltar no meio não muda isso; o play do começo, com ela já no repertório, faz o AUTO passar pra ela', async () => {
+      seed(musica('s1', 'Primeira'))
+      const h = await opened()
+      await toca(h)
+      await leva(h)
+      mem.ctx!.currentTime += 60
+      act(() => h.result.current.e.pause())
+      await toca(h)
+      expect((await acaba(h)).depois).toEqual({ tocando: false, atual: 'Primeira' })
+      act(() => h.result.current.e.seekTo(0))
+      await toca(h)
+      expect((await acaba(h)).depois).toEqual({ tocando: true, atual: 'Banda - Nova' })
+    })
+
+    it('levada com a VS parada, é uma música como as outras', async () => {
+      seed(musica('s1', 'Primeira'))
+      const h = await opened()
+      await leva(h)
+      await toca(h)
+      expect((await acaba(h)).depois).toEqual({ tocando: true, atual: 'Banda - Nova' })
+    })
+
+    it('ABRIR O MULTITRACKS com a VS tocando não cancela a próxima do AUTO: ela espera a parada de verdade', async () => {
+      seed(musica('s1', 'Primeira'), musica('s2', 'Segunda'), musica('s3', 'Terceira'), musica('sp', 'Separada', { separation: { id: 'sep_9', createdAt: 7 } }))
+      const h = await opened()
+      await toca(h)
+      act(() => h.result.current.link.open('sep_9'))
+      expect(await acaba(h)).toEqual({ logo: { tocando: false, atual: 'Primeira' }, depois: { tocando: true, atual: 'Segunda' } })
+      await act(async () => { h.result.current.e.pause() })
+      expect(agora(h)).toEqual({ tocando: false, atual: 'Separada' })
+    })
+  })
+
   it('atualizar com o motor desligado não abre o repertório: a troca entra quando o Multitracks abrir', async () => {
     seed(daSeparacao)
     const { result } = mount()

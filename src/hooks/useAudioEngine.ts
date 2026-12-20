@@ -980,6 +980,9 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
     const animationRef = useRef<number>(0);
     const pausedAtRef = useRef<number>(0);
     const autoNextTimeoutRef = useRef<number | null>(null);
+    // As que a Separação trouxe com a VS no ar: o AUTO não passa pra elas. O play dado do começo de uma
+    // música é um repertório novo, e elas passam a ser como as outras.
+    const broughtOnAirRef = useRef(new Set<string>());
     const currentPitchRef = useRef<number>(0);
     // Marca do setChannelMeta: o papel mudou tocando com tom diferente de 0 e o
     // áudio precisa reiniciar com os canais novos (efeito depois do changePitch).
@@ -2845,7 +2848,8 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         // Modo de fim: 'stop' e 'fade-out' param aqui, sem passar pra próxima. O 'continue' (padrão)
         // arma a próxima só com uma música depois desta e com o AUTO permitido pelo plano
         // (`autoNext`); sem ele, para como no 'stop' e nenhum timer nasce.
-        if (shouldAutoAdvance({ mode: playbackMode, activeIndex: activeSongIndex, length: playlist.length, allowed: autoNext })) {
+        const nextWaits = broughtOnAirRef.current.has(playlist[activeSongIndex + 1]?.id ?? '');
+        if (shouldAutoAdvance({ mode: playbackMode, activeIndex: activeSongIndex, length: playlist.length, allowed: autoNext, nextWaits })) {
             if (autoNextTimeoutRef.current) clearTimeout(autoNextTimeoutRef.current);
             autoNextTimeoutRef.current = window.setTimeout(() => {
                 executeNextSong();
@@ -2857,6 +2861,11 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
     // pro tique do Worker e pro rAF.
     const songEndRef = useRef<() => boolean>(() => false);
     useLayoutEffect(() => { songEndRef.current = checkSongEnd; });
+
+    // A VS está no ar: soando, com um play a caminho, ou calada entre duas músicas com a próxima por entrar
+    // sozinha (os 5 s do AUTO, o fade da "próxima"). O isPlaying da tela não conta esses intervalos.
+    const isOnAir = useCallback(() => timelineRef.current.length > 0 || playPendingRef.current
+        || autoNextTimeoutRef.current !== null || nextSongTimerRef.current !== null, []);
 
     // Update time loop. O FADE não passa mais por aqui: é a rampa agendada no play (R-32).
     const updateTime = useCallback(() => {
@@ -3307,6 +3316,7 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
             setActiveSongIndex(0);
             setCurrentTime(0);
         }
+        if (separation && isOnAir()) broughtOnAirRef.current.add(newSongId);
         // A fila da grade (abaixo) já acha a música nova, antes da renderização.
         entered = true;
         playlistRef.current = newPlaylist;
@@ -4480,6 +4490,7 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
     // Play com a pré-contagem ligada: bipes e vozes agendados juntos pelo play (some o timer
     // que chamava o play no fim da contagem).
     const playWithPrecount = useCallback(async () => {
+        if (pausedAtRef.current === 0) broughtOnAirRef.current.clear();
         await play(precountEnabled ? { precount: true } : undefined);
     }, [precountEnabled, play]);
 
@@ -5233,6 +5244,7 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         skipBack,
         nextSong,
         prevSong,
+        isOnAir,
 
         isPlaying,
         currentTime,

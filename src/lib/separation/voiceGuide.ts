@@ -79,7 +79,9 @@ export const GUIDE_DYNAMICS: readonly GuideCueOption[] = [
   { label: 'Swell', file: 'Dynamic Cues/Portugese - Swell.wav' },
 ]
 
-export function guideUrl(file: string): string {
+export function guideUrl(name: string): string {
+  // A detecção numera os pré-refrões sem teto, e as falas vão até o 4.
+  const file = name.replace(/Pre Chorus [5-9]\.wav$/, 'Pre Chorus 4.wav')
   // BASE_URL = '/' na web, './' no desktop (file://). Caminho absoluto quebra no Electron.
   const encoded = `Portugese Guides/${file}`.split('/').map(s => encodeURIComponent(s)).join('/')
   return `${import.meta.env.BASE_URL}${encoded}`
@@ -137,9 +139,14 @@ async function toWav(samples: Float32Array, sampleRate: number): Promise<Blob> {
 export type GuideAudio = Pick<AudioBuffer, 'numberOfChannels' | 'length' | 'getChannelData'>
 export type DecodeGuide = (url: string) => Promise<GuideAudio | null>
 
+/** Uma fala não carregou. Sem ela o canal sairia mudo naquele ponto, e ninguém saberia antes do culto. */
+export class MissingVoice extends Error {
+  constructor(label: string) { super(`A fala "${label}" não carregou. Confira a internet e tente de novo.`) }
+}
+
 /**
  * Mistura as falas das marcações num WAV mono de 44100 Hz com `ceil(durationSec * 44100)`
- * amostras. Fala que não decodifica fica de fora; sem marcações, nulo.
+ * amostras. Uma fala que não carrega é erro (`MissingVoice`); sem marcações, nulo.
  */
 export async function renderVoiceGuideWav(cues: readonly VoiceCue[], durationSec: number, decode: DecodeGuide): Promise<Blob | null> {
   if (cues.length === 0) return null
@@ -147,7 +154,7 @@ export async function renderVoiceGuideWav(cues: readonly VoiceCue[], durationSec
   const output = new Float32Array(Math.ceil(durationSec * sr))
   for (const cue of cues) {
     const buffer = await decode(guideUrl(cue.file))
-    if (!buffer) continue
+    if (!buffer) throw new MissingVoice(cue.label)
     const start = Math.floor(cue.time * sr)
     const mono = new Float32Array(buffer.length)
     for (let c = 0; c < buffer.numberOfChannels; c++) {

@@ -81,8 +81,9 @@ export function useSeparationClick(i: { sepId: string; initialBpm: string; track
 
   const { meter, shift, offsetMs } = prefs
   const beats = BEATS_PER_BAR[meter]
-  const bpmKnown = bpm !== NO_BPM || prefs.bpmChosen
   const hasClick = stems.some((s) => s.id === CLICK_ID)
+  // Com o click já feito, o 120 é o BPM dele (as separações de antes desta tela não guardavam a escolha).
+  const bpmKnown = bpm !== NO_BPM || prefs.bpmChosen || hasClick
   const from = useMemo(() => pickGridSource(stems), [stems])
   const fromId = from?.id ?? null
   const audioKey = from?.key ?? null

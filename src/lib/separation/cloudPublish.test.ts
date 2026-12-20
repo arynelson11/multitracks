@@ -90,6 +90,13 @@ describe('publishToCloud', () => {
     await expect(publishToCloud(base(), () => {})).rejects.toThrow('R2 fora')
   })
 
+  it('a voz guia que não ficou pronta derruba a publicação antes de criar a música, com a frase dela', async () => {
+    vi.stubGlobal('fetch', server())
+    await expect(publishToCloud(base({ voiceGuide: async () => { throw new Error('A fala "Refrão" não carregou.') } }), () => {})).rejects.toThrow('A fala "Refrão" não carregou.')
+    expect(calls).toEqual([])
+    expect(r2.uploadToR2).not.toHaveBeenCalled()
+  })
+
   it('progresso de 10 até 90 pelas faixas e nenhum texto de status com travessão', async () => {
     vi.stubGlobal('fetch', server())
     const seen: { status: string; progress: number }[] = []

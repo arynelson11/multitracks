@@ -400,7 +400,7 @@ export default function App() {
     playlist, activeSongIndex, setPlaylistOrder, removeSongFromPlaylist, jumpToSong,
     renameSong, setCoverImage, clearSession,
     setChannelBus, exportPlaylist, importPlaylist,
-    channels, pause, seekTo, prevSong, nextSong, isPlaying, currentTime, duration,
+    channels, pause, seekTo, prevSong, nextSong, isPlaying, isOnAir, currentTime, duration,
     masterVolume, updateVolume, toggleMute, toggleSolo, updateMasterVolume,
     changePitch, setOriginalKey, currentMarker, setSongMarkers, setSongLyrics, syncSongMeta,
     playbackMode, setPlaybackMode,
@@ -768,7 +768,7 @@ export default function App() {
   // abrir vai pra ela com a VS parada (P8). As que já estão no repertório seguem iguais (song.separation).
   const stageLink = useStageLink({
     userId: user?.id ?? null, separatorOpen: isSeparatorOpen,
-    isReady, isRestoring, isPlaying, isCountingIn, playlist, activeSongIndex,
+    isReady, isRestoring, isPlaying, isCountingIn, isOnAir, playlist, activeSongIndex,
     // O carregamento direto, não o "uma por vez" do Livre: a música levada não vira a atual.
     loadFiles, putStagedStem, discardStagedStems, savedSeparationIds, replaceAppChannel, setSongMarkers,
     jumpToSong: jumpToSongGated,

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
+  MissingVoice,
   GUIDE_DYNAMICS, GUIDE_SECTIONS, detectVoiceCues, guideUrl, parseCueTime,
   renderVoiceGuideWav, voiceSourceTrack, type MonoSource,
 } from './voiceGuide'
@@ -66,29 +67,34 @@ describe('voiceGuide', () => {
     expect(view.getUint16(34, true)).toBe(16)
   })
 
-  it('renderVoiceGuideWav põe cada marcação no seu tempo e pula a que não decodifica', async () => {
+  it('renderVoiceGuideWav põe cada marcação no seu tempo', async () => {
     const decoded: string[] = []
     const decode = async (url: string) => {
       decoded.push(url)
-      if (url.includes('Intro')) {
-        const d = new Float32Array([0.5])
-        return { numberOfChannels: 1, length: 1, getChannelData: () => d } as unknown as AudioBuffer
-      }
-      return null
+      const d = new Float32Array([url.includes('Intro') ? 0.5 : 0.25])
+      return { numberOfChannels: 1, length: 1, getChannelData: () => d } as unknown as AudioBuffer
     }
     const blob = await renderVoiceGuideWav([
       { id: 'a', time: 1, label: 'Intro', file: 'Song Sections/Portugese - Intro.wav' },
       { id: 'b', time: 0.5, label: 'Verso', file: 'Song Sections/Portugese - Verse.wav' },
     ], 2, decode)
-    expect(blob).not.toBeNull()
-    expect(decoded).toHaveLength(2)
-    expect(decoded[0]).toBe(guideUrl('Song Sections/Portugese - Intro.wav'))
+    expect(decoded).toEqual(['Intro', 'Verse'].map((n) => guideUrl(`Song Sections/Portugese - ${n}.wav`)))
     const view = new DataView(await blob!.arrayBuffer())
-    // 2 s a 44100 Hz, 16 bits.
+    // 2 s a 44100 Hz, 16 bits: a Intro cai em 1 s, o verso em meio segundo.
     expect(view.getUint32(40, true)).toBe(2 * 44100 * 2)
-    // A amostra da Intro cai em 1 s (44100); a do verso não entra.
     expect(view.getInt16(44 + 44100 * 2, true)).toBe(Math.trunc(0.5 * 32767))
-    expect(view.getInt16(44 + 22050 * 2, true)).toBe(0)
+    expect(view.getInt16(44 + 22050 * 2, true)).toBe(Math.trunc(0.25 * 32767))
+  })
+
+  it('a fala que não carrega para tudo e diz qual é: antes o canal saía mudo naquele ponto, sem aviso', async () => {
+    const render = renderVoiceGuideWav([{ id: 'b', time: 0.5, label: 'Refrão 2', file: 'Song Sections/Portugese - Chorus 2.wav' }], 2, async () => null)
+    await expect(render).rejects.toThrow(MissingVoice)
+    await expect(render).rejects.toThrow('A fala "Refrão 2" não carregou. Confira a internet e tente de novo.')
+  })
+
+  it('o pré-refrão que passa do 4 usa a última fala que existe', () => {
+    expect(guideUrl('Song Sections/Portugese - Pre Chorus 5.wav')).toBe(guideUrl('Song Sections/Portugese - Pre Chorus 4.wav'))
+    expect(guideUrl('Song Sections/Portugese - Pre Chorus 3.wav')).toContain(encodeURIComponent('Portugese - Pre Chorus 3.wav'))
   })
 
   it('o WAV, escrito aos pedaços, tem as mesmas amostras da conta feita de uma vez, também quando o pico passa de 1', async () => {

@@ -23,9 +23,9 @@ export async function addSwap(userId: string | null, swap: StageSwap): Promise<v
   })
 }
 
-/** A próxima troca a fazer; nula sem nenhuma. */
-export async function nextSwap(userId: string | null): Promise<StageSwap | null> {
-  return asList(await get<unknown>(keyOf(userId)))[0] ?? null
+/** A próxima troca a fazer, fora as de `skip`; nula sem nenhuma. */
+export async function nextSwap(userId: string | null, skip: ReadonlySet<string>): Promise<StageSwap | null> {
+  return asList(await get<unknown>(keyOf(userId))).find((s) => !skip.has(s.id)) ?? null
 }
 
 /** A troca terminou. A que chegou no lugar dela enquanto isso tem outra id e fica. */

@@ -17,7 +17,7 @@ import type { SavedSeparation } from './useSeparationLibrary'
 type Engine = ReturnType<typeof useAudioEngine>
 
 export interface StageLinkInput extends Pick<Engine,
-  'isReady' | 'isRestoring' | 'isPlaying' | 'isCountingIn' | 'playlist' | 'activeSongIndex'
+  'isReady' | 'isRestoring' | 'isPlaying' | 'isCountingIn' | 'isOnAir' | 'playlist' | 'activeSongIndex'
   | 'loadFiles' | 'putStagedStem' | 'discardStagedStems' | 'savedSeparationIds' | 'replaceAppChannel' | 'setSongMarkers'
 > {
   userId: string | null
@@ -133,6 +133,8 @@ export function useStageLink(i: StageLinkInput): StageLink {
   const { activeSongIndex } = i
   useEffect(() => {
     if (!arrival || arrived.current === arrival || at < 0 || !up || !quiet) return
+    // Calada entre duas músicas do AUTO: a próxima ainda vai entrar, e trocar a atual agora cancelaria ela.
+    if (live.current.isOnAir()) return
     arrived.current = arrival
     if (at !== activeSongIndex) live.current.jumpToSong(at)
   }, [arrival, at, up, quiet, activeSongIndex])
@@ -150,10 +152,11 @@ export function useStageLink(i: StageLinkInput): StageLink {
         return false
       }
     }
-    const swap = async (s: StageSwap): Promise<boolean> => {
-      // A música guardada sem abrir (held) não tem canais pra trocar.
+    /** Nulo: a música está no repertório, mas guardada sem abrir (held), sem canais pra trocar. */
+    const swap = async (s: StageSwap): Promise<boolean | null> => {
       const song = live.current.playlist.find((p) => p.separation?.id === s.sepId)
-      if (!song || song.held) return false
+      if (!song) return false
+      if (song.held) return null
       const click = await put(song.id, isAppClickName, SEPARATOR_CLICK_NAME, s.click)
       const guide = await put(song.id, [VOICE_GUIDE_NAME], VOICE_GUIDE_NAME, s.guide)
       if (!click || !guide) return false
@@ -169,17 +172,22 @@ export function useStageLink(i: StageLinkInput): StageLink {
     }
     const run = async () => {
       const { userId } = live.current
-      for (let s = await nextSwap(userId); s; s = await nextSwap(userId)) {
-        if (!(await swap(s))) refused.current.add(s.id)
+      // As da música que não abriu ficam guardadas até ela abrir.
+      const later = new Set<string>()
+      for (let s = await nextSwap(userId, later); s; s = await nextSwap(userId, later)) {
+        const done = await swap(s)
+        if (done === null) { later.add(s.id); continue }
+        if (!done) refused.current.add(s.id)
         await doneSwap(userId, s.id)
       }
     }
     queue.current = queue.current.then(run).catch((e: unknown) => { console.error('[Separação] as trocas guardadas não terminaram', e) })
     return queue.current
   }, [])
-  // O Multitracks abriu, ou a VS parou: entram as que esperavam.
+  // O Multitracks abriu, a VS parou ou uma música guardada abriu: entram as que esperavam.
   const { userId } = i
-  useEffect(() => { if (up && quiet) void runSwaps() }, [up, quiet, userId, runSwaps])
+  const heldKey = i.playlist.flatMap((s) => (s.held && s.separation ? [s.id] : [])).join('\n')
+  useEffect(() => { if (up && quiet) void runSwaps() }, [up, quiet, userId, heldKey, runSwaps])
 
   const update = useCallback(async (sepId: string, { click, guide, sections }: StageUpdate): Promise<boolean> => {
     if (!click && !guide && !sections) return true

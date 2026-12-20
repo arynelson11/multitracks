@@ -1,9 +1,10 @@
 // O AUTO: no fim da música, passar sozinho pra próxima do repertório (spec 5 da Parte 3).
 // Só no modo 'continue', com uma música depois da atual e quando o plano permite (`allowed`;
 // no Livre a navegação entre músicas é do pago). Fora disso o fim para como no modo 'stop':
-// a VS para e nenhum timer da próxima nasce.
-export function shouldAutoAdvance(i: { mode: 'continue' | 'stop' | 'fade-out'; activeIndex: number; length: number; allowed: boolean }): boolean {
-  return i.allowed && i.mode === 'continue' && i.activeIndex < i.length - 1
+// a VS para e nenhum timer da próxima nasce. `nextWaits`: a próxima chegou da Separação com a VS no ar,
+// e a primeira vez dela é da pessoa (a música trazida pro ensaio nunca entra sozinha no fim do culto).
+export function shouldAutoAdvance(i: { mode: 'continue' | 'stop' | 'fade-out'; activeIndex: number; length: number; allowed: boolean; nextWaits?: boolean }): boolean {
+  return i.allowed && i.mode === 'continue' && i.activeIndex < i.length - 1 && !i.nextWaits
 }
 
 export type EndMode = 'continue' | 'stop' | 'fade-out'

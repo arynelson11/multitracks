@@ -7,7 +7,7 @@ import { act, cleanup, renderHook } from '@testing-library/react'
 import { VOICE_COPY } from '../../components/separation/toolsCopy'
 import type { TimelineGrid } from '../../lib/separation/timeline'
 import { GUIDE_ID } from '../../lib/separation/tracks'
-import { guideUrl, type DecodeGuide, type VoiceCue } from '../../lib/separation/voiceGuide'
+import { guideUrl, MissingVoice, type DecodeGuide, type VoiceCue } from '../../lib/separation/voiceGuide'
 import { audioFile, cue, FakeAnalyst, FakeCloud, FakeDevice, gate, separation, stemUrl } from './separationTestKit'
 import { useSeparationGuide, type SeparationGuide } from './useSeparationGuide'
 import { useSeparationTracks, type SeparationSource } from './useSeparationTracks'
@@ -221,7 +221,18 @@ describe('o canal', () => {
     expect(s.guide()).toMatchObject({ message: VOICE_COPY.renderError, busy: null, pending: true, hasGuide: false })
   })
 
-  it('cada fala é baixada uma vez só, e a que não vem fica de fora', async () => {
+  it('uma fala que não carregou: a tela diz qual é, o canal de antes continua e fica pendente', async () => {
+    const s = await loaded(marked([cue('a', 2.25)], ['voiceguide', 'vocals', 'drums', 'bass']))
+    const before = s.tracks().stems.find((x) => x.id === GUIDE_ID)!.key
+    s.touch((g) => g.add(CHORUS))
+    voice.renderVoiceGuideWav.mockRejectedValueOnce(new MissingVoice('Refrão'))
+    await s.commit()
+    expect(s.guide()).toMatchObject({ message: 'A fala "Refrão" não carregou. Confira a internet e tente de novo.', busy: null, pending: true })
+    expect(s.tracks().stems.find((x) => x.id === GUIDE_ID)!.key).toBe(before)
+    expect(cloud.uploads).toHaveLength(0)
+  })
+
+  it('cada fala é baixada uma vez só; a que não vem é pedida de novo na próxima', async () => {
     const s = await loaded(marked([cue('a', 2.25)]))
     await s.commit()
     const decode = voice.renderVoiceGuideWav.mock.calls[0][2] as DecodeGuide
@@ -232,6 +243,8 @@ describe('o canal', () => {
     expect(device.timesFetched(url)).toBe(1)
     device.offline = true
     expect(await decode(guideUrl('Song Sections/Outra.wav'))).toBeNull()
+    device.offline = false
+    expect(await decode(guideUrl('Song Sections/Outra.wav'))).not.toBeNull()
   })
 })
 
