@@ -22,7 +22,7 @@ const noop = () => {}
  */
 export function SeparatorPage({ estado }: { estado: 'separador-inicio' | 'separador-vazio' | 'separador-opcoes' | 'separador-andamento' }) {
   if (estado === 'separador-opcoes') return <SeparatorOptions options={[2, 4, 6]} onBack={noop} onChoose={noop} />
-  if (estado === 'separador-andamento') return <SeparatorProgress title={PROGRESS_COPY.title} subtitle={PROGRESS_COPY.subtitle} percent={84} detail={PROGRESS_COPY.steps.waiting} />
+  if (estado === 'separador-andamento') return <SeparatorProgress title={PROGRESS_COPY.title} subtitle={PROGRESS_COPY.subtitle} percent={84} detail={PROGRESS_COPY.steps.lost} />
   const vazio = estado === 'separador-vazio'
   return (
     <SeparatorHome
