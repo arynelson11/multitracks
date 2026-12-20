@@ -48,6 +48,9 @@ export const BPM_COPY = {
   syncEarlier: 'Adiantar o click 10 ms',
   syncLater: 'Atrasar o click 10 ms',
   clickError: 'Não deu pra gerar o click. Tenta de novo.',
+  waitTrack: (name: string) => `Espere a faixa ${name} carregar pra medir o BPM.`,
+  noTrack: 'Nenhuma faixa pra analisar.',
+  detectError: 'Não deu pra analisar o áudio. Tenta de novo.',
 } as const
 
 export const VOICE_COPY = {
@@ -73,6 +76,7 @@ export const VOICE_COPY = {
   note: 'Vira um canal no mixer (igual ao Click). Edite os marcadores e clique de novo para atualizar.',
   needCues: 'Adicione marcadores de voz primeiro.',
   renderError: 'Erro ao gerar canal de voz guia.',
+  waitTracks: 'Espere as faixas carregarem.',
   detectError: (why: string) => {
     const reason = friendlyReason(why)
     return reason ? `Não foi possível analisar a estrutura: ${reason}` : 'Não foi possível analisar a estrutura do áudio. Tente de novo.'
@@ -97,6 +101,7 @@ export const CLOUD_COPY = {
   done: 'Pronto!',
   progress: 'Publicando na nuvem',
   needName: 'Preencha o Nome da Música.',
+  published: 'Sucesso! Música publicada na nuvem.',
   error: (why: string) => {
     const reason = friendlyReason(why)
     return reason ? `Erro ao salvar: ${reason}` : 'Não deu pra salvar agora. Confira a internet e tente de novo.'

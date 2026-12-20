@@ -80,3 +80,16 @@ Lógica pura e testada em `src/lib/separation/`, sem React nem DOM; a tela só m
 - No Chrome, com áudio de verdade (os arquivos do protótipo): tocar, ciclo, mudo e solo, zoom, gerar click tocando, gerar voz guia, baixar WAV, levar (com o App real ou simulado), sem erro no console; e uma música de 5 minutos com 6 faixas, anotando a memória e o tempo até tocar.
 - A tabela da seção 2 conferida linha por linha, dizendo onde ficou cada função.
 - Imagens pra aprovação em `~/playback-studio-work/previews/separacao-app/`.
+
+## 7. Divisão em partes (2026-12-20)
+
+Os passos 1 a 3 estão prontos e revisados (`src/lib/separation/`: `timeline`, `waveform`, `analysis`, `mixEngine`, `trackLoader`, `tracks`, `sepPrefs`). O código do passo 4 também (`src/hooks/useSeparationSession.ts` e `src/hooks/separation/`), faltando os testes. O resto anda em quatro partes ao mesmo tempo, cada uma no clone dela, e se encontra nos tipos de `src/components/separation/studio/contracts.ts`. **Ninguém muda um contrato sozinho:** se precisar, anota no relatório e segue com o menor desvio.
+
+| Parte | Clone | Dona de | Não mexe em |
+|---|---|---|---|
+| A, sessão | `separacao-tela` | testes de `src/hooks/separation/**` e `src/hooks/useSeparationSession.ts` (e o conserto do que eles acharem) | `src/components/**`, `src/App.tsx` |
+| B, mesa | `separacao-ui` | `src/components/separation/studio/**`, menos as peças da C: barra, visor, lentes, área das faixas, régua, ciclo, seções, barra do celular, teclado, todos os tamanhos | hooks, `src/App.tsx`, `SeparatorStudio.tsx` |
+| C, painéis | `separacao-paineis` | `studio/ToolPanel.tsx`, `studio/panels/**` (BAIXAR, VOZ GUIA, BPM E CLICK, janela de salvar na nuvem), `studio/SendDialog.tsx`, `studio/KeyPicker.tsx`, `toolsCopy.ts` | hooks, o resto do `studio/`, `src/App.tsx` |
+| D, app | `separacao-palco` | `SeparatorStudio.tsx` só com o fluxo, montando `SeparationStudio`; `src/components/separator/**` (lista com miniaturas, opções, andamento); a `StageLink` no `src/App.tsx`; `stageHandoff.ts`; tirar a gaveta do palco e o código morto | `studio/**` (usa o lugar que já existe), hooks da sessão |
+
+Depois da junção: passos 11 e 12 (tour, FATOS, DESIGN_SYSTEM e a conferência final). Até lá ninguém edita `PLAYBACK_STUDIO_FATOS.md` nem `DESIGN_SYSTEM.md`: cada parte devolve no relatório o que precisa entrar neles.

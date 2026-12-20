@@ -13,6 +13,8 @@ export interface SavedStem {
   color: string;
   // Estado do mixer persistido junto (jsonb aceita campos extras, sem migração).
   state?: { muted: boolean; soloed: boolean; volume: number; pan: number };
+  // A onda em miniatura do cartão de "Minhas separações" (waveform.ts, thumbOf), feita na primeira abertura.
+  thumb?: string;
 }
 
 export interface SavedVoiceCue {
