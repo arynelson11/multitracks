@@ -290,6 +290,43 @@ describe('gerar', () => {
     expect(s.click().hasClick).toBe(true)
   })
 
+  it('a bateria falhou e as outras ainda descem: espera saber o tamanho da música', async () => {
+    const bass = gate()
+    device.broken.add(stemUrl('drums'))
+    device.held.set(stemUrl('bass'), bass)
+    const s = await loaded()
+    s.start('generate')
+    await settle(5000)
+    expect(made).toHaveLength(0)
+    bass.open()
+    await settle()
+    expect(made[0].input).toMatchObject({ plan: { bpm: 98, firstBeat: 0 }, durationSec: 20 })
+  })
+
+  it('a bateria que falhou e está sendo baixada de novo também é esperada', async () => {
+    measuresFine()
+    device.broken.add(stemUrl('drums'))
+    const s = await loaded()
+    const drums = gate()
+    device.broken.clear()
+    device.held.set(stemUrl('drums'), drums)
+    act(() => s.tracks().engine.retry('drums'))
+    s.start('generate')
+    await settle(5000)
+    expect(made).toHaveLength(0)
+    drums.open()
+    await settle()
+    expect(made[0].input.plan).toMatchObject({ bpm: 98, firstBeat: 0.25 })
+  })
+
+  it('nenhuma faixa carregou: o click sai mesmo assim', async () => {
+    for (const id of ['vocals', 'drums', 'bass']) device.broken.add(stemUrl(id))
+    const s = await loaded()
+    s.start('generate')
+    await settle()
+    expect(made[0].input).toMatchObject({ plan: { bpm: 98, firstBeat: 0 }, durationSec: 600 })
+  })
+
   it('enquanto a música está sendo medida, espera essa mesma medida: o click sai no BPM dela, não em 120', async () => {
     const s = await loaded(noBpm())
     s.start('generate')

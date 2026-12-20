@@ -6,7 +6,7 @@ import type { Analyst } from '../../lib/separation/analysis'
 import { snapToBeat, type TimelineGrid } from '../../lib/separation/timeline'
 import { GUIDE_ID } from '../../lib/separation/tracks'
 import { parseCueTime, renderVoiceGuideWav, voiceSourceTrack, type GuideAudio, type GuideCueOption, type VoiceCue } from '../../lib/separation/voiceGuide'
-import { coming, engineReaches, type SeparationTracks } from './useSeparationTracks'
+import { engineReaches, sized, type SeparationTracks } from './useSeparationTracks'
 
 export interface SeparationGuide {
   cues: readonly VoiceCue[]
@@ -78,7 +78,7 @@ export function useSeparationGuide(i: { initial: readonly VoiceCue[]; bpm: strin
   )), [edit])
   const render = useCallback(async () => {
     // Antes de a primeira faixa chegar não se sabe o tamanho da música, e o fim dela ficaria de fora.
-    await engineReaches(engine, (s) => s.duration > 0 || !Object.values(s.status).some(coming))
+    await engineReaches(engine, sized)
     return renderVoiceGuideWav(cues, engine.getSnapshot().duration || 300, decode)
   }, [engine, cues, decode])
 

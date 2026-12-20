@@ -24,6 +24,8 @@ const toSession = (s: SavedStem): SessionStem => ({ ...s, key: isGenerated(s) ? 
 
 /** A faixa ainda vem (está na fila ou descendo). */
 export const coming = (s: TrackStatus | undefined): boolean => s === 'esperando' || s === 'carregando'
+/** Já se sabe o tamanho da música (ou nenhuma faixa vem mais pra dizer). */
+export const sized = (s: EngineSnapshot): boolean => s.duration > 0 || !Object.values(s.status).some(coming)
 /** Espera o motor chegar num estado (já resolvido se ele já está nele). */
 export function engineReaches(engine: MixEngine, done: (s: EngineSnapshot) => boolean): Promise<void> {
   if (done(engine.getSnapshot())) return Promise.resolve()

@@ -14,7 +14,7 @@ import {
 } from '../../lib/separation/separatorClick'
 import { beatSeconds, timelineGrid, type TimelineGrid } from '../../lib/separation/timeline'
 import { CLICK_ID, trackLabel } from '../../lib/separation/tracks'
-import { coming, engineReaches, type SeparationTracks } from './useSeparationTracks'
+import { coming, engineReaches, sized, type SeparationTracks } from './useSeparationTracks'
 
 /** Espera depois da última mudança: refazer o click e medir de novo. */
 const REDO_DELAY_MS = 600
@@ -154,7 +154,7 @@ export function useSeparationClick(i: { sepId: string; initialBpm: string; track
     try {
       // O click nasce alinhado na bateria: se ela ainda está descendo, espera. E sem BPM, a medida é a
       // mesma que o plano com a detecção já está fazendo, do zero.
-      if (fromId !== null) await engineReaches(engine, (s) => !coming(s.status[fromId]))
+      await engineReaches(engine, (s) => (fromId === null || !coming(s.status[fromId])) && sized(s))
       if (mine !== job.current) return false
       let g: BeatGrid | null = current?.grid ?? null
       try { g ??= (await measure(!bpmKnown && autoDetect ? undefined : numberOf(bpm), beats)) ?? null } catch (e) { if (mine === job.current) console.warn('[Click] a análise falhou, gerando no BPM digitado a partir de 0:00', e) }
