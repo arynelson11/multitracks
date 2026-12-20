@@ -6,8 +6,13 @@ import { applyCors } from './_lib/cors.js';
 import { brtToday } from './_lib/billing.js';
 import { isTerminal, recordPredictionResult, type ReplicatePredictionLike } from './_lib/aiCost.js';
 import { getUsdBrlOn } from './_lib/fx.js';
+import { getMvsepPrediction, isMvsepId, mvsepJobAgeMs } from './_lib/mvsep.js';
 
 const PREDICTION_ID_RE = /^[a-z0-9]{20,}$/i;
+
+// A MVSEP é pequena e pode falhar numa consulta. Como o app desiste no primeiro erro
+// (e a separação já foi contada), por este tempo a falha vira "em andamento".
+const MVSEP_RETRY_WINDOW_MS = 20 * 60_000;
 
 // ── Custo de IA gravado quando o trabalho termina (T23) ──
 //
@@ -41,6 +46,16 @@ async function recordCost(db: SupabaseClient, id: string, prediction: ConsultedP
 function logCostFailure(e: unknown): void {
     // A mensagem do aiCost cita só o id do trabalho e o erro do banco; nunca o usuário.
     console.error('[check-separation] custo do trabalho nao gravado, a varredura completa depois:', e instanceof Error ? e.message.slice(0, 200) : 'erro');
+}
+
+async function readMvsep(id: string, now: Date): Promise<ConsultedPrediction> {
+    try {
+        return await getMvsepPrediction(id);
+    } catch (e) {
+        if (mvsepJobAgeMs(id, now) > MVSEP_RETRY_WINDOW_MS) throw e;
+        console.warn('[check-separation] MVSEP nao respondeu, o app consulta de novo:', e instanceof Error ? e.message.slice(0, 200) : 'erro');
+        return { id, status: 'processing' };
+    }
 }
 
 async function recordCostQuietly(db: SupabaseClient, id: string, prediction: ConsultedPrediction, now: Date): Promise<void> {
@@ -80,7 +95,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!auth.ok) { res.status(auth.status).json({ error: auth.error }); return; }
 
     const predictionId = req.query?.predictionId;
-    if (typeof predictionId !== 'string' || !PREDICTION_ID_RE.test(predictionId)) {
+    if (typeof predictionId !== 'string' || !(PREDICTION_ID_RE.test(predictionId) || isMvsepId(predictionId))) {
         res.status(400).json({ error: 'Invalid predictionId' });
         return;
     }
@@ -108,12 +123,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
     }
 
-    let prediction: Awaited<ReturnType<Replicate['predictions']['get']>>;
+    // Quem manda é o id, não o motor ligado agora: trabalho começado termina onde começou.
+    let prediction: ConsultedPrediction;
     try {
-        const replicate = new Replicate({ auth: replicateToken });
-        prediction = await replicate.predictions.get(predictionId);
+        prediction = isMvsepId(predictionId)
+            ? await readMvsep(predictionId, new Date())
+            : await new Replicate({ auth: replicateToken }).predictions.get(predictionId);
     } catch (error: unknown) {
-        console.error('[check-separation] replicate error:', error instanceof Error ? error.message : undefined);
+        console.error('[check-separation] motor de separacao nao respondeu:', error instanceof Error ? error.message : undefined);
         res.status(502).json({ error: 'Separation service unavailable' });
         return;
     }
