@@ -1,5 +1,7 @@
 # Separação em tela própria: plano de construção
 
+> **ESTADO (2026-12-20):** construído, junto na branch `junta` e conferido; não publicado. O que mudou, as medidas e o que falta o dono testar estão no `PLAYBACK_STUDIO_FATOS.md`, e o visual no DESIGN_SYSTEM 2.10.
+
 **Objetivo:** a Separação ganha uma tela dela, no estilo do Logic Pro e na linguagem do palco, com cada instrumento na sua faixa. O palco fica só pro Multitracks. A música separada só entra no repertório quando a pessoa manda.
 
 **Aprovado pelo dono em 2026-12-20**, com o protótipo na mão. Falas dele:
@@ -26,20 +28,20 @@
 
 ## 2. Nada pode sumir (conferir um por um no fim)
 
-| Hoje | Na tela nova |
-|---|---|
-| Carregar áudio, arrastar e soltar, arquivo que não é áudio, escolher 2, 4 ou 6 faixas, andamento, erro com a frase | iguais; o botão é SEPARAR UMA MÚSICA e soltar o arquivo vale na tela da lista inteira |
-| Minhas separações: nome, artista, tom, BPM, nº de faixas, data, abrir, excluir em dois toques, vazio, carregando, contagem | cartões com a miniatura das faixas |
-| Tocar, pausar, começo, fim, loop, clicar na onda, Espaço (também com ferramenta aberta) | transporte e régua; loop de trecho (ciclo), End vai pro fim |
-| M, S, volume, pan (arrastar, roda, centralizar), baixar por faixa | cabeçalho da faixa |
-| Volume geral | com o nível dentro |
-| WAV ou MP3, Salvar na nuvem (nome, artista, BPM, tom, capa, global do admin) | painel BAIXAR, com o `CloudSaveForm` de hoje numa janela |
-| BPM: digitar, + e −, Tap, 2×, ½×, detectar (pago), frase do resultado | painel BPM E CLICK |
-| Compasso (6 opções), acento no 1, mover o 1, som, subdivisão (1/4, 1/8, 1/16 e Acentos; Saw sem 1/16), gerar, SYNC ±10 ms | idem, com "Ajuste fino" |
-| Voz guia (paga): detectar, 43 seções e 22 dinâmicas, tempo digitado, arrastar, tirar, limpar, gerar canal, aviso de pendente | painel VOZ GUIA; as marcações de seção também são a linha SEÇÕES |
-| Tom (12 notas) | no visor |
-| Salvar manual e o aviso de salvo | vira o estado "Salvo" / "Salvando" / "Não salvou, tentar de novo" ao lado do artista; tocar nele grava na hora |
-| Tutorial da primeira vez | textos novos (seção 5) |
+| Hoje | Na tela nova | Onde ficou (conferido em 2026-12-20) |
+|---|---|---|
+| Carregar áudio, arrastar e soltar, arquivo que não é áudio, escolher 2, 4 ou 6 faixas, andamento, erro com a frase | iguais; o botão é SEPARAR UMA MÚSICA e soltar o arquivo vale na tela da lista inteira | `SeparatorHome.tsx`, `SeparatorOptions.tsx` e `SeparatorProgress.tsx`, com o fluxo e as frases no `SeparatorStudio.tsx` |
+| Minhas separações: nome, artista, tom, BPM, nº de faixas, data, abrir, excluir em dois toques, vazio, carregando, contagem | cartões com a miniatura das faixas | `SeparatorHome.tsx` (`SeparationCard`), `SeparationThumb.tsx` e `separatorCopy.ts`; abrir é o cartão inteiro |
+| Tocar, pausar, começo, fim, loop, clicar na onda, Espaço (também com ferramenta aberta) | transporte e régua; loop de trecho (ciclo), End vai pro fim | `useDeskTransport.ts`, `TransportButtons.tsx`, `TrackLane.tsx` (clicar na onda), `Ruler.tsx` (ciclo) e `deskKeys.ts`. O fim é só pela tecla End |
+| M, S, volume, pan (arrastar, roda, centralizar), baixar por faixa | cabeçalho da faixa | `TrackHeader.tsx`, `VolumeRail.tsx` e `PanDial.tsx`. No celular em pé, baixar fica no painel BAIXAR e o pan não aparece (como antes) |
+| Volume geral | com o nível dentro | `VolumeRail` na `StudioBar.tsx`, a partir de 1020 px de largura (como no protótipo) |
+| WAV ou MP3, Salvar na nuvem (nome, artista, BPM, tom, capa, global do admin) | painel BAIXAR, com o `CloudSaveForm` de hoje numa janela | `panels/DownloadPanel.tsx`, `panels/CloudDialog.tsx` e `CloudSaveForm.tsx` |
+| BPM: digitar, + e −, Tap, 2×, ½×, detectar (pago), frase do resultado | painel BPM E CLICK | `panels/BpmField.tsx` e `panels/ClickPanel.tsx`, com a conta em `useSeparationClick.ts`. A detecção está em todos os planos desde a v1.4.24 |
+| Compasso (6 opções), acento no 1, mover o 1, som, subdivisão (1/4, 1/8, 1/16 e Acentos; Saw sem 1/16), gerar, SYNC ±10 ms | idem, com "Ajuste fino" | `panels/ClickPanel.tsx`; o compasso, o "Mover o 1" e o ajuste fino ficam guardados no aparelho (`sepPrefs.ts`) |
+| Voz guia (paga): detectar, 43 seções e 22 dinâmicas, tempo digitado, arrastar, tirar, limpar, gerar canal, aviso de pendente | painel VOZ GUIA; as marcações de seção também são a linha SEÇÕES | `panels/GuidePanel.tsx`, `panels/CueRow.tsx` e `SectionRow.tsx`. Arrastar vale pras seções; a dinâmica muda pelo tempo digitado |
+| Tom (12 notas) | no visor | `KeyPicker.tsx`, pelo TOM do `DeskDisplay.tsx`. Com o celular deitado o botão não aparece |
+| Salvar manual e o aviso de salvo | vira o estado "Salvo" / "Salvando" / "Não salvou, tentar de novo" ao lado do artista; tocar nele grava na hora | `StudioTitle.tsx`, com `useSeparationSave.ts` |
+| Tutorial da primeira vez | textos novos (seção 5) | `SEP_TOUR_STEPS` no `SeparatorStudio.tsx` |
 
 ## 3. Arquitetura
 
