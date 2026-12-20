@@ -17,7 +17,9 @@ export interface SessionStem extends SavedStem { key: string }
 export type GeneratedId = typeof CLICK_ID | typeof GUIDE_ID
 
 const lastSegment = (url: string): string => url.split(/[?#]/)[0].split('/').pop() || url
-const toSession = (s: SavedStem): SessionStem => ({ ...s, key: isGenerated(s) ? lastSegment(s.url) : s.url })
+/** O servidor põe a hora e as pastas na frente do nome: vale o nome que o canal tinha quando foi gerado. */
+const generatedKey = (url: string): string => /(?:click|voz_guia)_\d+\.wav$/.exec(lastSegment(url))?.[0] ?? lastSegment(url)
+const toSession = (s: SavedStem): SessionStem => ({ ...s, key: isGenerated(s) ? generatedKey(s.url) : s.url })
 
 /** O mixer salvo; sem ele, 0 dB no centro. O click e a voz guia novos entram um pouco abaixo. */
 const DEFAULT_MIX: MixState = { volume: 1, pan: 0, muted: false, soloed: false }

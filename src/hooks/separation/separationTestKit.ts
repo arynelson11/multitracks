@@ -87,13 +87,16 @@ export class FakeDevice {
 }
 
 export interface FakeUpload { path: string; file: File; url: string; done(): void; fail(): void }
-/** O envio pra nuvem (`uploadToR2`): cada arquivo fica no ar até o teste dizer como terminou. */
+/**
+ * O envio pra nuvem (`uploadToR2`): cada arquivo fica no ar até o teste dizer como terminou. O endereço é
+ * o que o servidor dá (api/get-upload-url.ts): as pastas do nome viram parte dele, com a hora na frente.
+ */
 export class FakeCloud {
   readonly uploads: FakeUpload[] = []
   readonly upload = (folder: string, name: string, file: File): Promise<{ url: string | null; error: string | null }> =>
     new Promise((end) => {
       const path = `${folder}/${name}`
-      const url = `https://r2/${path}`
+      const url = `https://r2/${folder}/u1/${Date.now()}_${name.replace(/[^a-zA-Z0-9.-]/g, '_')}`
       this.uploads.push({ path, file, url, done: () => end({ url, error: null }), fail: () => end({ url: null, error: 'sem internet' }) })
     })
 }

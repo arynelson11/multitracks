@@ -135,6 +135,21 @@ describe('o click e a voz guia gerados', () => {
     expect(device.sounding()).toEqual(playing)
   })
 
+  it('é o mesmo áudio antes de subir, depois e ao reabrir; outro click é outro áudio', async () => {
+    const s = await loaded()
+    await s.make(CLICK_ID, 'click_1766224800000.wav')
+    await s.make(GUIDE_ID, 'voz_guia_1766224800001.wav')
+    const keys = () => [CLICK_ID, GUIDE_ID].map((id) => s.stem(id)!.key)
+    const before = keys()
+    for (const up of cloud.uploads) up.done()
+    await settle()
+    expect(keys()).toEqual(before)
+    const again = open(separation(undefined, { stems: s.now().stems.map(({ id, name, url, color }) => ({ id, name, url, color })) }))
+    expect([CLICK_ID, GUIDE_ID].map((id) => again.stem(id)!.key)).toEqual(before)
+    await s.make(CLICK_ID, 'click_1766224800009.wav')
+    expect(s.stem(CLICK_ID)!.key).not.toBe(before[0])
+  })
+
   it('envio que falha: o canal fica só nesta sessão, tocando pelo endereço local', async () => {
     const s = await loaded()
     await s.make(CLICK_ID, 'click_1.wav')
