@@ -8,18 +8,19 @@ import { separatorGridUsable } from '../../lib/autoClick'
 import type { BeatGrid } from '../../lib/beatGrid'
 import { changeClickSelection, getClickSampleUrl, loadClickSelection, saveClickSelection, type ClickLibrarySelection } from '../../lib/clickLibrary'
 import type { Analyst } from '../../lib/separation/analysis'
-import type { MixEngine } from '../../lib/separation/mixEngine'
 import { readSepPrefs, writeSepPrefs, type SepPrefs } from '../../lib/separation/sepPrefs'
 import {
   BEATS_PER_BAR, bpmReport, clickPlan, generateSeparatorClick, normalizeBpm, nudgeOffset, pickGridSource, scaleBpm, stepBpm, tapTempo, type SeparatorMeter,
 } from '../../lib/separation/separatorClick'
 import { beatSeconds, timelineGrid, type TimelineGrid } from '../../lib/separation/timeline'
 import { CLICK_ID, trackLabel } from '../../lib/separation/tracks'
-import type { SeparationTracks } from './useSeparationTracks'
+import { coming, engineReaches, type SeparationTracks } from './useSeparationTracks'
 
 /** Espera depois da última mudança: refazer o click e medir de novo. */
 const REDO_DELAY_MS = 600
 const MEASURE_DELAY_MS = 400
+/** Parou de bater o tempo por mais que isto: começa outra contagem (o mesmo do Metrônomo do palco). */
+const TAP_PAUSE_MS = 2500
 /** Na separação, "120" quer dizer sem valor (P6): só conta como BPM se a pessoa escolheu. */
 const NO_BPM = '120'
 
@@ -43,13 +44,6 @@ export interface SeparationClick {
 }
 
 const numberOf = (text: string): number => { const n = parseFloat(text.replace(',', '.')); return Number.isFinite(n) && n >= 20 ? n : 120 }
-
-/** Espera a faixa chegar ou falhar (já resolvido se ela não está vindo). */
-function settled(engine: MixEngine, id: string): Promise<void> {
-  const coming = () => { const s = engine.getSnapshot().status[id]; return s === 'esperando' || s === 'carregando' }
-  if (!coming()) return Promise.resolve()
-  return new Promise((ok) => { const stop = engine.subscribe(() => { if (!coming()) { stop(); ok() } }) })
-}
 
 /** Toca a amostra escolhida, pra ouvir o som antes de ter o click. */
 async function previewClick(sel: ClickLibrarySelection): Promise<void> {
@@ -134,6 +128,7 @@ export function useSeparationClick(i: { sepId: string; initialBpm: string; track
         if (clear && found === NO_BPM) patchPrefs({ bpmChosen: true })
       }
       measure(near, beats)?.then(done, (e: unknown) => {
+        if (!alive) return
         console.error('[Separação] a medida do BPM falhou', e)
         done({ bpm: numberOf(bpm), firstBeat: 0, downbeat: 0, confidence: 0 })
       })
@@ -159,10 +154,10 @@ export function useSeparationClick(i: { sepId: string; initialBpm: string; track
     try {
       // O click nasce alinhado na bateria: se ela ainda está descendo, espera. E sem BPM, a medida é a
       // mesma que o plano com a detecção já está fazendo, do zero.
-      if (fromId !== null) await settled(engine, fromId)
+      if (fromId !== null) await engineReaches(engine, (s) => !coming(s.status[fromId]))
       if (mine !== job.current) return false
       let g: BeatGrid | null = current?.grid ?? null
-      try { g ??= (await measure(!bpmKnown && autoDetect ? undefined : numberOf(bpm), beats)) ?? null } catch (e) { console.warn('[Click] a análise falhou, gerando no BPM digitado a partir de 0:00', e) }
+      try { g ??= (await measure(!bpmKnown && autoDetect ? undefined : numberOf(bpm), beats)) ?? null } catch (e) { if (mine === job.current) console.warn('[Click] a análise falhou, gerando no BPM digitado a partir de 0:00', e) }
       // Mudou (ou a tela fechou) enquanto media: este nem começa a ser feito.
       if (mine !== job.current) return false
       const plan = clickPlan({ typedBpm: bpm, offsetMs, downbeatShift: shift, grid: g })
@@ -233,7 +228,9 @@ export function useSeparationClick(i: { sepId: string; initialBpm: string; track
     step: (d) => setBpm(stepBpm(bpm, d)),
     scale: (f) => setBpm(scaleBpm(bpm, f)),
     tap: () => {
-      const t = tapTempo(taps.current, Date.now())
+      const now = Date.now()
+      if (now - (taps.current.at(-1) ?? now) > TAP_PAUSE_MS) taps.current = []
+      const t = tapTempo(taps.current, now)
       taps.current = t.taps
       if (t.bpm) setBpm(t.bpm)
     },

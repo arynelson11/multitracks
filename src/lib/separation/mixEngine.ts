@@ -462,5 +462,7 @@ export class MixEngine {
     this.ctx = null
     this.bus = null
     if (ctx) void ctx.close().catch(() => { /* já fechado */ })
+    // Quem esperava uma faixa chegar não fica preso.
+    this.listeners.forEach((fn) => fn())
   }
 }

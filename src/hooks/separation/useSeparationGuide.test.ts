@@ -171,6 +171,30 @@ describe('o canal', () => {
     expect(s.guide()).toMatchObject({ hasGuide: true, pending: false, busy: null, message: null })
   })
 
+  it('com a música ainda descendo, espera a primeira faixa dizer o tamanho dela: nenhuma marcação do fim fica de fora', async () => {
+    const drums = gate()
+    device.held.set(stemUrl('drums'), drums)
+    device.held.set(stemUrl('vocals'), gate())
+    device.seconds.set(stemUrl('drums'), 400)
+    const s = await loaded(marked([cue('a', 390)]))
+    act(() => { void s.guide().commit() })
+    await settle(5000)
+    expect(voice.renderVoiceGuideWav).not.toHaveBeenCalled()
+    expect(s.guide().busy).toBe('render')
+    drums.open()
+    await settle()
+    expect(voice.renderVoiceGuideWav.mock.calls[0][1]).toBe(400)
+    expect(s.guide()).toMatchObject({ hasGuide: true, pending: false, busy: null })
+  })
+
+  it('sem nenhuma faixa carregando (todas falharam), gera mesmo assim', async () => {
+    for (const id of ['vocals', 'drums', 'bass']) device.broken.add(stemUrl(id))
+    const s = await loaded(marked([cue('a', 2.25)]))
+    await s.commit()
+    expect(voice.renderVoiceGuideWav.mock.calls[0][1]).toBe(300)
+    expect(s.guide().hasGuide).toBe(true)
+  })
+
   it('sem marcação, pede pra marcar primeiro e não gera nada', async () => {
     const s = await loaded()
     await s.commit()
@@ -254,6 +278,7 @@ describe('o aviso de pendente', () => {
     voice.renderVoiceGuideWav.mockImplementationOnce(() => new Promise<Blob>((r) => { done = r }))
     const s = await loaded(marked([cue('a', 2.25)]))
     act(() => { void s.guide().commit() })
+    await settle()
     s.touch((g) => g.add(CHORUS))
     done(audioFile())
     await settle()

@@ -177,6 +177,18 @@ describe('o BPM', () => {
     expect(s.click().bpm).toBe('100')
   })
 
+  it('Tap: depois de uma pausa começa outra contagem, como no Metrônomo do palco', async () => {
+    const s = await loaded()
+    for (let i = 0; i < 4; i++) { s.touch((c) => c.tap()); await settle(600) }
+    expect(s.click().bpm).toBe('100')
+    await settle(20_000)
+    s.touch((c) => c.tap())
+    expect(s.click().bpm).toBe('100')
+    await settle(500)
+    s.touch((c) => c.tap())
+    expect(s.click().bpm).toBe('120')
+  })
+
   it('mudar apaga a frase da última detecção', async () => {
     measuresFine()
     const s = await loaded()

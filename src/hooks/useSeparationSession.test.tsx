@@ -8,7 +8,7 @@ import { act, cleanup, renderHook } from '@testing-library/react'
 import type { CloudPublishInput } from '../lib/separation/cloudPublish'
 import { CLICK_ID, GUIDE_ID } from '../lib/separation/tracks'
 import type { SeparationRequest, SeparationResponse } from '../workers/separationWorker'
-import { audioFile, cue, FakeCloud, FakeDevice, separation, stemUrl } from './separation/separationTestKit'
+import { audioFile, cue, FakeCloud, FakeDevice, gate, separation, stemUrl } from './separation/separationTestKit'
 import type { SaveSeparation } from './separation/useSeparationSave'
 import { useSeparationSession, type SeparationSource } from './useSeparationSession'
 
@@ -270,12 +270,29 @@ describe('sair e abrir', () => {
     expect(FakeWorker.all[0].asked).toHaveLength(1)
     await act(async () => { await s.now().tracks.engine.play() })
     act(() => { void s.now().click.generate() })
+    await settle()
     s.close()
     await settle(60_000)
     expectNothingLeft()
     expect(synth.generateSeparatorClick).not.toHaveBeenCalled()
     expect(save).toHaveBeenCalledTimes(1)
     expect(saved().bpm).toBe('120')
+    // Sair não é erro: nada aparece no registro.
+    expect(console.error).not.toHaveBeenCalled()
+    expect(console.warn).not.toHaveBeenCalled()
+  })
+
+  it('sair com a voz guia de uma publicação esperando a música: ela não fica presa pela metade', async () => {
+    const drums = gate()
+    device.held.set(stemUrl('drums'), drums)
+    const s = await loaded(separation(undefined, { voiceCues: [cue('a', 2.25)] }))
+    let mixed: Blob | null | undefined
+    act(() => { void s.now().guide.render().then((b) => { mixed = b }) })
+    await settle()
+    expect(mixed).toBeUndefined()
+    s.close()
+    await settle()
+    expect(mixed).toBeInstanceOf(Blob)
   })
 
   it.each([['guardada', 'sep_1'], ['recém-feita que não gravou', null]])('abrir e fechar duas vezes à toa (StrictMode), %s: tudo funciona, uma separação só', async (_, id) => {

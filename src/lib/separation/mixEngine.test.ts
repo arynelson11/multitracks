@@ -386,7 +386,11 @@ describe('memória', () => {
   it('release para o som, cancela o que está descendo e fecha o contexto', async () => {
     const t = await loaded(['drums'])
     await t.engine.play()
+    // Quem ainda esperava uma faixa fica sabendo que ela não vem mais.
+    const avisos: unknown[] = []
+    t.engine.subscribe(() => avisos.push(t.engine.getSnapshot().status))
     t.engine.release()
+    expect(avisos).toEqual([{}])
     await flush()
     expect(t.live()).toHaveLength(0)
     expect(t.ctx.state).toBe('closed')

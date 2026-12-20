@@ -5,6 +5,7 @@ import { memoryClassNow } from '../../lib/memoryProfile'
 import { SEPARATOR_CLICK_NAME, VOICE_GUIDE_NAME } from '../../lib/generatedChannels'
 import { uploadToR2 } from '../../lib/r2'
 import { MixEngine, type EngineSnapshot, type MixState } from '../../lib/separation/mixEngine'
+import type { TrackStatus } from '../../lib/separation/trackLoader'
 import { CLICK_ID, GUIDE_ID, isGenerated, loadOrder, orderTracks, trackColor } from '../../lib/separation/tracks'
 import { computeWavePeaks, thumbOf, type WavePeaks } from '../../lib/separation/waveform'
 import type { SavedSeparation, SavedStem } from '../useSeparationLibrary'
@@ -20,6 +21,14 @@ const lastSegment = (url: string): string => url.split(/[?#]/)[0].split('/').pop
 /** O servidor põe a hora e as pastas na frente do nome: vale o nome que o canal tinha quando foi gerado. */
 const generatedKey = (url: string): string => /(?:click|voz_guia)_\d+\.wav$/.exec(lastSegment(url))?.[0] ?? lastSegment(url)
 const toSession = (s: SavedStem): SessionStem => ({ ...s, key: isGenerated(s) ? generatedKey(s.url) : s.url })
+
+/** A faixa ainda vem (está na fila ou descendo). */
+export const coming = (s: TrackStatus | undefined): boolean => s === 'esperando' || s === 'carregando'
+/** Espera o motor chegar num estado (já resolvido se ele já está nele). */
+export function engineReaches(engine: MixEngine, done: (s: EngineSnapshot) => boolean): Promise<void> {
+  if (done(engine.getSnapshot())) return Promise.resolve()
+  return new Promise((ok) => { const stop = engine.subscribe(() => { if (done(engine.getSnapshot())) { stop(); ok() } }) })
+}
 
 /** O mixer salvo; sem ele, 0 dB no centro. O click e a voz guia novos entram um pouco abaixo. */
 const DEFAULT_MIX: MixState = { volume: 1, pan: 0, muted: false, soloed: false }
