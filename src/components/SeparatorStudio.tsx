@@ -32,7 +32,7 @@ import { CloudSaveForm } from './separation/CloudSaveForm';
 import { BPM_COPY, CLOUD_COPY, VOICE_COPY } from './separation/toolsCopy';
 import { detectVoiceCues, formatCueTime, guideUrl, parseCueTime, renderVoiceGuideWav, stemColor, voiceSourceTrack, type VoiceCue } from '../lib/separation/voiceGuide';
 import { BEATS_PER_BAR, bpmReport, clickPlan, generateSeparatorClick, measureGrid, normalizeBpm, nudgeOffset, pickGridSource as pickGridTrack, scaleBpm, stepBpm, tapTempo, type SeparatorMeter } from '../lib/separation/separatorClick';
-import { downloadStem as downloadStemFile, readDownloadFormat, writeDownloadFormat, type DownloadFormat } from '../lib/separation/stemFiles';
+import { downloadStem as downloadStemFile, readDownloadFormat, stemFileType, writeDownloadFormat, type DownloadFormat } from '../lib/separation/stemFiles';
 import { CLOUD_STATUS, publishToCloud } from '../lib/separation/cloudPublish';
 
 const SEP_TOUR_STEPS: TourStep[] = [
@@ -732,7 +732,7 @@ export const SeparatorStudio: React.FC<SeparatorStudioProps> = ({ onClose, stage
       const { prediction } = await res.json();
       setProgress(30);
       
-      // 3. Polling do Replicate
+      // 3. Consulta até terminar (o servidor fala com o motor: Replicate ou MVSEP)
       let status = prediction.status;
       let finalOutput = null;
       
@@ -781,11 +781,11 @@ export const SeparatorStudio: React.FC<SeparatorStudioProps> = ({ onClose, stage
         initialStates[s.id] = { muted: false, soloed: false, volume: 1, pan: 0 };
       });
 
-      // As URLs do motor de IA (replicate.delivery) são EFÊMERAS: expiram em ~1h.
+      // As URLs do motor de IA são EFÊMERAS (no Replicate ~1h, na MVSEP poucos dias).
       // Re-hospedamos cada stem no R2 ANTES de exibir/salvar e usamos as URLs do
       // R2 também no estado em memória. Assim qualquer re-save posterior (gerar
       // click, voz guia, mexer no mixer, renomear via persistSeparation) grava as
-      // URLs permanentes, e não as do Replicate — senão reabrir mostra as faixas
+      // URLs permanentes, e não as do motor — senão reabrir mostra as faixas
       // em branco. O upload é server-side (/api/upload-stem-from-url busca a URL e
       // grava no R2): o cliente não segura blob na RAM, seguro p/ memória do iOS.
       setProgress(92);
@@ -793,11 +793,12 @@ export const SeparatorStudio: React.FC<SeparatorStudioProps> = ({ onClose, stage
       const persistedStems: StemData[] = await Promise.all(stemsArray.map(async (s) => {
         if (!userId || !/^https?:\/\//.test(s.url)) return s;
         try {
-          const key = `stems/${userId}/${songSlug}/${s.id}_${Date.now()}.wav`;
+          const { ext, contentType } = stemFileType(s.url);
+          const key = `stems/${userId}/${songSlug}/${s.id}_${Date.now()}.${ext}`;
           const copyRes = await fetch(apiUrl('/api/upload-stem-from-url'), {
             method: 'POST',
             headers: await getAuthHeaders(),
-            body: JSON.stringify({ sourceUrl: s.url, key, contentType: 'audio/wav' }),
+            body: JSON.stringify({ sourceUrl: s.url, key, contentType }),
           });
           if (copyRes.ok) {
             const data = await copyRes.json();

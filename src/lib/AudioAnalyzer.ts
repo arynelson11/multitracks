@@ -71,7 +71,7 @@ export function detectKey(buffer: AudioBuffer): string {
 }
 
 // Converte um AudioBuffer em um arquivo Wav (Blob) que pode ser tocado pelo navegador.
-function audioBufferToWavBlob(buffer: AudioBuffer): Blob {
+export function audioBufferToWavBlob(buffer: AudioBuffer): Blob {
   const numOfChan = buffer.numberOfChannels;
   const dataBytes = buffer.length * numOfChan * 2;
   const length = dataBytes + 44;

@@ -55,6 +55,13 @@ describe('publishToCloud', () => {
     expect(stems.map((s) => [s.name, s.order])).toEqual([['Vocais', 1], ['Metrônomo', 2], ['Voz Guia', 3]])
   })
 
+  it('faixa em MP3 é copiada com a extensão e o tipo de MP3', async () => {
+    vi.stubGlobal('fetch', server())
+    await publishToCloud(base({ stems: [{ id: 'vocals', name: 'Vocais', url: 'https://r2/vocais.mp3' }], voiceGuide: null }), () => {})
+    const copy = calls.find((c) => c.url.includes('upload-stem-from-url'))!.body!
+    expect(copy).toMatchObject({ contentType: 'audio/mpeg', key: expect.stringMatching(/\/vocals_\d+\.mp3$/) })
+  })
+
   it('publishToCloud manda is_global só como recebeu e artista vazio como Desconhecido', async () => {
     vi.stubGlobal('fetch', server())
     await publishToCloud(base({ isGlobal: true, voiceGuide: null }), () => {})

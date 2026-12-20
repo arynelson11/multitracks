@@ -5,6 +5,7 @@
 import { apiUrl } from '../api'
 import { uploadToR2 } from '../r2'
 import { getAuthHeaders } from '../supabase'
+import { stemFileType } from './stemFiles'
 
 export interface CloudPublishInput {
   songName: string; artist: string; songKey: string; bpm: number; cover: File | null; isGlobal: boolean; userId: string | null
@@ -63,11 +64,12 @@ export async function publishToCloud(i: CloudPublishInput, onStatus: (s: Status)
     status(CLOUD_STATUS.stem(stem.name, n + 1, total))
     let fileUrl: string
     if (/^https?:\/\//.test(stem.url)) {
-      const key = `stems/${i.userId}/${songId}/${stem.id}_${Date.now()}.wav`
+      const { ext, contentType } = stemFileType(stem.url)
+      const key = `stems/${i.userId}/${songId}/${stem.id}_${Date.now()}.${ext}`
       const copyRes = await fetch(apiUrl('/api/upload-stem-from-url'), {
         method: 'POST',
         headers: await getAuthHeaders(),
-        body: JSON.stringify({ sourceUrl: stem.url, key, contentType: 'audio/wav' }),
+        body: JSON.stringify({ sourceUrl: stem.url, key, contentType }),
       })
       if (!copyRes.ok) throw new Error(await errorText(copyRes, `Falha no upload server-side: HTTP ${copyRes.status}`))
       fileUrl = (await copyRes.json() as { url: string }).url
