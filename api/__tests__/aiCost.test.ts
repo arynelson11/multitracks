@@ -375,6 +375,24 @@ describe('sweepPendingCosts', () => {
     expect(rowOf(db, 'b')).toMatchObject({ status: 'succeeded', cost_usd: 0.009 })
   })
 
+  it('a MVSEP fora deixa só a linha dela pra depois: as do Replicate seguem', async () => {
+    const db = dbWith([
+      job('mvsep_r1766200000_Ab12Cd34Ef', { created_at: '2026-11-01T10:00:00Z' }),
+      job('b', { created_at: '2026-11-02T10:00:00Z' }),
+    ])
+    const getPrediction = vi.fn(async (id: string) => {
+      if (id.startsWith('mvsep_')) throw new Error('MVSEP respondeu 503 na consulta (get)')
+      return null
+    })
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const out = await sweepPendingCosts(asDb(db), getPrediction, async () => FX, OPTS)
+    expect(log).toHaveBeenCalledTimes(1)
+    expect(getPrediction).toHaveBeenCalledTimes(2)
+    expect(out).toEqual({ recorded: 0, unknown: 1, failed: 1, brlCompleted: 0, more: true })
+    expect(rowOf(db, 'mvsep_r1766200000_Ab12Cd34Ef').cost_recorded_at).toBeNull()
+    expect(rowOf(db, 'b').cost_recorded_at).not.toBeNull()
+  })
+
   it('Replicate fora deixa a linha pra depois e para a varredura', async () => {
     const db = dbWith([
       job('a', { created_at: '2026-11-01T10:00:00Z' }),

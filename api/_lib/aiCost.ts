@@ -10,7 +10,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { addDays, brtToday } from './billing.js'
 import type { FxRate } from './fx.js'
-import { MVSEP_MODELS } from './mvsep.js'
+import { MVSEP_MODELS, isMvsepId } from './mvsep.js'
 
 // Versão do cjwbw/demucs que o app usa (api/separate-audio.ts passa a importar daqui na T23).
 export const DEMUCS_VERSION = '25a173108cff36ef9f80f854c162d01df9e6528be175794b81158fa03836d953'
@@ -300,10 +300,12 @@ export async function sweepPendingCosts(
     try {
       prediction = await getPrediction(id)
     } catch (e) {
-      // Replicate fora ou lento: a linha fica pra próxima varredura e esta para aqui.
-      console.error('[aiCost] Replicate não respondeu na varredura:', id, e instanceof Error ? e.message : 'erro')
+      // Motor fora ou lento: a linha fica pra próxima varredura. A do Replicate para esta aqui; a da MVSEP,
+      // que pode estar desligada, não segura as outras.
+      console.error('[aiCost] o motor não respondeu na varredura:', id, e instanceof Error ? e.message : 'erro')
       out.failed += 1
       out.more = true
+      if (isMvsepId(id)) continue
       break
     }
 
