@@ -198,7 +198,9 @@ describe('os canais gerados', () => {
 describe('recém-feita que não gravou', () => {
   it('é gravada com a identidade que a tela usa, e o ajuste do click volta ao reabrir por ela', async () => {
     save.mockResolvedValueOnce(null)
-    const s = await loaded(separation(undefined, { id: null }))
+    const s = await loaded(separation(undefined, { id: null, bpm: '120' }), { autoDetect: false })
+    expect(s.now().click.bpmKnown).toBe(false)
+    act(() => s.now().click.setBpm('120'))
     act(() => s.now().click.setMeter('6/8'))
     act(() => s.now().click.moveOne(1))
     act(() => s.now().click.nudge(-10))
@@ -211,8 +213,8 @@ describe('recém-feita que não gravou', () => {
     s.close()
     await settle()
     expect(new Set(save.mock.calls.map(([d]) => d.id))).toEqual(new Set([id]))
-    const again = open(separation(undefined, { id }))
-    expect(again.now().click).toMatchObject({ meter: '6/8', shift: 1, offsetMs: -10 })
+    const again = open(separation(undefined, { id, bpm: saved().bpm }), { autoDetect: false })
+    expect(again.now().click).toMatchObject({ meter: '6/8', shift: 1, offsetMs: -10, bpm: '120', bpmKnown: true })
   })
 })
 

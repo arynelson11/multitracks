@@ -451,11 +451,11 @@ describe('detectar pelo botão', () => {
     expect(s.click()).toMatchObject({ busy: null, bpm: '101.2', bpmKnown: true, shift: 0, info: '101.20 BPM medido na faixa Bateria.', grid: { bpm: 101.2 } })
   })
 
-  it('pulso pouco claro: a frase manda conferir no Tap, e a régua só volta a contar compassos quando a pessoa confirma', async () => {
+  it('pulso pouco claro: a frase manda bater o tempo, e a régua só volta a contar compassos quando a pessoa confirma', async () => {
     analyst.answer = () => ({ bpm: 87.3, confidence: 0.05 })
     const s = await loaded(noBpm())
     await act(() => s.click().detect())
-    expect(s.click()).toMatchObject({ bpm: '87.3', bpmKnown: false, grid: null, info: 'Pulso pouco claro nessa música (Bateria). Confira o BPM no TAP.' })
+    expect(s.click()).toMatchObject({ bpm: '87.3', bpmKnown: false, grid: null, info: 'Pulso pouco claro nessa música (Bateria). Confira o BPM em "Bater o tempo".' })
     await settle(10_000)
     expect(s.click()).toMatchObject({ bpm: '87.3', grid: null })
     s.touch((c) => c.setBpm('87'))
