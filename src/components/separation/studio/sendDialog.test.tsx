@@ -281,7 +281,7 @@ describe('já está no repertório', () => {
     const { stage } = mount({ stems: [clickTrack('click_2.wav', 'blob:local'), guideTrack(), ...SIX] }, true)
     expect(screen.getByText('O click mudou aqui depois que ela foi levada. Atualizar troca só ele no Multitracks, sem mexer no volume nem no resto.')).toBeTruthy()
     await click('ATUALIZAR NO MULTITRACKS')
-    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Pronto, o Multitracks está atualizado' })).toBeTruthy())
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Pronto, o Multitracks vai usar a versão daqui' })).toBeTruthy())
     expect(fetched).toHaveBeenCalledExactlyOnceWith('blob:local')
     const [id, files] = stage.update.mock.calls[0]
     expect(id).toBe('sep_1')
@@ -289,7 +289,7 @@ describe('já está no repertório', () => {
     expect(files.click!.name).toBe('Metrônomo.wav')
     expect(files).not.toHaveProperty('guide')
     expect(readSepPrefs('sep_1').taken).toEqual({ click: 'click_2.wav', guide: 'voz_guia_1.wav' })
-    expect(screen.getByText('A música do repertório já está com o click daqui.')).toBeTruthy()
+    expect(screen.getByText('A música do repertório passa a tocar com o click daqui. Se ela estiver tocando agora, a troca entra quando parar.')).toBeTruthy()
     expect(btn('ABRIR O MULTITRACKS')).toBeTruthy()
   })
 
@@ -329,6 +329,6 @@ describe('já está no repertório', () => {
     expect(stage.update).toHaveBeenCalledTimes(1)
     fetchAudio()
     await click('TENTAR DE NOVO')
-    await waitFor(() => expect(screen.getByText('Pronto, o Multitracks está atualizado')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Pronto, o Multitracks vai usar a versão daqui')).toBeTruthy())
   })
 })
