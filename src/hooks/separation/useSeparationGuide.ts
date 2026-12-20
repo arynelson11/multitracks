@@ -35,6 +35,10 @@ const asShown = (time: number, typed: number, raw: string): boolean => {
   return Math.floor(time * k + 1e-6) === Math.round(typed * k)
 }
 
+/** As mesmas falas nos mesmos lugares: o canal já está igual às marcações. */
+const sameCues = (a: readonly VoiceCue[], b: readonly VoiceCue[] | null): boolean =>
+  b !== null && a.length === b.length && a.every((x, k) => x.file === b[k].file && Math.abs(x.time - b[k].time) < 1e-6)
+
 /** Só decodifica as falas, na taxa em que a mistura é escrita (não toca nada). */
 function guideDecoder(): BaseAudioContext {
   const Offline = window.OfflineAudioContext || (window as unknown as { webkitOfflineAudioContext: typeof OfflineAudioContext }).webkitOfflineAudioContext
@@ -128,5 +132,5 @@ export function useSeparationGuide(i: { initial: readonly VoiceCue[]; bpm: strin
     }
   }, [cues, render, putGenerated])
 
-  return { cues, hasGuide, pending: cues.length > 0 && cues !== committed, busy, message, move, render, detect, commit, ...actions }
+  return { cues, hasGuide, pending: cues.length > 0 && !sameCues(cues, committed), busy, message, move, render, detect, commit, ...actions }
 }

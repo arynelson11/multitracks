@@ -221,8 +221,31 @@ describe('o aviso de pendente', () => {
 
   it('levar a marcação pro mesmo lugar não é mudança', async () => {
     const s = await loaded(marked([cue('a', 2.25)], withGuide))
+    const before = s.guide().cues
     s.touch((g) => g.move('a', 2.25))
     s.touch((g) => g.remove('não existe'))
+    expect(s.guide().pending).toBe(false)
+    // A mesma lista: também não há o que gravar.
+    expect(s.guide().cues).toBe(before)
+  })
+
+  it('trocar uma fala por outra no mesmo lugar é mudança', async () => {
+    const s = await loaded(marked([cue('a', 0.25)], withGuide))
+    s.touch((g) => g.clear())
+    s.touch((g) => g.add(CHORUS))
+    expect(s.list()).toEqual([['Refrão', 0.25]])
+    expect(s.guide().pending).toBe(true)
+  })
+
+  it('desfazer a mudança não deixa nada pendente: o canal já está igual às marcações', async () => {
+    const s = await loaded(marked([cue('a', 2.25), cue('b', 6.25)], withGuide))
+    s.touch((g) => g.add(CHORUS))
+    expect(s.guide().pending).toBe(true)
+    s.touch((g) => g.remove(g.cues.find((c) => c.label === 'Refrão')!.id))
+    expect(s.guide().pending).toBe(false)
+    s.touch((g) => g.move('a', 9))
+    expect(s.guide().pending).toBe(true)
+    s.touch((g) => g.move('a', 2.25))
     expect(s.guide().pending).toBe(false)
   })
 
