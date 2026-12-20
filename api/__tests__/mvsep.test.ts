@@ -8,6 +8,9 @@ import {
 
 const HASH = '20261220050734-abf70ae1fd-s-0a1b2c3d4e5f.mp3'
 const ID = `mvsep_${HASH}`
+// Por link, a MVSEP devolve primeiro um código curto, do download; o definitivo vem depois.
+const REMOTE = 'n2AwBjy4KsFZfqqR'
+const REMOTE_ID = `mvsep_r1797747135_${REMOTE}`
 const BASE = 'https://de2.mvsep.com/storage/processed/ab/20261220050734-abf70ae1fd-s-0a1b2c3d4e5f_bs6stem_mt_0_'
 const AUDIO = 'https://r2.exemplo.com/temp/sep/0a1b2c3d4e5f.mp3'
 
@@ -33,16 +36,21 @@ describe('separationEngine: qual motor separa', () => {
 
 describe('createMvsepSeparation: pede a separação', () => {
   it.each([[6, '63'], [4, '150'], [2, '40']] as const)('%i faixas pede o modelo %s, por link, em MP3 e fora da página pública', async (stems, sepType) => {
-    const fetchFn = vi.fn(async () => json({ success: true, data: { link: 'https://mvsep.com/api/separation/get?hash=x', hash: HASH } }))
-    const out = await createMvsepSeparation({ token: 'segredo', audioUrl: AUDIO, stems, fetchFn })
+    const fetchFn = vi.fn(async () => json({ success: true, data: { message: 'Job created successfully', hash: REMOTE } }))
+    const out = await createMvsepSeparation({ token: 'segredo', audioUrl: AUDIO, stems, fetchFn, now: new Date('2026-12-20T06:12:15Z') })
 
-    expect(out).toEqual({ id: ID, status: 'starting' })
+    expect(out).toEqual({ id: REMOTE_ID, status: 'starting' })
     const [url, init] = fetchFn.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('https://mvsep.com/api/separation/create')
     expect(init.method).toBe('POST')
     expect(Object.fromEntries((init.body as FormData).entries())).toEqual({
       api_token: 'segredo', url: AUDIO, remote_type: 'direct', sep_type: sepType, output_format: '0', is_demo: '0',
     })
+  })
+
+  it('se a MVSEP devolver o código definitivo direto, ele também vale', async () => {
+    const fetchFn = async () => json({ success: true, data: { hash: HASH } })
+    expect((await createMvsepSeparation({ token: 't', audioUrl: AUDIO, stems: 6, fetchFn })).id).toBe(ID)
   })
 
   it('recusa da MVSEP vira erro com o motivo, sem a chave', async () => {
@@ -54,7 +62,7 @@ describe('createMvsepSeparation: pede a separação', () => {
   })
 
   it('resposta 200 sem um código de trabalho válido também é erro', async () => {
-    for (const hash of [undefined, '', '../../etc', 'abc'])
+    for (const hash of [undefined, '', '../../etc', 'abc', 'com espaço aqui'])
       await expect(createMvsepSeparation({ token: 't', audioUrl: AUDIO, stems: 6, fetchFn: async () => json({ success: true, data: { hash } }) })).rejects.toThrow()
   })
 })
@@ -107,6 +115,31 @@ describe('getMvsepPrediction: devolve no mesmo formato do Replicate', () => {
     expect(p.status).toBe('failed')
   })
 
+  it('trabalho por link: enquanto a MVSEP baixa o áudio, está em andamento e não pede a separação', async () => {
+    for (const status of ['waiting', 'processing']) {
+      const fetchFn = vi.fn(async () => json({ success: true, status, data: { queue_count: 3 } }))
+      expect(await getMvsepPrediction(REMOTE_ID, { fetchFn })).toMatchObject({ id: REMOTE_ID, status: 'processing' })
+      expect(fetchFn.mock.calls.map((c) => (c as unknown as [string])[0])).toEqual([`https://mvsep.com/api/separation/get-remote?hash=${REMOTE}`])
+    }
+  })
+
+  it.each([
+    ['no campo hash', { hash: HASH }],
+    ['só no endereço', { link: `https://mvsep.com/api/separation/get?hash=${HASH}` }],
+  ])('trabalho por link: baixado, segue pro código definitivo (%s)', async (_nome, data) => {
+    const files = ['Vocals', 'Drums', 'Bass', 'Other'].map((t) => file(t, t.toLowerCase()))
+    const fetchFn = vi.fn(async (url: string) => (url.includes('get-remote') ? json({ success: true, status: 'done', data }) : doneWith(files)))
+    const p = await getMvsepPrediction(REMOTE_ID, { fetchFn })
+    expect(p).toMatchObject({ id: REMOTE_ID, status: 'succeeded' })
+    expect(fetchFn.mock.calls[1][0]).toBe(`https://mvsep.com/api/separation/get?hash=${HASH}`)
+  })
+
+  it('trabalho por link: falha ao baixar termina em falha; código definitivo estranho lança', async () => {
+    expect(await getMvsepPrediction(REMOTE_ID, { fetchFn: async () => json({ success: true, status: 'failed', data: { message: 'x' } }) })).toMatchObject({ status: 'failed', notFound: false })
+    expect(await getMvsepPrediction(REMOTE_ID, { fetchFn: async () => json({ success: false, status: 'not_found', data: {} }) })).toMatchObject({ status: 'failed', notFound: true })
+    await expect(getMvsepPrediction(REMOTE_ID, { fetchFn: async () => json({ success: true, status: 'done', data: { hash: '../x' } }) })).rejects.toThrow()
+  })
+
   it('erro de rede ou 5xx lança, pra quem chama decidir', async () => {
     await expect(getMvsepPrediction(ID, { fetchFn: async () => new Response('x', { status: 503 }) })).rejects.toThrow('503')
     await expect(getMvsepPrediction(ID, { fetchFn: async () => { throw new Error('rede') } })).rejects.toThrow('rede')
@@ -116,7 +149,8 @@ describe('getMvsepPrediction: devolve no mesmo formato do Replicate', () => {
 describe('segurança dos ids e dos endereços', () => {
   it('isMvsepId aceita só o formato da MVSEP com o prefixo', () => {
     expect(isMvsepId(ID)).toBe(true)
-    for (const bad of [HASH, 'mvsep_', 'mvsep_../x', `mvsep_${HASH}?a=1`, `mvsep_${HASH}/x`, 'mvsep_abc', 'abcdefghijklmnopqrstuvwxyz'])
+    expect(isMvsepId(REMOTE_ID)).toBe(true)
+    for (const bad of [HASH, 'mvsep_', 'mvsep_../x', `mvsep_${HASH}?a=1`, `mvsep_${HASH}/x`, 'mvsep_abc', 'abcdefghijklmnopqrstuvwxyz', `mvsep_${REMOTE}`, `mvsep_r1797747135_${REMOTE}?a=1`, 'mvsep_r1_abc'])
       expect(isMvsepId(bad)).toBe(false)
   })
   it('isMvsepResultUrl aceita só https, host da MVSEP e a pasta de resultados', () => {
@@ -139,6 +173,7 @@ describe('segurança dos ids e dos endereços', () => {
   })
   it('mvsepJobAgeMs lê a idade do trabalho no próprio código', () => {
     expect(mvsepJobAgeMs(ID, new Date('2026-12-20T05:17:34Z'))).toBe(10 * 60_000)
+    expect(mvsepJobAgeMs(REMOTE_ID, new Date('2026-12-20T06:13:15Z'))).toBe(60_000)
     expect(mvsepJobAgeMs('mvsep_x', new Date())).toBe(Infinity)
   })
   it('cada quantidade de faixas tem modelo e versão próprios', () => {

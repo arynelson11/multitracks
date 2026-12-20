@@ -14,8 +14,13 @@ type FetchFn = (url: string, init?: RequestInit) => Promise<Response>
 
 const API = 'https://mvsep.com/api/separation'
 const ID_PREFIX = 'mvsep_'
-// Código do trabalho: data e hora em UTC, 10 letras aleatórias e o nome do arquivo.
+// Código da separação: data e hora em UTC, 10 letras aleatórias e o nome do arquivo.
 const HASH_RE = /^\d{14}-[a-z0-9]{10}-[a-z0-9._-]{1,200}$/i
+// Áudio mandado por link: a MVSEP devolve antes um código curto, do download (get-remote),
+// e só quando ele termina existe o código da separação. O curto não diz quando começou,
+// então a hora vai no nosso id: mvsep_r<segundos>_<código>.
+const REMOTE_HASH_RE = /^[A-Za-z0-9]{8,64}$/
+const REMOTE_ID_RE = /^mvsep_r(\d{10})_([A-Za-z0-9]{8,64})$/
 const CREATE_TIMEOUT_MS = 20_000
 const GET_TIMEOUT_MS = 10_000
 const MP3_BITS_PER_SECOND = 320_000
@@ -48,12 +53,16 @@ export function mvsepToken(env: Record<string, string | undefined> = process.env
   return env.MVSEP_API_TOKEN?.trim() || null
 }
 
+const isHash = (hash: unknown): hash is string => typeof hash === 'string' && HASH_RE.test(hash) && !hash.includes('..')
+
 export function isMvsepId(id: string): boolean {
-  return id.startsWith(ID_PREFIX) && HASH_RE.test(id.slice(ID_PREFIX.length)) && !id.includes('..')
+  return REMOTE_ID_RE.test(id) || (id.startsWith(ID_PREFIX) && isHash(id.slice(ID_PREFIX.length)))
 }
 
 /** Quanto tempo faz que o trabalho começou, lido do próprio código. */
 export function mvsepJobAgeMs(id: string, now: Date): number {
+  const remote = REMOTE_ID_RE.exec(id)
+  if (remote) return now.getTime() - Number(remote[1]) * 1000
   const m = /^mvsep_(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})-/.exec(id)
   if (!m) return Infinity
   const [, y, mo, d, h, mi, s] = m.map(Number)
@@ -80,7 +89,7 @@ export function looksLikeAudio(bytes: Uint8Array): boolean {
 }
 
 export async function createMvsepSeparation(i: {
-  token: string; audioUrl: string; stems: SeparationStems; fetchFn?: FetchFn
+  token: string; audioUrl: string; stems: SeparationStems; fetchFn?: FetchFn; now?: Date
 }): Promise<{ id: string; status: 'starting' }> {
   const body = new FormData()
   body.set('api_token', i.token)
@@ -93,11 +102,16 @@ export async function createMvsepSeparation(i: {
   const res = await (i.fetchFn ?? fetch)(`${API}/create`, { method: 'POST', body, signal: AbortSignal.timeout(CREATE_TIMEOUT_MS) })
   const data = await res.json().catch(() => null) as { success?: boolean; data?: { hash?: unknown; message?: unknown } } | null
   const hash = data?.data?.hash
-  if (!res.ok || data?.success !== true || typeof hash !== 'string' || !HASH_RE.test(hash)) {
-    const why = typeof data?.data?.message === 'string' ? data.data.message.replaceAll(i.token, '***').slice(0, 160) : 'resposta fora do formato'
-    throw new Error(`MVSEP recusou o pedido (status ${res.status}): ${why}`)
+  if (res.ok && data?.success === true) {
+    if (isHash(hash)) return { id: `${ID_PREFIX}${hash}`, status: 'starting' }
+    if (typeof hash === 'string' && REMOTE_HASH_RE.test(hash)) {
+      const seconds = Math.floor((i.now ?? new Date()).getTime() / 1000)
+      return { id: `${ID_PREFIX}r${seconds}_${hash}`, status: 'starting' }
+    }
+    throw new Error('MVSEP aceitou o pedido, mas o código do trabalho veio fora do formato')
   }
-  return { id: `${ID_PREFIX}${hash}`, status: 'starting' }
+  const why = typeof data?.data?.message === 'string' ? data.data.message.replaceAll(i.token, '***').slice(0, 160) : 'resposta fora do formato'
+  throw new Error(`MVSEP recusou o pedido (status ${res.status}): ${why}`)
 }
 
 type MvsepFile = { type?: unknown; url?: unknown; bytes?: unknown }
@@ -136,17 +150,41 @@ function utcIso(raw: unknown): string | null {
   return Number.isFinite(t) ? new Date(t).toISOString() : null
 }
 
-export async function getMvsepPrediction(id: string, opts: { fetchFn?: FetchFn; timeoutMs?: number } = {}): Promise<MvsepPrediction> {
-  const hash = id.slice(ID_PREFIX.length)
-  const res = await (opts.fetchFn ?? fetch)(`${API}/get?hash=${encodeURIComponent(hash)}`, { signal: AbortSignal.timeout(opts.timeoutMs ?? GET_TIMEOUT_MS) })
-  if (!res.ok) throw new Error(`MVSEP respondeu ${res.status} na consulta`)
-  const body = await res.json() as { status?: unknown; data?: { files?: unknown; date?: unknown } }
+type JobAnswer = { status?: unknown; data?: { files?: unknown; date?: unknown; hash?: unknown; link?: unknown } }
 
-  const base: MvsepPrediction = { id, status: 'processing', output: null, metrics: null, completed_at: null, notFound: false }
-  if (body.status === 'failed' || body.status === 'not_found') {
-    return { ...base, status: 'failed', notFound: body.status === 'not_found' }
+// O código da separação vem no campo hash; se faltar, está no endereço de consulta.
+function separationHash(data: JobAnswer['data']): string {
+  let fromLink: string | null = null
+  try { fromLink = typeof data?.link === 'string' ? new URL(data.link).searchParams.get('hash') : null } catch { /* endereço estranho */ }
+  const hash = isHash(data?.hash) ? data.hash : fromLink
+  if (!isHash(hash)) throw new Error('MVSEP baixou o áudio, mas o código da separação veio fora do formato')
+  return hash
+}
+
+export async function getMvsepPrediction(id: string, opts: { fetchFn?: FetchFn; timeoutMs?: number } = {}): Promise<MvsepPrediction> {
+  const signal = AbortSignal.timeout(opts.timeoutMs ?? GET_TIMEOUT_MS)
+  const ask = async (path: 'get' | 'get-remote', hash: string): Promise<JobAnswer> => {
+    const res = await (opts.fetchFn ?? fetch)(`${API}/${path}?hash=${encodeURIComponent(hash)}`, { signal })
+    if (!res.ok) throw new Error(`MVSEP respondeu ${res.status} na consulta (${path})`)
+    return await res.json() as JobAnswer
   }
-  if (body.status !== 'done') return base
+  const base: MvsepPrediction = { id, status: 'processing', output: null, metrics: null, completed_at: null, notFound: false }
+  const ended = (status: unknown): MvsepPrediction | null =>
+    status === 'failed' || status === 'not_found' ? { ...base, status: 'failed', notFound: status === 'not_found' }
+      : status !== 'done' ? base : null
+
+  let hash = id.slice(ID_PREFIX.length)
+  const remote = REMOTE_ID_RE.exec(id)
+  if (remote) {
+    const download = await ask('get-remote', remote[2])
+    const stop = ended(download.status)
+    if (stop) return stop
+    hash = separationHash(download.data)
+  }
+
+  const body = await ask('get', hash)
+  const stop = ended(body.status)
+  if (stop) return stop
 
   const files = Array.isArray(body.data?.files) ? body.data.files as MvsepFile[] : []
   const output = outputFrom(files)
