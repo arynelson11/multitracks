@@ -11,6 +11,19 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.4.34',
+    date: '2026-12-20',
+    title: 'A Separação e o celular da banda de cara nova',
+    items: [
+      'A Separação ganhou uma tela só dela: cada instrumento na sua faixa, com a onda, o volume, o pan, o mudo e o solo, no computador, no iPad e no celular.',
+      'Repita um trecho, marque as seções e crie o click e a voz guia sem sair da tela.',
+      'A música separada só vai pro repertório quando você apertar LEVAR PRO MULTITRACKS, e as seções marcadas vão junto.',
+      'O celular da banda ganhou o layout do palco, e todo mundo conectado vê o repertório e as suas Anotações, mesmo sem controlar.',
+      'Se a internet cair no meio de uma separação, ela não se perde mais: a tela volta a acompanhar sozinha.',
+      'Baixar em WAV agora entrega um WAV de verdade, que abre em qualquer programa de gravação.',
+    ],
+  },
+  {
     version: '1.4.33',
     date: '2026-12-11',
     title: 'Músicas grandes no celular e no iPad',
