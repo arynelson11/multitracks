@@ -71,6 +71,22 @@ describe('a tela da Separação', () => {
     expect(session.save.now).toHaveBeenCalledTimes(1)
   })
 
+  it('TOM abre as 12 notas, escolher grava e fecha, e o próprio botão fecha também', () => {
+    open()
+    const tom = () => document.querySelector<HTMLButtonElement>('[data-key-button]')!
+    expect(tom().getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(tom())
+    expect(tom().getAttribute('aria-expanded')).toBe('true')
+    const notes = screen.getByRole('dialog', { name: /tom/i })
+    expect(notes.querySelectorAll('button')).toHaveLength(12)
+    fireEvent.click(screen.getByRole('button', { name: 'G#' }))
+    expect(session.setMeta).toHaveBeenCalledWith({ songKey: 'G#' })
+    expect(screen.queryByRole('dialog', { name: /tom/i })).toBeNull()
+    fireEvent.click(tom())
+    fireEvent.click(tom())
+    expect(screen.queryByRole('dialog', { name: /tom/i })).toBeNull()
+  })
+
   it('o anúncio do Livre fica embaixo das faixas, sem cobrir nada', () => {
     const { container } = open({ ad: <p>anúncio</p> })
     const ad = container.querySelector('[data-studio-ad]')!

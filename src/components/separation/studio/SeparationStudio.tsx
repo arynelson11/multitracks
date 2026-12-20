@@ -9,6 +9,7 @@ import type { BlockedFeature, SeparationStudioProps, StudioTool } from './contra
 import { DeskFrame } from './deskFrame'
 import { useDeskKeys, type DeskKeyAction } from './deskKeys'
 import { useFontsReady } from './fit'
+import { KeyPicker } from './KeyPicker'
 import { LensRow } from './LensRow'
 import { MobileNav } from './MobileNav'
 import { SendDialog } from './SendDialog'
@@ -66,6 +67,13 @@ function Desk({ session, plan, isAdmin, stage, ad, onBlocked, onBack, onPlayingC
   const selected = stems.some((s) => s.id === chosen) ? chosen : stems[0]?.id ?? ''
   const [tool, setTool] = useState<StudioTool | null>(null)
   const [sending, setSending] = useState(false)
+  // As 12 notas abrem presas no botão TOM do visor.
+  const keyAnchor = useRef<HTMLElement | null>(null)
+  const [keyOpen, setKeyOpen] = useState(false)
+  const openKeys = () => {
+    keyAnchor.current = document.querySelector<HTMLElement>('[data-key-button]')
+    setKeyOpen(!keyOpen)
+  }
   const [notice, setNotice] = useState<string | null>(null)
 
   // Fora do plano: continua tocável, e quem montou a tela decide o que mostrar.
@@ -132,8 +140,8 @@ function Desk({ session, plan, isAdmin, stage, ad, onBlocked, onBack, onPlayingC
   return (
     <section data-separation-studio="" data-playing={playing} aria-label={DESK_COPY.screen} onMouseDown={keepPointerFocusOff} className={ROOT}>
       <StudioBar
-        session={session} transport={transport} spans={spans} frame={frame} keyOpen={false} sent={stage ? stage.has(session.save.id) : null}
-        onBack={() => { engine.pause(); onBack() }} onBpm={() => openTool('bpm')} onKey={() => { /* o KeyPicker da parte C abre aqui, ancorado no [data-key-button] */ }} onSend={() => setSending(true)}
+        session={session} transport={transport} spans={spans} frame={frame} keyOpen={keyOpen} sent={stage ? stage.has(session.save.id) : null}
+        onBack={() => { engine.pause(); onBack() }} onBpm={() => openTool('bpm')} onKey={openKeys} onSend={() => setSending(true)}
       />
       <LensRow view={view} tool={tool} locked={locked} onTool={openTool} />
       <div className="relative flex min-h-0 flex-1">
@@ -157,6 +165,7 @@ function Desk({ session, plan, isAdmin, stage, ad, onBlocked, onBack, onPlayingC
         ))}
       </footer>
       <MobileNav transport={transport} audio={audio} clickBusy={click.busy === 'click'} tool={tool} locked={locked} onTool={openTool} />
+      <KeyPicker open={keyOpen} anchorRef={keyAnchor} value={session.meta.songKey} onPick={(songKey) => session.setMeta({ songKey })} onClose={() => setKeyOpen(false)} />
       {stage && <SendDialog open={sending} session={session} stage={stage} onClose={() => setSending(false)} />}
       <Toast open={toast !== null} tone={toast?.tone} onClose={() => toast?.hide()} duration={3200} className="top-auto! bottom-14 compact:bottom-[104px]">{toast?.text}</Toast>
     </section>

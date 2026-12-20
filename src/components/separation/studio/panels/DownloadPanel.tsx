@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { CloudUpload, Lock } from 'lucide-react'
-import { trackLabel } from '../../../../lib/separation/tracks'
+import { trackKind, trackLabel } from '../../../../lib/separation/tracks'
 import { Button, Notice, Segmented } from '../../../ui'
 import { DOWNLOAD_COPY } from '../../toolsCopy'
 import type { ToolPanelProps } from '../contracts'
 import { CloudDialog } from './CloudDialog'
 import { PanelFrame } from './PanelFrame'
 import { Note, Row, WideButton } from './parts'
-import { TrackGlyph } from './TrackGlyph'
+import { TrackIcon } from '../studioIcons'
 
 /** BAIXAR: cada faixa em WAV ou MP3 e, no pé, a música inteira na Biblioteca. */
 export function DownloadPanel({ tool, session, plan, isAdmin, onBlocked, onClose }: ToolPanelProps) {
@@ -41,7 +41,7 @@ export function DownloadPanel({ tool, session, plan, isAdmin, onBlocked, onClose
           const busy = files.downloadingId === stem.id
           return (
             <li key={stem.id} data-download-row={stem.id} className="flex min-h-[50px] items-center gap-2.5 rounded-ps-lg bg-ps-s1 py-[3px] pr-1 pl-3 inset-ring inset-ring-ps-line">
-              <TrackGlyph track={stem} color={stem.color} />
+              <span aria-hidden="true" className="flex shrink-0" style={{ color: stem.color }}><TrackIcon kind={trackKind(stem)} className="size-5" /></span>
               <span className="min-w-0 flex-1 text-[13.5px] leading-snug font-bold break-words">{name}</span>
               <Button
                 disabled={busy} aria-label={busy ? DOWNLOAD_COPY.downloadingLabel(name) : DOWNLOAD_COPY.downloadLabel(name, files.format)}
