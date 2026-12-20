@@ -15,6 +15,10 @@ export interface RepertoirePanelProps {
   /** Lápis da linha: renomear esta música (aberta ou não). */
   onRename(id: string): void
   onNew(): void; onExport(): void; onImport(file: File): void; onClose(): void
+  /** `gaveta` (mesa): abre da esquerda, com o X e o Esc. `aba` (palco de bolso): é a tela da aba, sem fechar. */
+  place?: 'gaveta' | 'aba'
+  /** Na aba, do lado direito do título: o selo do Livre, que na mesa mora na barra. O lugar fica reservado mesmo vazio. */
+  badge?: React.ReactNode
 }
 
 /** Arrastando perto da borda da lista (px), ela rola pra levar a música até o lugar. */
@@ -49,18 +53,19 @@ function findByData(root: HTMLElement | null, attr: string, value: string): HTML
  * toque e nas setas; lápis de renomear; lixeira de dois toques) e as Anotações. Diálogo sem bloqueio: o palco continua
  * respondendo com ele aberto. Fecha no X e no Esc (o aberto por último fecha primeiro; com algo
  * armado, o Esc só desarma). A casca posiciona (à esquerda, altura toda); a largura é a do painel,
- * então fechado ele não ocupa nada.
+ * então fechado ele não ocupa nada. No palco de bolso (`place="aba"`) ele é a própria tela da aba.
  */
 export function RepertoirePanel(props: RepertoirePanelProps) {
   const panelRef = useRef<HTMLDivElement>(null)
-  usePanelDismiss(props.open, props.onClose, panelRef)
+  usePanelDismiss(props.open && props.place !== 'aba', props.onClose, panelRef)
   if (!props.open) return null
   return <RepertoireDrawer {...props} panelRef={panelRef} />
 }
 
 function RepertoireDrawer({
-  songs, activeIndex, isPlaying, notes, onNotesChange, onSelect, onReorder, onRemove, onRename, onNew, onExport, onImport, onClose, panelRef,
+  songs, activeIndex, isPlaying, notes, onNotesChange, onSelect, onReorder, onRemove, onRename, onNew, onExport, onImport, onClose, panelRef, place = 'gaveta', badge,
 }: RepertoirePanelProps & { panelRef: React.RefObject<HTMLDivElement | null> }) {
+  const tab = place === 'aba'
   const notesId = useId()
   const novoId = useId()
   const listRef = useRef<HTMLOListElement>(null)
@@ -135,20 +140,24 @@ function RepertoireDrawer({
   const count = songs.length === 1 ? '1 música' : `${songs.length} músicas`
   return (
     <div
-      ref={panelRef}
-      role="dialog"
+      // Na aba a tela inteira rola (a lista e as Anotações juntas); na gaveta, só a lista.
+      ref={tab ? scrollRef : panelRef}
+      role={tab ? 'group' : 'dialog'}
       aria-label="Repertório"
-      tabIndex={-1}
-      className="flex h-full w-[420px] max-w-full flex-col gap-3 rounded-r-ps-2xl bg-ps-raised p-3 font-ps-sans text-ps-bone shadow-ps-pop inset-ring inset-ring-ps-line-2 outline-none transition-[opacity,translate] duration-200 starting:-translate-x-4 starting:opacity-0 motion-reduce:transition-none"
+      tabIndex={tab ? undefined : -1}
+      className={tab ? 'flex h-full flex-col gap-3 overflow-y-auto overscroll-contain font-ps-sans text-ps-bone' : 'flex h-full w-[420px] max-w-full flex-col gap-3 rounded-r-ps-2xl bg-ps-raised p-3 font-ps-sans text-ps-bone shadow-ps-pop inset-ring inset-ring-ps-line-2 outline-none transition-[opacity,translate] duration-200 starting:-translate-x-4 starting:opacity-0 motion-reduce:transition-none'}
     >
-      <div className="flex shrink-0 items-center gap-2">
+      <div className={cx('flex shrink-0 items-center gap-2', tab && badge !== undefined && 'min-h-ps-touch')}>
         <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 pl-1">
           <span className="ps-label text-ps-bone">Repertório</span>
           <span className="ps-num text-ps-sm text-ps-mut">{count}</span>
         </div>
-        <button type="button" aria-label="Fechar repertório" title="Fechar (Esc)" onClick={onClose} className={cx(ICON_BTN, 'bg-ps-s2 text-ps-mut hover:text-ps-bone')}>
-          <Icon name="x" />
-        </button>
+        {tab && badge}
+        {!tab && (
+          <button type="button" aria-label="Fechar repertório" title="Fechar (Esc)" onClick={onClose} className={cx(ICON_BTN, 'bg-ps-s2 text-ps-mut hover:text-ps-bone')}>
+            <Icon name="x" />
+          </button>
+        )}
       </div>
 
       <div className="flex shrink-0 flex-wrap gap-2">
@@ -190,7 +199,7 @@ function RepertoireDrawer({
         />
       </div>
 
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-ps-xl bg-ps-well inset-ring inset-ring-ps-line">
+      <div ref={tab ? undefined : scrollRef} className={cx('rounded-ps-xl bg-ps-well inset-ring inset-ring-ps-line', tab ? 'shrink-0' : 'min-h-0 flex-1 overflow-y-auto overscroll-contain')}>
         {songs.length === 0 ? (
           <p className="px-4 py-6 text-center text-ps-base text-ps-mut">
             Nenhuma música no repertório. Adicione pela BIBLIOTECA ou pelo menu FAIXAS.
@@ -243,7 +252,7 @@ function RepertoireDrawer({
                     onClick={() => onSelect(i)}
                     className="flex min-h-ps-touch min-w-0 flex-1 items-center gap-2.5 rounded-ps-md py-1.5 pr-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ps-or"
                   >
-                    <span className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-ps-sm bg-ps-ink-0 inset-ring inset-ring-ps-line">
+                    <span className="grid size-11 shrink-0 place-items-center overflow-hidden compact:size-9 rounded-ps-sm bg-ps-ink-0 inset-ring inset-ring-ps-line">
                       {s.coverImage
                         ? <img src={s.coverImage} alt="" className="size-full object-cover" />
                         : <Icon name="mark" className="size-5 text-ps-dim" />}
@@ -252,11 +261,12 @@ function RepertoireDrawer({
                       <span className={cx('text-ps-base leading-tight font-bold break-words', active ? 'text-ps-bone' : 'text-ps-bone/85')}>{s.name}</span>
                       {s.artist && <span className="text-ps-sm leading-tight break-words text-ps-mut">{s.artist}</span>}
                       {meta.length > 0 && <span className="ps-num text-ps-sm leading-tight text-ps-mut">{meta.join(' · ')}</span>}
+                      {active && <span aria-hidden="true" className={cx('hidden text-ps-micro leading-tight font-extrabold tracking-[0.12em] compact:inline', isPlaying ? 'text-ps-or' : 'text-ps-mut')}>{isPlaying ? 'TOCANDO' : 'ATUAL'}</span>}
                     </span>
                     {active && (
                       <span
                         className={cx(
-                          'inline-flex shrink-0 items-center gap-1.5 text-ps-micro leading-none font-extrabold tracking-[0.12em]',
+                          'inline-flex shrink-0 items-center gap-1.5 text-ps-micro leading-none font-extrabold tracking-[0.12em] compact:hidden',
                           isPlaying ? 'text-ps-or' : 'text-ps-mut',
                         )}
                       >
@@ -272,7 +282,7 @@ function RepertoireDrawer({
                     aria-label={`Renomear ${s.name}`}
                     title={`Renomear ${s.name}`}
                     onClick={() => onRename(s.id)}
-                    className={cx(ICON_BTN, 'mr-2 text-ps-mut hover:bg-ps-s2 hover:text-ps-bone')}
+                    className={cx(ICON_BTN, 'mr-2 text-ps-mut hover:bg-ps-s2 hover:text-ps-bone compact:mr-0')}
                   >
                     <Icon name="edit" className="size-[15px]" />
                   </button>

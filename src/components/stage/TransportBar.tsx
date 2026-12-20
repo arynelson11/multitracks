@@ -1,18 +1,13 @@
-import { useId, useLayoutEffect, useRef } from 'react'
-import type React from 'react'
-import { useTwoTapConfirm } from '../../hooks/useTwoTapConfirm'
-import { isSelfLoop, startAction } from '../../lib/sectionArm'
+import { useLayoutEffect, useRef } from 'react'
+import { isSelfLoop } from '../../lib/sectionArm'
 import type { StageActions, StageClock, StageView } from '../../lib/stageContracts'
-import { Led, Segmented, cx } from '../ui'
-import type { SegmentedOption } from '../ui'
+import { Segmented, cx } from '../ui'
+import { endModeOptions } from './endModes'
 import { Icon } from './icons'
-import type { IconName } from './iconNames'
 import { NextPill } from './NextPill'
-import { useExclusiveArm } from './panelDismiss'
 import { PlayButton } from './PlayButton'
 import type { StagePulse } from './PlayButton'
-
-export type { StagePulse } from './PlayButton'
+import { StartButton, TransportButton } from './TransportButtons'
 
 export interface TransportBarProps {
   view: Pick<StageView, 'isPlaying' | 'isCountingIn' | 'precount' | 'endMode' | 'click' | 'intent' | 'transition' | 'sections' | 'currentSection' | 'gates' | 'gridWarning'>
@@ -20,98 +15,15 @@ export interface TransportBarProps {
   clock: Pick<StageClock, 'heardNow' | 'position'>; pulse: StagePulse | null
 }
 
-const END_MODES: SegmentedOption<StageView['endMode']>[] = [
-  { value: 'continue', label: 'AUTO' },
-  { value: 'stop', label: 'PARAR' },
-  { value: 'fade-out', label: 'FADE' },
-]
-// No Livre o AUTO entre músicas é do pago (Ruling AUTO-livre): aparece desligado, com o selo do
-// Livre, e o toque vai pro App, que pede a tela do repertório (com a música parada).
-const END_MODES_LIVRE: SegmentedOption<StageView['endMode']>[] = [
-  { value: 'continue', label: 'AUTO', badge: 'LIVRE', title: 'No Livre, passar sozinho pra próxima música é do Pro' },
-  { value: 'stop', label: 'PARAR' },
-  { value: 'fade-out', label: 'FADE' },
-]
 const NO_CLICK = 'Esta música não tem canal de click'
-const START_SEEK = 'Volta a VS pro 0:00'
-const START_ARM = 'Arma a volta pro começo: a seção termina, conta e entra no 1 da primeira seção. Toque de novo, no X do aviso ou Esc cancela.'
-const START_CONFIRM = 'Tocando: toque duas vezes pra voltar a VS pro 0:00'
-const START_ARMED = 'Toque de novo pra voltar a VS pro 0:00'
 const NO_SECTIONS = 'Esta música ainda não tem seções. Marque no EDITAR.'
 
-// v5 .tb: ícone em cima e rótulo embaixo, 56px de altura, largura pelo texto (no mínimo 72px).
-// O Button da Parte 1 é em linha (ícone ao lado do texto, 44 ou 56px, padding de 12px), por isso a classe própria.
-const TB =
-  'relative inline-flex shrink-0 flex-col items-center justify-center gap-1.5 min-w-[72px] h-14 px-4 max-xl:min-w-[56px] max-xl:px-2 whitespace-nowrap select-none transition-[background-color,box-shadow,color,transform] duration-150 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ps-or disabled:opacity-35 disabled:pointer-events-none'
-const TB_OFF = 'bg-ps-s1 text-ps-bone inset-ring inset-ring-ps-line hover:inset-ring-ps-line-2'
-const TB_ON = 'bg-ps-or-soft text-ps-or inset-ring inset-ring-ps-or-line'
-const TB_LABEL = 'text-ps-micro leading-none font-bold tracking-[0.1em]'
-// COMEÇO armado pro segundo toque: o âmbar das ações de dois toques do palco.
-const TB_ARMED = 'bg-ps-alert text-ps-ink'
-// Sozinho, ou a metade esquerda de um par colado (v5 .combo).
-const ROUND_SOLO = 'rounded-ps-lg'
-const ROUND_LEFT = 'rounded-l-ps-lg rounded-r-[4px]'
 // v5 .sub: a metade direita do par colado (metrônomo, número da pré-contagem), com alvo de 44px.
 const SUB =
   'inline-flex shrink-0 items-center justify-center min-w-ps-touch h-14 px-2.5 rounded-l-[4px] rounded-r-ps-lg bg-ps-s1 inset-ring inset-ring-ps-line hover:inset-ring-ps-line-2 select-none transition-[box-shadow,color,transform] duration-150 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ps-or'
 // v5 .secnav: dois botões de 62px com o rótulo SEÇÃO embaixo; foco por dentro (a caixa corta o lado de fora).
 const SECNAV_BTN =
   'flex min-w-[62px] max-xl:min-w-[48px] h-14 items-start justify-center pt-[9px] text-ps-bone transition-colors duration-150 hover:bg-ps-s2 active:scale-[0.96] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ps-or disabled:opacity-35 disabled:pointer-events-none'
-
-interface TransportButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  icon: IconName
-  label: string
-  /** Botão de liga e desliga: LED no canto e aria-pressed. */
-  toggle?: boolean
-  on?: boolean
-  joined?: boolean
-}
-
-function TransportButton({ icon, label, toggle = false, on = false, joined = false, ...rest }: TransportButtonProps) {
-  return (
-    <button
-      {...rest}
-      type="button"
-      aria-pressed={toggle ? on : undefined}
-      className={cx(TB, on ? TB_ON : TB_OFF, joined ? ROUND_LEFT : ROUND_SOLO)}
-    >
-      {toggle && <Led state={on ? 'on' : 'off'} size="sm" className="absolute top-[7px] right-2" />}
-      <Icon name={icon} />
-      <span className={cx(TB_LABEL, on ? 'text-ps-or' : 'text-ps-mut')}>{label}</span>
-    </button>
-  )
-}
-
-/**
- * COMEÇO (Ruling I3-comeco): parado, um toque volta pro 0:00; tocando com seções, um toque arma a
- * primeira seção como um pulo (o App arma; cancela como qualquer armada); tocando sem nada pra armar,
- * o primeiro toque arma o "VOLTAR?" (3 s, desarma com Esc, quando a música para ou quando outra ação
- * de dois toques do palco arma) e o segundo volta. Os dois rótulos ocupam a mesma célula, então o
- * botão nunca muda de largura e o Play ao lado não anda.
- */
-function StartButton({ isPlaying, sectionCount, gates, onStart }: { isPlaying: boolean; sectionCount: number; gates: StageView['gates']; onStart(): void }) {
-  const id = useId()
-  const action = startAction(isPlaying, sectionCount, gates)
-  const { armedId, press, disarm } = useTwoTapConfirm(() => onStart(), { resetKey: action })
-  const armed = action === 'confirm' && armedId === id
-  useExclusiveArm(armed, id, disarm)
-  const title = armed ? START_ARMED : action === 'arm' ? START_ARM : action === 'confirm' ? START_CONFIRM : START_SEEK
-  return (
-    <button
-      type="button" aria-label={armed ? START_ARMED : undefined} title={title} data-armed={armed ? 'true' : 'false'}
-      onClick={() => { if (action === 'confirm') press(id); else onStart() }}
-      // Tecla segurada repete o clique: só o primeiro vale (o segundo toque é uma decisão nova).
-      onKeyDown={(e) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault() }}
-      className={cx(TB, armed ? TB_ARMED : TB_OFF, ROUND_SOLO)}
-    >
-      <Icon name="start" />
-      <span className={cx('grid', TB_LABEL, armed ? 'text-ps-ink' : 'text-ps-mut')}>
-        <span data-start-label="" aria-hidden={armed ? 'true' : undefined} className={cx('[grid-area:1/1] text-center', armed && 'invisible')}>COMEÇO</span>
-        <span data-start-label="" aria-hidden={armed ? undefined : 'true'} className={cx('[grid-area:1/1] text-center', !armed && 'invisible')}>VOLTAR?</span>
-      </span>
-    </button>
-  )
-}
 
 /**
  * Transporte do palco novo (mockup v5): fim da música à esquerda; no centro COMEÇO, Play,
@@ -154,7 +66,7 @@ export function TransportBar({ view, actions, clock, pulse }: TransportBarProps)
         <div data-tour="modos" className="flex flex-col gap-[5px]">
           <span className="ps-label leading-none">Fim da música</span>
           <Segmented
-            aria-label="Fim da música" options={view.gates.autoNext === false ? END_MODES_LIVRE : END_MODES} value={view.endMode} onChange={actions.setEndMode}
+            aria-label="Fim da música" options={endModeOptions(view.gates)} value={view.endMode} onChange={actions.setEndMode}
             className="max-xl:[&>button]:min-w-ps-touch max-xl:[&>button]:px-2"
           />
         </div>

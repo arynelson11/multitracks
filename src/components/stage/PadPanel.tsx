@@ -9,6 +9,8 @@ export interface PadPanelProps {
   notes: readonly string[]; activeNote: string | null; songKeyIndex: number | null; volume: number; setName: string | null
   onPlayNote(note: string): void; onVolume(v: number): void; onOpenSets(): void; onEditPads(): void
   samples?: React.ReactNode; loops?: React.ReactNode
+  /** `gaveta` (mesa): abre por cima do mixer, com o X e o Esc. `aba` (palco de bolso): é a tela da aba, sem fechar. */
+  place?: 'gaveta' | 'aba'
 }
 
 const TABS: ReadonlyArray<{ value: PadPanelProps['view']; label: string }> = [
@@ -25,7 +27,7 @@ const round2 = (v: number) => Math.round(v * 100) / 100
 
 // v5 .tabs: aba escolhida acesa (laranja). 44 px de alvo; o grupo não tem padding pra não somar altura.
 const TAB =
-  'flex min-h-ps-touch min-w-ps-touch flex-1 items-center justify-center px-2 rounded-ps-md text-ps-label font-extrabold tracking-[0.12em] whitespace-nowrap select-none transition-colors duration-150 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ps-or'
+  'flex min-h-ps-touch min-w-ps-touch flex-1 items-center justify-center px-2 rounded-ps-md text-ps-label font-extrabold tracking-[0.12em] whitespace-nowrap select-none transition-colors duration-150 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ps-or max-[349px]:px-1 max-[349px]:tracking-normal'
 const TAB_IDLE = 'text-ps-mut hover:text-ps-bone'
 const TAB_ON = 'bg-ps-or-soft text-ps-or inset-ring inset-ring-ps-or-line'
 // v5 .pkey: 17 px; tocando = laranja cheio com brilho. Alvo de 44 px (o v5 tinha 40).
@@ -46,20 +48,21 @@ const SIDE_BTN =
  */
 export function PadPanel(props: PadPanelProps) {
   const panelRef = useRef<HTMLDivElement>(null)
-  usePanelDismiss(props.open, props.onClose, panelRef)
+  usePanelDismiss(props.open && props.place !== 'aba', props.onClose, panelRef)
   if (!props.open) return null
   return <PadDrawer {...props} panelRef={panelRef} />
 }
 
 function PadDrawer({
   onClose, view, onViewChange, notes, activeNote, songKeyIndex, volume, setName, onPlayNote, onVolume, onOpenSets, onEditPads,
-  samples, loops, panelRef,
+  samples, loops, panelRef, place = 'gaveta',
 }: PadPanelProps & { panelRef: React.RefObject<HTMLDivElement | null> }) {
   const baseId = useId()
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
   const selected = Math.max(0, TABS.findIndex((t) => t.value === view))
   const tabId = (i: number) => `${baseId}-aba-${i}`
   const panelId = `${baseId}-conteudo`
+  const tab = place === 'aba'
 
   const onTabKey = (e: React.KeyboardEvent<HTMLButtonElement>, i: number) => {
     const n = TABS.length
@@ -74,10 +77,13 @@ function PadDrawer({
   return (
     <div
       ref={panelRef}
-      role="dialog"
+      role={tab ? 'group' : 'dialog'}
       aria-label="Pads"
-      tabIndex={-1}
-      className="flex h-full w-[520px] max-w-full flex-col gap-2 overflow-y-auto rounded-ps-2xl bg-ps-raised p-2.5 font-ps-sans text-ps-bone shadow-ps-pop inset-ring inset-ring-ps-or-line outline-none transition-[opacity,translate] duration-200 starting:translate-y-3 starting:opacity-0 motion-reduce:transition-none"
+      tabIndex={tab ? undefined : -1}
+      className={cx(
+        'flex h-full flex-col gap-2 overflow-y-auto font-ps-sans text-ps-bone',
+        tab ? 'w-full' : 'w-[520px] max-w-full rounded-ps-2xl bg-ps-raised p-2.5 shadow-ps-pop inset-ring inset-ring-ps-or-line outline-none transition-[opacity,translate] duration-200 starting:translate-y-3 starting:opacity-0 motion-reduce:transition-none',
+      )}
     >
       <div className="flex shrink-0 items-center gap-2">
         <div role="tablist" aria-label="Tipo de som" className="flex flex-1 gap-[3px] rounded-ps-lg bg-ps-s1 inset-ring inset-ring-ps-line">
@@ -110,20 +116,22 @@ function PadDrawer({
           <Icon name="edit" className="size-[14px]" />
           EDITAR
         </button>
-        <button
-          type="button" aria-label="Fechar pads" title="Fechar (Esc)" onClick={onClose}
-          className="inline-flex min-h-ps-touch min-w-ps-touch shrink-0 items-center justify-center rounded-ps-md bg-ps-s2 text-ps-mut transition-colors hover:text-ps-bone focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ps-or"
-        >
-          <Icon name="x" />
-        </button>
+        {!tab && (
+          <button
+            type="button" aria-label="Fechar pads" title="Fechar (Esc)" onClick={onClose}
+            className="inline-flex min-h-ps-touch min-w-ps-touch shrink-0 items-center justify-center rounded-ps-md bg-ps-s2 text-ps-mut transition-colors hover:text-ps-bone focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ps-or"
+          >
+            <Icon name="x" />
+          </button>
+        )}
       </div>
 
       {/* PADS cresce com o conteúdo (se não couber, o painel rola com a folga de baixo); SAMPLES e LOOPS
           encolhem (min-h-0) e a lista rola por dentro. */}
-      <div id={panelId} role="tabpanel" aria-labelledby={tabId(selected)} className={cx('flex flex-1 gap-3', view !== 'pads' && 'min-h-0')}>
+      <div id={panelId} role="tabpanel" aria-labelledby={tabId(selected)} className={cx('flex flex-1 gap-3 compact:flex-col', view !== 'pads' && 'min-h-0')}>
         {view === 'pads' ? (
           <>
-            <div className="grid min-w-0 flex-1 grid-cols-4 grid-rows-3 gap-1.5">
+            <div className="grid min-w-0 flex-1 grid-cols-4 grid-rows-3 gap-1.5 short:grid-cols-6 short:grid-rows-2">
               {notes.map((note, i) => {
                 const on = note === activeNote
                 const tom = i === songKeyIndex
@@ -151,7 +159,7 @@ function PadDrawer({
             </div>
             {/* 178 px como no v5. A seta do v5 fica ao lado do rótulo, não do nome, e o CONJUNTO ocupa a
                 altura que sobra do volume: no mixer de 220 px cabem 4 linhas de nome (uns 60 caracteres). */}
-            <div className="flex w-[178px] shrink-0 flex-col gap-2">
+            <div className="flex w-[178px] shrink-0 flex-col gap-2 compact:grid compact:w-full compact:grid-cols-2 compact:items-center compact:gap-3">
               <button
                 type="button" aria-label={`Conjunto de pads: ${setName ?? 'Padrão'}`} title="Conjunto de pads na nuvem (toque pra trocar)"
                 onClick={onOpenSets} className={cx(SIDE_BTN, 'flex-1 text-left')}

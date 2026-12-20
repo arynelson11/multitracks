@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { SECTION_SHORTCUTS } from '../../lib/sectionTypes'
-import { isWideStage, stageKeyAction } from './stageKeys'
+import { isWideStage, stageKeyAction, stageLayoutFor } from './stageKeys'
 import type { StageKeyEvent } from './stageKeys'
 
 type KeyPatch = Partial<StageKeyEvent> & { edit?: boolean }
@@ -119,4 +119,19 @@ describe('atalhos do palco', () => {
   it('outras teclas não fazem nada', () => {
     for (const code of ['KeyA', 'Enter', 'Tab', 'ArrowUp', 'ArrowDown', 'Backspace', 'F5', '']) expect(stageKeyAction(key({ code }), ctx)).toBeNull()
   })
+})
+
+describe('qual desenho do palco novo aparece em cada tela', () => {
+  it.each([
+    // A mesa do mockup v5, de 1024 x 740 pra cima.
+    [1024, 740, 'mesa'], [1366, 768, 'mesa'], [1180, 746, 'mesa'], [1024, 1366, 'mesa'],
+    // Larga e baixa: notebook com o navegador aberto, iPad deitado no Safari.
+    [1366, 650, 'lado'], [1280, 620, 'lado'], [1024, 690, 'lado'], [900, 600, 'lado'],
+    // iPad em pé, também com as barras do Safari.
+    [820, 1106, 'pilha'], [768, 954, 'pilha'], [744, 1039, 'pilha'], [960, 1000, 'pilha'], [700, 900, 'pilha'],
+    // Celular em pé e meia janela: sem altura pras seções e o mixer juntos, uma parte de cada vez.
+    [390, 664, 'bolso'], [320, 454, 'bolso'], [430, 932, 'bolso'], [700, 600, 'bolso'], [720, 800, 'bolso'], [820, 899, 'bolso'], [640, 1000, 'bolso'],
+    // Celular deitado, com a mesma conta do `short` do CSS.
+    [844, 340, 'deitado'], [932, 430, 'deitado'], [667, 325, 'deitado'], [1280, 560, 'deitado'],
+  ])('%s x %s: %s', (w, h, layout) => expect(stageLayoutFor(w, h)).toBe(layout))
 })

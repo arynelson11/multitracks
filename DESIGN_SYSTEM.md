@@ -517,7 +517,7 @@ Junta as classes verdadeiras com espaço. Não resolve conflito entre utilidades
 
 > Parte 2 do palco (2026-11-18, publicada na v1.4.19 atrás da chave CONFIG > Geral > Palco, que nascia em Antigo). Na v1.4.20 (publicada em 2026-11-19) a chave nasce em Novo e entram as correções da revisão macro marcadas "v1.4.20" abaixo. Fonte do visual: mockup v5 (`.superpowers/brainstorm/14859-1794743390/content/palco-desktop-v5.html`). Fatos de produto na entrada de 2026-11-18 do `PLAYBACK_STUDIO_FATOS.md`. Usa só tokens `ps-*` (seção 1.7) e as peças de `src/components/ui/` (seção 2.6).
 
-**Quando aparece:** chave em Novo e janela com pelo menos 1024 x 740 px (`isWideStage` em `stageKeys.ts`); senão, o palco antigo inteiro. A troca só vale com a música parada. Na v1.4.20 a chave nasce em Novo: `stageVersionChosen` marca quem trocou a chave, e 'antigo' sem a marca (o padrão que a v1.4.19 gravava) abre no Novo. Tocando, a trava pode deixar o palco novo numa janela abaixo dos 1024 px (iPad girado, janela estreitada): a casca tem no mínimo 1024 px e rola de lado (`data-stage-hscroll`, v1.4.20), sem cortar nada, até a música parar.
+**Quando aparece:** chave em Novo, em qualquer tela (v1.4.35, 2026-12-20). Com pelo menos 1024 x 740 px (`isWideStage` em `stageKeys.ts`), a mesa descrita aqui; abaixo disso, o palco de bolso (no fim desta seção). A troca Novo ou Antigo só vale com a música parada; a do desenho (girar, mexer na janela) vale na hora. Até a v1.4.34, abaixo de 1024 x 740 aparecia o palco antigo inteiro. Na v1.4.20 a chave nasce em Novo: `stageVersionChosen` marca quem trocou a chave, e 'antigo' sem a marca (o padrão que a v1.4.19 gravava) abre no Novo. Tocando, a trava pode deixar o palco novo numa janela abaixo dos 1024 px (iPad girado, janela estreitada): a casca tem no mínimo 1024 px e rola de lado (`data-stage-hscroll`, v1.4.20), sem cortar nada, até a música parar.
 
 **Contrato único** (`src/lib/stageContracts.ts`): `StageView` (o estado da tela, montado pelo `buildStageView` a partir do motor), `StageActions` (o que a tela pede) e `StageClock` (tempo ouvido, posição e níveis). A casca (`StageShell.tsx`) é memorizada no App: só renderiza de novo quando a vista, as ações, os pads ou os painéis mudam. O que muda a cada quadro (playhead, tempo, bolinhas da contagem, VU, anel do Play) não passa pela renderização do App: cada peça lê no próprio quadro com `useFrame`. As contas da contagem e o texto de espera ("em N comp.", "último comp.", "no fim da seção", "CLICK DESLIGADO") ficam num helper puro, `src/lib/transitionView.ts`, usado por todas as peças.
 
@@ -548,6 +548,25 @@ Lixeira de dois toques fora do mixer (seções no EDITAR e músicas no REPERTÓR
 - **Canal calado** (M ou Solo de outro) fica cinza, nunca vermelho, como no mixer atual (seção 1.7).
 - **Knob que não muda o som fica travado** (apagado, sem arrasto, motivo no `title`): em "Click e Guia separados"; em "4 ou mais", no Click e na Guia; e, na v1.4.20, em "Tudo junto" com o pan automático ligado (o lado vem do papel). O medidor do PRINCIPAL mostra as saídas 1 e 2 da placa, não a VS: a dica do fader e a descrição do grupo dizem o que cada barra é em cada modo (v1.4.20).
 - **Verificador:** `scripts/verify-layout/` monta a casca com dados de teste e mede no Chrome headless texto cortado, texto encostando, alvos de toque, rolagem de lado e ordem das faixas. Na Parte 3 (publicado na v1.4.24): 12 estados (o novo `selo`, barra com o selo do Livre, e o `inicio`, o cartão do anúncio da tela inicial, seção 2.8), a casca sem rolar de lado a partir de 1024px e o aviso SAÍDAS sem cobrir os selos nem o menu. Na v1.4.20: 10 estados (o novo `semtom`, grade de tons sem tom original) e 8 tamanhos (1024x740, 1024x768, 1280x760, 1280x800, 1440x900, 1920x1080 e, abaixo de 1024, 900x740 e 810x1080, onde vale "nada inalcançável"), mais a regra do botão só de ícone (o X do PRÓXIMA). Peça nova ou mudança de layout no palco roda ele antes de entregar.
+
+#### Palco de bolso (`src/components/stage/pocket/`, v1.4.35, 2026-12-20)
+
+A mesma vista (`StageView`), as mesmas ações e as mesmas peças da mesa, arrumadas em partes. `stageLayoutFor(largura, altura)` escolhe o desenho, e a casca (`StagePocket.tsx`) põe cada peça numa área da grade dela:
+
+| Desenho | Tela | Arrumação |
+|---|---|---|
+| `bolso` | celular em pé e meia janela baixa | barra, música, AGORA e PRÓXIMA, a aba aberta, as cinco abas e o pé |
+| `deitado` | celular deitado (o `short:` do CSS: 640 px ou mais de largura, até 560 de altura) | barra e música na mesma linha, as abas na lateral direita, o pé numa linha só |
+| `pilha` | 700 x 900 ou mais (iPad em pé) | as seções sempre à vista, as quatro abas e a parte aberta embaixo |
+| `lado` | 900 px ou mais e tela baixa (iPad deitado no Safari, notebook) | seções à esquerda; barra, abas e a parte aberta à direita |
+
+- **Nada some:** a lista do que fica à vista em todo desenho e em toda aba está em `ALWAYS` (`scripts/verify-layout/bolso.ts`). Faltou lugar, a peça muda de lugar ou encolhe; nunca some.
+- **Peças:** `PocketBar` (desenho em cima, nome embaixo; SAIR com dois toques, aviso SAÍDAS embaixo dela), `PocketSong` (música e TOM), `PocketNow` (AGORA e PRÓXIMA, ou o armado com as bolinhas), `PocketTabs`, `PocketDeck` (a onda sem os nomes, a botoeira em grade e os controles), `PocketWords` (letra e cifra do celular da banda) e `PocketDock` (a linha da música, tempo, PRINCIPAL e transporte).
+- **Botoeira em grade** (`SectionPads` com `wrap`): colunas iguais de 104 px ou mais, botão de 60 px. Os 18 px da etiqueta ficam reservados sempre, então armar não muda altura nenhuma; no armado o número da contagem entra no lugar da tecla, que some no toque. O nome desce de 16 até 13 px antes de quebrar linha.
+- **Mixer sem altura** (`StageMixer` com `place="bolso"`): com menos de 240 px por canal, pan, M e S vão pro lado do fader (`data-beside`), e o canal fica com 104 px ou mais. Com altura, 74 px ou mais.
+- **O pé se apaga enquanto há mais embaixo** (`useScrollMore`, `data-more`): é o aviso de que a parte rola.
+- **`low:`** (`src/index.css`): celular em pé com menos de 620 px de altura (iPhone SE com as barras do Safari). Aperta a cabeça, as abas e o pé.
+- **Alvo de toque:** 44 px, com M e S de 32 px. Só em tela de 320 px os sete botões do transporte têm 40 x 48.
 
 **Sem gaveta da direita (publicado na v1.4.34 em 2026-12-20):** a `StageShell` só tem a `data-stage-drawer` da REPERTÓRIOS. A da separação saiu: as ferramentas dela moram na tela da Separação (seção 2.10), e o palco é só do Multitracks.
 

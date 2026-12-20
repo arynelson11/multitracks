@@ -34,6 +34,7 @@ import { cycleEndMode, shownEndMode, type EndMode } from './lib/autoAdvance'
 import { trackAd } from './lib/productEvents'
 import { livreLiveLeftText } from './components/livre/adCopy'
 import { LimitGate } from './components/livre/LimitGate'
+import { LivreBadge } from './components/livre/LivreBadge'
 import { AdSlot } from './components/livre/AdSlot'
 import { AdminEntryButton, InAppAdmin } from './components/AdminEntryButton'
 import { BlockedScreen } from './components/BlockedScreen'
@@ -50,6 +51,8 @@ import { CURRENT_VERSION } from './lib/changelog'
 import { KEY_NAMES, transposeKeyName } from './lib/keyNames'
 import { cutLiveNotes, NOTES_SHARED_NOTE } from './lib/liveNotes'
 import { StageShell as StageShellView } from './components/stage/StageShell'
+import { StagePocket as StagePocketView } from './components/stage/pocket/StagePocket'
+import type { SongWords } from './components/stage/pocket/PocketWords'
 import type { StageShellActions } from './components/stage/StageShell'
 import type { PadPanelProps } from './components/stage/PadPanel'
 import { RepertoirePanel } from './components/stage/RepertoirePanel'
@@ -119,8 +122,8 @@ import { endlessMetronomeBpmError, songNameError } from './lib/textPromptRules'
 
 /**
  * Tour no palco novo: troca só o que mudou. A lista do repertório e as Anotações ficam no painel
- * REPERTÓRIOS (um passo só, no botão dele, que fica sempre à vista); os 4 passos das seções, o do
- * EDITAR e o do CONFIG falam do palco novo. Os alvos (`data-tour`) vêm das peças do palco.
+ * REPERTÓRIOS (um passo só, no botão dele, ou na aba dele no palco de bolso, sempre à vista); os 4 passos das
+ * seções, o do EDITAR e o do CONFIG falam do palco novo. Os alvos (`data-tour`) vêm das peças do palco.
  */
 const NEW_STAGE_SECTION_STEPS: TourStep[] = [
   { target: 'secoes', title: 'Seções da música', body: 'Toque numa seção pra armar: ela termina, conta 1-2-3-4 no click e entra no 1.' },
@@ -130,13 +133,15 @@ const NEW_STAGE_SECTION_STEPS: TourStep[] = [
 ]
 const FIRST_SECTION_STEP = TOUR_STEPS.find((step) => step.target === 'secoes')
 const TOUR_STEPS_NEW_STAGE: TourStep[] = TOUR_STEPS.flatMap((step): TourStep[] => {
-  if (step.target === 'setlist-area') return [{ target: 'repertorios', title: 'Suas músicas e Anotações', body: `A lista do repertório e as Anotações ficam no painel REPERTÓRIOS. ${NOTES_SHARED_NOTE}` }]
+  if (step.target === 'setlist-area') return [{ target: 'repertorios', title: 'Suas músicas e Anotações', body: `A lista do repertório e as Anotações ficam aqui. ${NOTES_SHARED_NOTE}` }]
   if (step.target === 'anotacoes') return []
   if (step.target === 'secoes') return step === FIRST_SECTION_STEP ? NEW_STAGE_SECTION_STEPS : []
   if (step.target === 'editar') return [{ ...step, body: 'No EDITAR você marca e ajusta as seções e escolhe o compasso da música.' }]
   if (step.target === 'config') return [{ ...step, body: 'Ajustes do app, saídas de áudio (Click e Guia separados da VS) e a chave do palco. É aqui também que você reabre este tutorial.' }]
   return [step]
 })
+/** No celular e no iPad em pé não há teclado: o passo dos atalhos sai. */
+const TOUR_STEPS_TOUCH: TourStep[] = TOUR_STEPS_NEW_STAGE.filter((step) => step.title !== 'Atalhos de teclado')
 
 /**
  * Topo do fader do palco antigo (1,2, como na v1.4.16). O palco novo vai até +6 dB (FADER_MAX_GAIN):
@@ -155,6 +160,7 @@ const noHolyrics = async () => ({ ok: false as const, error: 'sem-resposta' as c
  * renderização. O que muda a cada quadro (tempo, VU, anel) a casca lê pelo `StageClock`.
  */
 const StageShell = memo(StageShellView)
+const StagePocket = memo(StagePocketView)
 
 /**
  * Objeto com as mesmas funções de `sample`, estável, que chama sempre a versão de `latest` da
@@ -385,12 +391,14 @@ export default function App() {
   const isOnline = useNetworkStatus()
   const { settings } = useSettings()
 
-  // ── Palco novo ou antigo (R-25): uma decisão só, a chave "Novo" E a tela larga (1024 x 740 ou
-  // mais). Ela escolhe a tela, o mecanismo do pulo (stageMode do motor) e os comandos da banda
-  // (os adaptadores do motor seguem o modo). Só muda com a VS parada: trocar a chave ou
-  // redimensionar tocando vale na próxima parada (o ajuste fica logo depois do motor).
-  const { wide } = useStageViewport()
-  const wantNewStage = settings.stageVersion === 'novo' && wide
+  // ── Palco novo ou antigo (R-25): a chave "Novo", em qualquer tela. Ela escolhe a tela, o mecanismo do
+  // pulo (stageMode do motor) e os comandos da banda (os adaptadores do motor seguem o modo). Só muda com a
+  // VS parada: trocar a chave tocando vale na próxima parada (o ajuste fica logo depois do motor). O desenho
+  // do palco novo (a mesa, ou o palco de bolso no celular e no iPad) segue a tela na hora, também tocando:
+  // os dois leem a mesma vista e mandam as mesmas ações.
+  const { layout: stageLayout } = useStageViewport()
+  const pocket = stageLayout !== 'mesa'
+  const wantNewStage = settings.stageVersion === 'novo'
   const [useNewStage, setUseNewStage] = useState(wantNewStage)
   // Portões do plano, os mesmos pro motor e pra tela (seções e ∞ dos pagos; banda no Studio).
   const sectionGates = useMemo(() => stageGatesFor(userPlan), [userPlan])
@@ -949,13 +957,23 @@ export default function App() {
     return { id: s.id, name: title, artist, coverImage: s.coverImage, originalKey: s.originalKey ?? null, bpm: s.bpm ?? null }
   }), [playlist])
   const hasActiveSong = !!activeSong
+  // O selo do Livre: na mesa mora na barra; no palco de bolso, no título do REPERTÓRIO, com o lugar dele reservado
+  // (ele some tocando, e na barra do celular a tela inteira andaria a cada Play).
+  const badge = stageView?.app.livre ?? null
+  const [badgeOn, badgeUsed, badgeLimit, badgeLeft, badgeTap] = [badge !== null, badge?.used ?? 0, badge?.limit ?? 0, badge?.liveLeftMs ?? null, badge?.tappable !== false]
+  const livreBadge = useMemo(
+    () => (badgeOn ? <LivreBadge used={badgeUsed} limit={badgeLimit} liveLeftMs={badgeLeft} onClick={badgeTap ? stageCalls.openLivreBadge : undefined} /> : null),
+    [badgeOn, badgeUsed, badgeLimit, badgeLeft, badgeTap, stageCalls],
+  )
   const stageSlots = useMemo(() => ({
     repertoire: (
       <RepertoirePanel
-        open={isRepertoireOpen} songs={repertoireSongs} activeIndex={activeSongIndex} isPlaying={isPlaying} notes={repertoireNotes}
+        // Na mesa é a gaveta da esquerda; no palco de bolso, a própria aba (sempre aberta).
+        place={pocket ? 'aba' : 'gaveta'} open={pocket || isRepertoireOpen} songs={repertoireSongs} activeIndex={activeSongIndex} isPlaying={isPlaying} notes={repertoireNotes}
         onNotesChange={stageCalls.notesChange} onSelect={stageCalls.repSelect} onReorder={stageCalls.repReorder} onRemove={stageCalls.repRemove}
         onRename={stageCalls.repRename}
         onNew={stageCalls.repNew} onExport={stageCalls.repExport} onImport={stageCalls.repImport} onClose={stageCalls.repClose}
+        badge={livre.isLivre ? livreBadge : undefined}
       />
     ),
     tracksMenu: isTracksMenuOpen ? (
@@ -965,7 +983,14 @@ export default function App() {
         onMySeparations={stageCalls.tracksMySeparations}
       />
     ) : null,
-  }), [stageCalls, isRepertoireOpen, repertoireSongs, activeSongIndex, isPlaying, repertoireNotes, isTracksMenuOpen, hasActiveSong])
+  }), [stageCalls, pocket, isRepertoireOpen, repertoireSongs, activeSongIndex, isPlaying, repertoireNotes, isTracksMenuOpen, hasActiveSong, livre.isLivre, livreBadge])
+  // A letra e a cifra da música de agora, pra aba LETRA do palco de bolso.
+  const [wordsLyrics, wordsSynced, wordsChords] = [activeSong?.lyrics ?? null, activeSong?.lyricsSynced ?? null, activeSong?.chords ?? null]
+  const [wordsKey, wordsPitch] = [activeSong?.originalKey ?? null, activeSong?.pitch ?? 0]
+  const stageWords = useMemo<SongWords | null>(
+    () => (hasActiveSong ? { lyrics: wordsLyrics, lyricsSynced: wordsSynced, chords: wordsChords, originalKey: wordsKey, pitch: wordsPitch } : null),
+    [hasActiveSong, wordsLyrics, wordsSynced, wordsChords, wordsKey, wordsPitch],
+  )
 
   // Ao Vivo do host com o palco novo: seções pelas spans (os índices batem com os comandos da
   // banda), o pulo armado e a contagem do pulo agendado (o número muda quando o bipe ouvido muda).
@@ -1699,15 +1724,23 @@ export default function App() {
 
       {useNewStage && stageView ? (
         <>
-          {/* Palco novo (T29): a casca toma o lugar do cabeçalho, da faixa do repertório e do conteúdo; modais, teleprompter, tour e Ao Vivo ficam iguais. */}
+          {/* Palco novo (T29): a casca (a mesa, ou o palco de bolso onde ela não cabe) toma o lugar do cabeçalho, da faixa do repertório e do conteúdo; modais, teleprompter, tour e Ao Vivo ficam iguais. */}
           {(isLoading || isRestoring) && (
             <div className="absolute inset-x-0 top-0 z-[60] h-1 overflow-hidden bg-ps-or/20"><div className="h-full w-full animate-pulse bg-ps-or" /></div>
           )}
-          <StageShell
-            view={stageView} actions={stageCalls} clock={stageClock} peaks={stagePeaks} pads={stagePads}
-            slots={stageAdminTools ? { ...stageSlots, adminTools: stageAdminTools } : stageSlots}
-            keyboardEnabled={stageKeyboard} outputWarning={outputPlan.warning}
-          />
+          {stageLayout === 'mesa' ? (
+            <StageShell
+              view={stageView} actions={stageCalls} clock={stageClock} peaks={stagePeaks} pads={stagePads}
+              slots={stageAdminTools ? { ...stageSlots, adminTools: stageAdminTools } : stageSlots}
+              keyboardEnabled={stageKeyboard} outputWarning={outputPlan.warning}
+            />
+          ) : (
+            <StagePocket
+              layout={stageLayout} view={stageView} actions={stageCalls} clock={stageClock} peaks={stagePeaks} pads={stagePads}
+              slots={stageAdminTools ? { ...stageSlots, adminTools: stageAdminTools } : stageSlots} words={stageWords} touring={showTour}
+              keyboardEnabled={stageKeyboard} outputWarning={outputPlan.warning}
+            />
+          )}
         </>
       ) : (
       <>
@@ -2862,7 +2895,7 @@ export default function App() {
       />
       )}
 
-      {showTour && <GuidedTour steps={useNewStage ? TOUR_STEPS_NEW_STAGE : TOUR_STEPS} onClose={closeTour} />}
+      {showTour && <GuidedTour steps={!useNewStage ? TOUR_STEPS : stageLayout === 'mesa' || stageLayout === 'lado' ? TOUR_STEPS_NEW_STAGE : TOUR_STEPS_TOUCH} onClose={closeTour} />}
       {showWhatsNew && <WhatsNewModal onClose={closeWhatsNew} />}
       <InstallAppBanner />
       <RenewalNoticeBanner userId={user?.id} plan={userPlan} />

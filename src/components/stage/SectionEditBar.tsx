@@ -28,7 +28,7 @@ const ROW = 'flex flex-wrap items-center gap-ps-gap'
 const TYPE =
   'inline-flex min-h-ps-touch min-w-ps-touch shrink-0 items-center gap-2 rounded-ps-lg bg-ps-s2 px-ps-pad-x text-ps-base font-bold whitespace-nowrap select-none inset-ring inset-ring-ps-line transition-[box-shadow,transform] duration-150 hover:inset-ring-ps-line-2 active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ps-or'
 const DOT = 'size-2.5 shrink-0 rounded-ps-pill bg-(--ps-c)'
-const KBD = KEY_CAP
+const KBD = cx(KEY_CAP, 'group-data-[stage-pocket]/palco:pointer-coarse:hidden')
 // Seção da música: faixa da cor à esquerda, como na botoeira. Selecionada = fundo e borda na cor
 // da seção (cor da seção = seção; laranja e branco ficam pra ligado e armado). Nome antigo maior
 // que 14 caracteres quebra a linha dentro do botão, nunca é cortado.

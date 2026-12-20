@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Verificador de texto cortado e de alvos de toque do palco novo (T20), no Chrome headless.
 // Uso: node scripts/verify-layout/run.mjs [--only 1280x800[,1440x900]] [--estado normal[,tom]] [--jobs 3] [--no-build]
-//   sem --estado: 726 combinações, cada estado nos tamanhos dele (`sizesFor`, embaixo); a tabela por
+//   sem --estado: 992 combinações, cada estado nos tamanhos dele (`sizesFor`, embaixo); a tabela por
 //   grupo fica no README;
 //   --estado quebrado: só a prova (um botão de largura fixa com texto longo), que tem de falhar
 //   (com --only 390x844, a prova da moldura do celular).
@@ -94,6 +94,15 @@ const SEPARACAO_SIZES = [...SIZES, '1180x820', '1366x768', '768x1024', '820x1180
  */
 const JANELAS_INICIO = ['biblioteca', 'biblioteca-editar', 'biblioteca-excluir', 'biblioteca-carregando', 'biblioteca-vazia', 'planos', 'planos-oferta', 'planos-troca']
 const JANELAS_INICIO_SIZES = ['1024x740', '1280x800', '1920x1080', '390x844', '844x390']
+/**
+ * O palco de bolso (2026-12-20), a mesma lista de bolso.ts: o palco novo onde a mesa não cabe. Mede com as
+ * barras do Safari e do Chrome na conta: celulares em pé (430x739 até 320x454, o iPhone SE com o zoom ligado),
+ * deitados (932x380 até 667x325), iPad em pé (820x1106 e 768x954), meia janela (720x800), iPad deitado no
+ * Safari (1024x690), notebook de tela baixa (1366x650) e a menor janela do app de computador (900x600). Em
+ * todos, o que nunca pode sumir (`ALWAYS`, em bolso.ts) tem de estar à vista.
+ */
+const BOLSO = ['bolso-secoes', 'bolso-contando', 'bolso-editar', 'bolso-compasso', 'bolso-convite', 'bolso-selo', 'bolso-mixer', 'bolso-canais', 'bolso-familia', 'bolso-aviso', 'bolso-repertorio', 'bolso-pads', 'bolso-letra', 'bolso-cifra', 'bolso-sem-letra', 'bolso-tom', 'bolso-semtom', 'bolso-faixas', 'bolso-vazio']
+const BOLSO_SIZES = ['430x739', '390x664', '375x553', '360x560', '320x454', '932x380', '844x340', '667x325', '820x1106', '768x954', '720x800', '1024x690', '1366x650', '900x600']
 /** Largura de celular: abaixo da janela mínima do Chrome headless, roda na moldura (/moldura). */
 const CELULAR = '390x844'
 const PROVA = 'quebrado'
@@ -122,10 +131,10 @@ const opt = (name) => {
 const list = (v) => (v ? v.split(',').map((s) => s.trim()).filter(Boolean) : null)
 const onlySizes = list(opt('--only'))
 const sizes = onlySizes ?? SIZES
-const estados = list(opt('--estado')) ?? [...ESTADOS, ...SEPARACAO, ...ESTADOS_B]
+const estados = list(opt('--estado')) ?? [...ESTADOS, ...SEPARACAO, ...BOLSO, ...ESTADOS_B]
 const jobs = Math.max(1, Number(opt('--jobs') ?? 3) || 3)
 for (const s of sizes) if (!/^\d{3,4}x\d{3,4}$/.test(s)) usage(`tamanho inválido: ${s}`)
-for (const e of estados) if (e !== PROVA && ![...ESTADOS, ...SEPARACAO, ...ESTADOS_B].includes(e)) usage(`estado desconhecido: ${e}`)
+for (const e of estados) if (e !== PROVA && ![...ESTADOS, ...SEPARACAO, ...BOLSO, ...ESTADOS_B].includes(e)) usage(`estado desconhecido: ${e}`)
 
 function serve() {
   const server = http.createServer((req, res) => {
@@ -240,6 +249,7 @@ const sizesFor = (estado) => {
   if (ESTADOS_B.includes(estado)) return TELAS_B_SIZES
   if (SEPARACAO.includes(estado) || estado === 'separador-inicio') return SEPARACAO_SIZES
   if (PAGINAS_SEPARADOR.includes(estado)) return PAGINAS_SEPARADOR_SIZES
+  if (BOLSO.includes(estado)) return BOLSO_SIZES
   if (JANELAS_INICIO.includes(estado)) return JANELAS_INICIO_SIZES
   if (TELAS_C_SO_CELULAR.includes(estado)) return [CELULAR]
   if (FAMILIA_PALCO.includes(estado)) return FAMILIA_PALCO_SIZES

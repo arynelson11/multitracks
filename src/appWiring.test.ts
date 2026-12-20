@@ -30,9 +30,23 @@ describe('ligações do palco novo', () => {
   it('o App monta o StageShell e passa o stageMode pro motor', () => {
     expect(app).toMatch(/<StageShell[\s>]/)
     expect(app).toMatch(/stageMode/)
-    // Uma decisão só (R-25): a chave "novo" E a tela larga, e o motor recebe o mesmo valor.
-    expect(app).toMatch(/stageVersion\s*===\s*'novo'\s*&&\s*wide/)
+    // Uma decisão só (R-25): a chave "novo", em qualquer tela (2026-12-20), e o motor recebe o mesmo valor.
+    expect(app).toMatch(/const wantNewStage = settings\.stageVersion === 'novo'\n/)
     expect(app).toMatch(/stageMode\s*:\s*useNewStage\s*\?\s*'novo'\s*:\s*'antigo'/)
+  })
+
+  // 2026-12-20: o palco novo no celular e no iPad. O desenho segue a tela na hora (girar tocando não pode esperar
+  // a VS parar, nem mexer no motor); só a troca Novo ou Antigo espera.
+  it('onde a mesa não cabe o App monta o palco de bolso, com a mesma vista, as mesmas ações e o mesmo relógio', () => {
+    const shell = /<StageShell\s+view=\{stageView\} actions=\{stageCalls\} clock=\{stageClock\} peaks=\{stagePeaks\} pads=\{stagePads\}/
+    const pocket = /\{stageLayout === 'mesa' \? \([\s\S]*?<StageShell[\s\S]*?\) : \([\s\S]*?<StagePocket\s+layout=\{stageLayout\} view=\{stageView\} actions=\{stageCalls\} clock=\{stageClock\} peaks=\{stagePeaks\} pads=\{stagePads\}/
+    expect(app).toMatch(shell)
+    expect(app).toMatch(pocket)
+    const mode = app.slice(app.indexOf('const wantNewStage ='), app.indexOf('const stageSlots = useMemo'))
+    expect(mode).not.toMatch(/setUseNewStage\([^)]*stageLayout/)
+    // O repertório é gaveta na mesa e aba no palco de bolso; o selo do Livre entra nele só no Livre.
+    expect(app).toMatch(/place=\{pocket \? 'aba' : 'gaveta'\} open=\{pocket \|\| isRepertoireOpen\}/)
+    expect(app).toMatch(/badge=\{livre\.isLivre \? livreBadge : undefined\}/)
   })
 
   it('COMEÇO tocando arma a primeira seção pela API de seção armada; senão volta pro 0:00 (Ruling I3-comeco)', () => {
@@ -135,7 +149,7 @@ describe('ligações do palco novo', () => {
   })
 
   it('tour do palco novo com os textos novos', () => {
-    expect(app).toContain('A lista do repertório e as Anotações ficam no painel REPERTÓRIOS.')
+    expect(app).toContain('A lista do repertório e as Anotações ficam aqui.')
     expect(app).toContain('Toque numa seção pra armar: ela termina, conta 1-2-3-4 no click e entra no 1.')
     expect(app).toContain('REPETIR com o número de vezes, ou ∞ e LOOP pra repetir sem parar.')
     expect(app).toContain('Tocar de novo na seção armada, no X do aviso ou Esc cancela.')
@@ -600,7 +614,7 @@ describe('celular da banda: Anotações e repertório pra todos', () => {
 
   it('a dica do tour avisa junto do "Fica salvo no seu dispositivo", nos dois palcos', () => {
     expect(app).toMatch(/Fica salvo no seu dispositivo\. \$\{NOTES_SHARED_NOTE\}`/)
-    expect(app).toMatch(/A lista do repertório e as Anotações ficam no painel REPERTÓRIOS\. \$\{NOTES_SHARED_NOTE\}`/)
+    expect(app).toMatch(/A lista do repertório e as Anotações ficam aqui\. \$\{NOTES_SHARED_NOTE\}`/)
   })
 
   it('a frase diz quem vê e onde, sem travessão', () => {

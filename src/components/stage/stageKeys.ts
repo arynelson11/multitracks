@@ -19,16 +19,41 @@ export interface StageKeyEvent {
 }
 
 /**
- * Largura e altura mínimas do palco novo; abaixo disso vale o palco antigo inteiro (R-25). A altura
- * é a da Ruling T18-altura (substitui os 600 da R-25): com menos de 740 px os mínimos do mockup v5
- * não cabem e o palco teria de rolar. No app do computador em tela cheia, 768 passa.
+ * Largura e altura mínimas da mesa (a casca larga do mockup v5); abaixo disso o palco novo vira o de
+ * bolso. A altura é a da Ruling T18-altura: com menos de 740 px os mínimos dela não cabem. No app do
+ * computador em tela cheia, 768 passa.
  */
 export const STAGE_MIN_WIDTH = 1024
 export const STAGE_MIN_HEIGHT = 740
 
-/** Cabe o palco novo: pelo menos 1024 x 740. */
+/** Cabe a mesa: pelo menos 1024 x 740. */
 export function isWideStage(width: number, height: number): boolean {
   return width >= STAGE_MIN_WIDTH && height >= STAGE_MIN_HEIGHT
+}
+
+/**
+ * Como o palco novo se arruma na tela. `mesa`: a casca larga. As outras são o palco de bolso, com o
+ * transporte e o PRINCIPAL sempre no pé: `lado` (janela larga e baixa, como o iPad deitado no Safari) põe as
+ * seções à esquerda e o resto à direita; `pilha` (iPad em pé), as seções em cima e o resto embaixo; `bolso`
+ * (celular em pé, meia janela baixa) e `deitado` (celular deitado, o `short` do CSS), uma parte de cada vez,
+ * pelas abas.
+ */
+export type StageLayout = 'mesa' | 'lado' | 'pilha' | 'bolso' | 'deitado'
+
+/** Largura e altura do `short` do CSS (index.css): as duas contas mudam juntas. */
+const SHORT_MIN_WIDTH = 640
+const SHORT_MAX_HEIGHT = 560
+/** Menor tela da `pilha` (iPad em pé no Safari: 744x1039 e 768x954): abaixo disso o mixer embaixo das seções ficaria sem altura. */
+const STACK_MIN_WIDTH = 700
+const STACK_MIN_HEIGHT = 900
+/** Largura em que cabem duas colunas (o app de computador nunca fica mais estreito que isso). */
+const SIDE_MIN_WIDTH = 900
+
+export function stageLayoutFor(width: number, height: number): StageLayout {
+  if (isWideStage(width, height)) return 'mesa'
+  if (width >= SHORT_MIN_WIDTH && height <= SHORT_MAX_HEIGHT) return 'deitado'
+  if (width >= STACK_MIN_WIDTH && height >= STACK_MIN_HEIGHT) return 'pilha'
+  return width >= SIDE_MIN_WIDTH && height > SHORT_MAX_HEIGHT ? 'lado' : 'bolso'
 }
 
 /** Passo do Shift + seta, em segundos da música. */

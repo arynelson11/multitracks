@@ -151,6 +151,12 @@ describe('Tour: os alvos', () => {
     expect(novo.filter((a) => !stage.has(a))).toEqual([])
   })
 
+  it('no celular e no iPad em pé o tour do palco novo sai sem o passo do teclado; os alvos de lá estão em stagePocket.test.tsx', () => {
+    expect(APP).toContain("const TOUR_STEPS_TOUCH: TourStep[] = TOUR_STEPS_NEW_STAGE.filter((step) => step.title !== 'Atalhos de teclado')")
+    expect(APP).toContain("<GuidedTour steps={!useNewStage ? TOUR_STEPS : stageLayout === 'mesa' || stageLayout === 'lado' ? TOUR_STEPS_NEW_STAGE : TOUR_STEPS_TOUCH}")
+    expect(alvosDoNovo().filter((a) => a !== 'host').every((a) => ler('components/stage/pocket/stagePocket.test.tsx').includes(`'${a}'`))).toBe(true)
+  })
+
   it('o tour do Separador acha cada alvo no SeparatorStudio', () => {
     const sep = ler('components/SeparatorStudio.tsx')
     // Parte 3 (faixa D): as telas do Separador viraram vistas em components/separator/.

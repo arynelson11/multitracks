@@ -13,6 +13,8 @@ export interface WaveformSectionsProps {
   peaks: Float32Array | null; duration: number; sections: StageSection[]; currentSection: number; isPlaying: boolean
   intent: ArmIntent | null; loopOn: boolean; barLines: number[] | null; sectionsAllowed: boolean
   clock: Pick<StageClock, 'position'>; onTapSection(i: number): void; onSeek(t: number): void
+  /** Falso no celular: os nomes tapariam a onda, e eles já estão na botoeira e na faixa AGORA e PRÓXIMA. */
+  names?: boolean
 }
 
 /** Rótulos da régua nos 22 px de baixo da onda (v5). */
@@ -122,7 +124,7 @@ function token(el: Element, name: string): string {
  * `sectionsAllowed` ou sem seções): só a onda e a régua, e a onda inteira vale como a régua.
  */
 export function WaveformSections({
-  peaks, duration, sections, currentSection, isPlaying, intent, loopOn, barLines, sectionsAllowed, clock, onTapSection, onSeek,
+  peaks, duration, sections, currentSection, isPlaying, intent, loopOn, barLines, sectionsAllowed, clock, onTapSection, onSeek, names = true,
 }: WaveformSectionsProps) {
   const rootRef = useRef<HTMLDivElement>(null)
   const baseRef = useRef<HTMLCanvasElement>(null)
@@ -192,7 +194,7 @@ export function WaveformSections({
     if (!base || !played || !(w > 0 && h > 0)) return
     const dpr = window.devicePixelRatio || 1
     const secKey = showBlocks ? sections.map((s) => `${s.start}:${s.end}:${s.color}`).join('|') : ''
-    const key = `${w}x${h}@${dpr}|${dur}|${secKey}|${barLines ? barLines.join(',') : ''}`
+    const key = `${w}x${h}@${dpr}|${dur}|${names}|${secKey}|${barLines ? barLines.join(',') : ''}`
     if (drawnRef.current && drawnRef.current.key === key && drawnRef.current.peaks === peaks) return
     drawnRef.current = { key, peaks }
     for (const c of [base, played]) {
@@ -227,7 +229,7 @@ export function WaveformSections({
 
     // Onda: uma barra de 2 px a cada 3 px, com o maior pico do trecho; cor da seção no meio da barra.
     if (peaks && peaks.length > 0 && dur > 0) {
-      const top = showBlocks ? 40 : 12
+      const top = showBlocks && names ? 40 : 12
       const bottom = blocksBottom - 6
       const mid = (top + bottom) / 2
       const amp = Math.max(8, (bottom - top) / 2)
@@ -477,8 +479,8 @@ export function WaveformSections({
                 className={cx(BLOCK, TINT[b.state ?? 'outra'], armed && ARMED, LOOP_BAR)}
                 style={{ left: pct(b.left), width: pct(b.width), '--ps-c': b.s.color } as CSSProperties}
               >
-                <span data-selo="" className={cx(SELO, b.state && b.state !== 'armada' && SELO_CURRENT)}>{b.s.label}</span>
-                {b.tag && (
+                {names && <span data-selo="" className={cx(SELO, b.state && b.state !== 'armada' && SELO_CURRENT)}>{b.s.label}</span>}
+                {names && b.tag && (
                   <span data-tag="" className={cx(TAG, TAG_TONE[b.tag])}>
                     {b.tag === 'LOOP' && <Icon name="loop" className="size-[11px]" />}
                     {b.tag}

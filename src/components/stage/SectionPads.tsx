@@ -3,6 +3,7 @@ import type React from 'react'
 import { isSelfLoop } from '../../lib/sectionArm'
 import type { ArmIntent, StageClock, StageGates, StageSection, StageView, TransitionView } from '../../lib/stageContracts'
 import { countState } from '../../lib/transitionView'
+import { FitText } from '../follower/FitText'
 import { Button, cx } from '../ui'
 import { Icon } from './icons'
 import { KEY_CAP, PAD_COUNT_TEXT, padMeta, padProgress, padReserve, padTag } from './sectionPadMeta'
@@ -22,6 +23,11 @@ export interface SectionPadsProps {
    * reserva também "no fim da seção". Sem informar, reserva (o lado seguro: a largura nunca muda ao armar).
    */
   hasGrid?: boolean
+  /**
+   * Em grade (palco de bolso): todos os botões, em colunas iguais que quebram linha, sem medir nem paginar. A
+   * altura de cada um já conta com a etiqueta, então armar não move a grade. Na mesa, uma fileira só.
+   */
+  wrap?: boolean
 }
 
 const INVITE = 'Marque as seções da música e troque de parte ao vivo sem parar a VS.'
@@ -51,6 +57,7 @@ const ONE_LINE_SLACK = 16
 // sobra vazia à direita; a rolagem encaixa no começo de cada botão (nunca para no meio). Sem barra
 // de rolagem: quem pagina são os indicadores das pontas (e o arrasto no iPad).
 const TRACK = 'flex items-stretch gap-ps-gap'
+const GRID = 'grid min-w-0 flex-1 grid-cols-[repeat(auto-fill,minmax(min(100%,104px),1fr))] gap-ps-gap *:min-w-0'
 const ROW = 'flex min-w-0 flex-1 gap-ps-gap overflow-x-auto snap-x snap-mandatory [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'
 // v5 .sp: 64 a 82 px de altura (8vh), faixa da cor à esquerda; 8 px à direita (onde o v5 põe a etiqueta)
 // e 10 px depois da faixa, pra caber o máximo de seções sem paginar; 4 px entre a linha da tecla e o nome
@@ -58,7 +65,9 @@ const ROW = 'flex min-w-0 flex-1 gap-ps-gap overflow-x-auto snap-x snap-mandator
 // em 2 linhas (a fileira inteira acompanha, pra todos ficarem iguais). Foco por dentro: a fileira rola e
 // cortaria o contorno de fora.
 const PAD =
-  'relative isolate flex flex-none snap-start data-[out=true]:invisible min-w-[104px] min-h-[clamp(64px,8vh,82px)] flex-col justify-center overflow-clip rounded-ps-lg py-1 pr-2 pl-4 text-left font-ps-sans text-ps-bone select-none transition-[transform,background-color] duration-150 active:scale-[0.98] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ps-or'
+  'relative isolate flex flex-none snap-start data-[out=true]:invisible min-w-[104px] flex-col justify-center overflow-clip rounded-ps-lg py-1 pr-2 pl-4 text-left font-ps-sans text-ps-bone select-none transition-[transform,background-color] duration-150 active:scale-[0.98] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ps-or'
+const PAD_ROW = 'min-h-[clamp(64px,8vh,82px)]'
+const PAD_GRID = 'min-h-[60px]'
 const IDLE_RING = 'inset-ring inset-ring-ps-line hover:inset-ring-ps-line-2'
 const CURRENT_BG = 'bg-[color-mix(in_srgb,var(--ps-c)_20%,var(--color-ps-s1))]'
 const CURRENT_RING = 'inset-ring-2 inset-ring-(--ps-c)'
@@ -70,18 +79,31 @@ const STRIP = 'pointer-events-none absolute inset-y-0 left-0 w-1.5 bg-(--ps-c)'
 const FILL = 'pointer-events-none absolute inset-0 origin-left scale-x-0 bg-[color-mix(in_srgb,var(--ps-c)_18%,transparent)]'
 const LAND = 'pointer-events-none absolute inset-0 animate-ps-land'
 const TOP = 'relative flex h-[18px] items-center'
-const KBD = KEY_CAP
+// Na grade, a linha de cima fica por fora do fluxo: a tecla (some no toque, que não tem teclado), o número da
+// contagem e a etiqueta.
+const TOP_GRID = 'absolute top-[3px] right-[5px] left-4 flex h-[18px] items-center gap-1.5'
+const KBD_GRID = cx(KEY_CAP, 'pointer-coarse:hidden')
 const TAG_BOX = 'inline-flex h-[18px] items-center gap-[3px] rounded-[5px] px-1.5 text-[9.5px] leading-none font-extrabold tracking-[0.1em] whitespace-nowrap'
 // v5 .tag: no canto de cima, fora do fluxo; a largura dela já está na reserva do botão, ao lado da tecla.
 const TAG = `absolute top-0 right-0 ${TAG_BOX} text-ps-ink-0`
+const TAG_GRID = 'ml-auto inline-flex h-4 items-center gap-[3px] rounded-[5px] px-[5px] text-[9.5px] leading-none font-extrabold tracking-[0.04em] whitespace-nowrap text-ps-ink-0'
 // Nome e meta numa caixa só; o número grande fica à direita dela, no espaço que o nome sempre reserva (pr-6).
 const BODY = 'relative mt-1 flex flex-col gap-[3px]'
+// Na grade, os 18 px da linha de cima ficam reservados sempre; sem tecla nem etiqueta, o nome fica no meio do botão.
+const BODY_GRID = 'relative flex flex-col gap-[3px] pt-[18px]'
+const BODY_GRID_REST = 'pointer-coarse:py-[9px]'
 const NAME = 'block pr-6 text-ps-md leading-[1.1] font-extrabold tracking-[0.03em] break-words data-[fit=small]:text-[14px]'
+// Na grade, uma linha e, se não couber, letra menor antes de quebrar (nunca parte palavra nem corta).
+const NAME_GRID = 'block leading-[1.1] font-extrabold tracking-[0.02em]'
+const NAME_GRID_PX = [16, 14.5, 13] as const
 const META = 'ps-num block text-ps-sm leading-[13px] whitespace-nowrap'
 // v5 .big: número da contagem em branco de armado. 25 px (o v5 tem 30): a caixa das letras cabe na
 // altura de nome + meta, então fica a 4 px da etiqueta e da borda de baixo no botão de 64 px.
 const BIG =
   'ps-num pointer-events-none absolute top-1/2 right-0 -translate-y-1/2 text-[25px] leading-none font-extrabold text-ps-arm [text-shadow:0_0_12px_color-mix(in_srgb,var(--color-ps-arm)_45%,transparent)]'
+const BIG_GRID = 'ps-num text-[17px] leading-none font-extrabold text-ps-arm empty:hidden [text-shadow:0_0_10px_color-mix(in_srgb,var(--color-ps-arm)_45%,transparent)]'
+/** Espera sem grade ("no fim da seção") na largura do botão da grade. */
+const WAIT_GRID = ['no fim da seção', 'no fim desta'] as const
 // Reserva (Ruling T10-largura): o estado mais largo da música, invisível e sem altura; só entra na largura.
 const SIZER = 'pointer-events-none invisible flex h-0 flex-col overflow-hidden'
 const MORE =
@@ -292,9 +314,10 @@ function MoreButton({ side, ref, onPage }: { side: 'antes' | 'depois'; ref: Reac
  * largo da música, então nada anda debaixo do dedo. Quando não cabe tudo, a janela mostra botões
  * inteiros e os indicadores das pontas paginam. Linha de baixo, progresso e número saem do relógio
  * a cada quadro, escritos direto no DOM. No Livre, convite pros planos; no pago sem seções, o
- * caminho pro EDITAR. O toque só chama `onTap`: quem decide é a regra da T4.
+ * caminho pro EDITAR. O toque só chama `onTap`: quem decide é a regra da T4. No palco de bolso (`wrap`) a
+ * fileira vira grade, com as mesmas peças.
  */
-export function SectionPads({ sections, currentSection, intent, transition, isPlaying, landed, gates, clock, onTap, onUpgrade, songId, hasGrid = false }: SectionPadsProps) {
+export function SectionPads({ sections, currentSection, intent, transition, isPlaying, landed, gates, clock, onTap, onUpgrade, songId, hasGrid = false, wrap = false }: SectionPadsProps) {
   const trackRef = useRef<HTMLDivElement>(null)
   const rowRef = useRef<HTMLDivElement>(null)
   const partsRef = useRef<PadParts[]>([])
@@ -341,7 +364,8 @@ export function SectionPads({ sections, currentSection, intent, transition, isPl
     const position = clock.position()
     const label = pending ? countState(pending, heardNow).currentLabel : null
     for (const p of parts) {
-      setText(p.meta, padMeta(p.s, p.s.index, { current: currentSection, position, transition: pending, heardNow }))
+      const meta = padMeta(p.s, p.s.index, { current: currentSection, position, transition: pending, heardNow })
+      setText(p.meta, wrap && meta === WAIT_GRID[0] ? WAIT_GRID[1] : meta)
       if (p.fill) setScale(p.fill, padProgress(p.s, position))
       if (p.big) setText(p.big, label !== null ? String(label) : '')
     }
@@ -367,7 +391,7 @@ export function SectionPads({ sections, currentSection, intent, transition, isPl
     relayout.current = () => {
       const track = trackRef.current
       const row = rowRef.current
-      if (!track || !row) return
+      if (!track || !row || wrap) return
       const next = layoutRow(track, row, layoutKey)
       setLayout((prev) => (sameLayout(prev, next) ? prev : next))
     }
@@ -436,7 +460,7 @@ export function SectionPads({ sections, currentSection, intent, transition, isPl
 
   if (!showPads) {
     return (
-      <div data-tour="secoes" role="group" aria-label="Seções da música" className="px-ps-gutter pt-2.5">
+      <div data-tour="secoes" role="group" aria-label="Seções da música" className={wrap ? undefined : 'px-ps-gutter pt-2.5'}>
         <div className={NOTE}>
           {!gates.sections ? (
             <>
@@ -452,10 +476,10 @@ export function SectionPads({ sections, currentSection, intent, transition, isPl
   }
 
   return (
-    <div data-tour="secoes" role="group" aria-label="Seções da música" className="px-ps-gutter pt-2.5">
+    <div data-tour="secoes" role="group" aria-label="Seções da música" className={wrap ? undefined : 'px-ps-gutter pt-2.5'}>
       <div ref={trackRef} data-pads-track="" className={TRACK} onPointerDownCapture={markTouch} onWheelCapture={markTouch} onKeyDownCapture={markTouch}>
         {layout.overflow && <MoreButton side="antes" ref={beforeRef} onPage={() => page(-1)} />}
-        <div ref={rowRef} data-pads-scroller="" onScroll={onScroll} className={ROW}>
+        <div ref={rowRef} data-pads-scroller={wrap ? undefined : ''} onScroll={onScroll} className={wrap ? GRID : ROW}>
           {shown.map((h, k) => {
             // `h` é o botão (nome, cor, reserva da medida); `s` é a seção de agora que ele representa.
             const s = sections[pair[k]] ?? h
@@ -483,43 +507,47 @@ export function SectionPads({ sections, currentSection, intent, transition, isPl
                 aria-label={spoken}
                 title={hint(h, key, isPlaying, pressed, loop, current)}
                 style={{ '--ps-c': h.color } as React.CSSProperties}
-                className={cx(PAD, current ? CURRENT_BG : 'bg-ps-s1', armed ? ARMED : current ? CURRENT_RING : IDLE_RING)}
+                className={cx(PAD, wrap ? PAD_GRID : PAD_ROW, current ? CURRENT_BG : 'bg-ps-s1', armed ? ARMED : current ? CURRENT_RING : IDLE_RING)}
                 onClick={() => onTap(s.index)}
               >
                 {landed !== null && landed.index === s.index && <span key={landed.at} data-pad-land="" aria-hidden="true" className={LAND} />}
                 {current && <span data-pad-fill="" aria-hidden="true" className={FILL} />}
                 <span aria-hidden="true" className={STRIP} />
-                <span className={TOP}>
-                  {key && <kbd data-pad-key="" aria-hidden="true" className={KBD}>{key}</kbd>}
+                <span className={wrap ? TOP_GRID : TOP}>
+                  {/* Na grade, o número da contagem entra no lugar da tecla. */}
+                  {key && !(wrap && armed) && <kbd data-pad-key="" aria-hidden="true" className={wrap ? KBD_GRID : KEY_CAP}>{key}</kbd>}
+                  {wrap && armed && <span data-pad-big="" aria-hidden="true" className={BIG_GRID} />}
                   {tag && (
-                    <span data-pad-tag="" data-kind={tag.kind} aria-hidden="true" className={cx(TAG, tag.kind === 'agora' ? 'bg-(--ps-c)' : 'bg-ps-arm')}>
+                    <span data-pad-tag="" data-kind={tag.kind} aria-hidden="true" className={cx(wrap ? TAG_GRID : TAG, tag.kind === 'agora' ? 'bg-(--ps-c)' : 'bg-ps-arm')}>
                       {tag.text}
                       {tag.loop && <Icon name="loop" className="size-2.5 stroke-3" />}
                     </span>
                   )}
                 </span>
-                <span className={BODY}>
-                  <span data-pad-name="" className={NAME}>{h.label}</span>
+                <span className={wrap ? cx(BODY_GRID, !tag && BODY_GRID_REST) : BODY}>
+                  {wrap ? <FitText text={h.label} sizes={NAME_GRID_PX} lines={1} data-pad-name="" className={NAME_GRID} /> : <span data-pad-name="" className={NAME}>{h.label}</span>}
                   <span data-pad-meta="" className={cx(META, armed ? 'font-bold text-ps-arm' : current ? 'text-ps-bone' : 'text-ps-mut')} />
-                  {armed && <span data-pad-big="" aria-hidden="true" className={BIG} />}
+                  {!wrap && armed && <span data-pad-big="" aria-hidden="true" className={BIG} />}
                 </span>
-                <span data-pad-sizer="" aria-hidden="true" className={SIZER}>
-                  {reservedTags.map((t) => (
-                    <span key={`${t.text}${t.loop}`} className="flex gap-1">
-                      {key && <kbd className={KBD}>{key}</kbd>}
-                      <span className={TAG_BOX}>
-                        {t.text}
-                        {t.loop && <Icon name="loop" className="size-2.5 stroke-3" />}
+                {!wrap && (
+                  <span data-pad-sizer="" aria-hidden="true" className={SIZER}>
+                    {reservedTags.map((t) => (
+                      <span key={`${t.text}${t.loop}`} className="flex gap-1">
+                        {key && <kbd className={KEY_CAP}>{key}</kbd>}
+                        <span className={TAG_BOX}>
+                          {t.text}
+                          {t.loop && <Icon name="loop" className="size-2.5 stroke-3" />}
+                        </span>
                       </span>
-                    </span>
-                  ))}
-                  {reserve.metas.map((m) => <span key={m} className={META}>{m}</span>)}
-                  <span className={cx(META, 'pr-6')}>{PAD_COUNT_TEXT}</span>
-                </span>
+                    ))}
+                    {reserve.metas.map((m) => <span key={m} className={META}>{m}</span>)}
+                    <span className={cx(META, 'pr-6')}>{PAD_COUNT_TEXT}</span>
+                  </span>
+                )}
               </button>
             )
           })}
-          <span data-pads-spacer="" aria-hidden="true" className="flex-none" style={{ marginLeft: -GAP }} />
+          {!wrap && <span data-pads-spacer="" aria-hidden="true" className="flex-none" style={{ marginLeft: -GAP }} />}
         </div>
         {layout.overflow && <MoreButton side="depois" ref={afterRef} onPage={() => page(1)} />}
       </div>

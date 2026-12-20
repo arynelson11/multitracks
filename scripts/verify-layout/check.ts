@@ -13,7 +13,8 @@
 //       horizontal; em caixa maior (célula, painel), o texto não sai dela;
 //   (c) toque: button, [role=button], [role=radio], input e select com 44x44 px; M/S do mixer
 //       (data-touch-exception="ms") com 32x30; bloco estreito da onda (data-narrow) é exceção aceita
-//       na largura (Ruling T9-estreito) e só aparece na contagem;
+//       na largura (Ruling T9-estreito) e só aparece na contagem; em tela de 320 px, os sete botões do
+//       transporte do palco de bolso com 40x48 e o M/S com 23 de altura (não cabem maiores, e nenhum pode sumir);
 //   (d) a página não rola de lado.
 // A página ainda pode juntar regras próprias (`PageSteps.checks`, tipo 'estrutura').
 // Não usa elementFromPoint (não mede o que está por cima): as etiquetas PRÓXIMA, REPETE e LOOP da
@@ -33,6 +34,8 @@ const EPS = 0.5
 const MIN_GAP = 4
 const TOUCH = 44
 const MS_TOUCH = { w: 32, h: 30 }
+/** Transporte do palco de bolso na tela mais estreita (iPhone SE com o zoom do sistema ligado). */
+const TINY = { below: 350, sel: '[data-pocket-transport] button', w: 40, h: 48, msH: 23 }
 /** Caixa visível com texto e até esta altura, fora de botão, conta como selo (pílula, etiqueta, aviso); mais alta é célula ou painel. */
 const CHIP_MAX_H = 40
 
@@ -372,7 +375,8 @@ function checkTargets(add: (f: Failure) => void, counts: CheckReport['counts']) 
     const narrow = el.hasAttribute('data-narrow') && r.width < TOUCH - EPS
     if (narrow) counts.narrowException++
     const ms = el.getAttribute('data-touch-exception') === 'ms'
-    const min = ms ? MS_TOUCH : { w: narrow ? 0 : TOUCH, h: TOUCH }
+    const tiny = window.innerWidth < TINY.below && el.matches(TINY.sel)
+    const min = ms ? (window.innerWidth < TINY.below ? { w: MS_TOUCH.w, h: TINY.msH } : MS_TOUCH) : tiny ? TINY : { w: narrow ? 0 : TOUCH, h: TOUCH }
     if (ms) counts.msException++
     if (r.width < min.w - EPS || r.height < min.h - EPS) {
       const rule = narrow ? `altura mínima ${min.h}px, bloco estreito` : `mínimo ${min.w}x${min.h}${ms ? ', exceção do M/S' : ''}`

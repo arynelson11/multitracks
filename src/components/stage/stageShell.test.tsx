@@ -784,20 +784,21 @@ describe('foco: só pelo Tab', () => {
   })
 })
 
-// Ruling T18-altura: o palco novo vale a partir de 1024 x 740.
+// Ruling T18-altura: a mesa vale a partir de 1024 x 740; abaixo disso, o palco de bolso.
 describe('regra de tela', () => {
   const setSize = (w: number, h: number) => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: w })
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: h })
   }
   afterEach(() => setSize(1024, 768))
-  it('739 de altura fica no palco antigo; 740 liga o novo; muda ao redimensionar', () => {
+  it('740 de altura liga a mesa; menos que isso, o palco de bolso; muda ao redimensionar e ao girar', () => {
     setSize(1280, 739)
     const { result } = renderHook(() => useStageViewport())
-    expect(result.current.wide).toBe(false)
-    act(() => { setSize(1280, 740); window.dispatchEvent(new Event('resize')) })
-    expect(result.current.wide).toBe(true)
-    act(() => { setSize(1023, 900); window.dispatchEvent(new Event('resize')) })
-    expect(result.current.wide).toBe(false)
+    expect(result.current.layout).toBe('lado')
+    const to = (w: number, h: number) => { act(() => { setSize(w, h); window.dispatchEvent(new Event('resize')) }); return result.current.layout }
+    expect(to(1280, 740)).toBe('mesa')
+    expect(to(820, 1180)).toBe('pilha')
+    expect(to(390, 844)).toBe('bolso')
+    expect(to(844, 390)).toBe('deitado')
   })
 })

@@ -24,6 +24,8 @@ import { expectB, parseEstadoB, prepareB, setupB } from './telasB'
 import { TelasBPage } from './TelasBPage'
 import { expectSeparacao, parseSeparacao, SEPARACAO_PREPARE, separacaoStructure, setupSeparacao } from './separacao'
 import { SeparacaoPage } from './SeparacaoPage'
+import { BOLSO_PREPARE, bolsoStructure, expectBolso, isBolso } from './bolso'
+import { BolsoPage } from './BolsoPage'
 
 const noop = () => {}
 const peaks = makePeaks()
@@ -307,7 +309,12 @@ const estadoB = parseEstadoB(raw)
 // A tela da Separação (2026-12-20): página própria, com as regras de estrutura dela.
 const separacao = parseSeparacao(raw)
 
-if (estadoB) {
+if (isBolso(raw)) {
+  // O palco de bolso (2026-12-20): o palco novo onde a mesa não cabe, com as regras de estrutura dele.
+  window.addEventListener('error', (e) => reportFatal(name, raw, `erro na página: ${e.message}`))
+  createRoot(document.getElementById('root')!).render(<StrictMode><BolsoPage estado={raw} /></StrictMode>)
+  void verifyPage(name, raw, { prepare: BOLSO_PREPARE[raw], expect: () => expectBolso(raw), checks: () => bolsoStructure(raw) })
+} else if (estadoB) {
   window.addEventListener('error', (e) => reportFatal(name, estadoB, `erro na página: ${e.message}`))
   setupB(estadoB)
   createRoot(document.getElementById('root')!).render(<StrictMode><TelasBPage estado={estadoB} /></StrictMode>)

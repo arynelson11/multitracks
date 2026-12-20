@@ -11,6 +11,19 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.4.35',
+    date: '2026-12-20',
+    title: 'O palco novo no celular e no iPad',
+    items: [
+      'O palco do Multitracks ganhou o visual novo também no celular, em pé e deitado, e no iPad em pé.',
+      'O Play, o volume PRINCIPAL, o TOM, a seção de agora e a próxima ficam sempre à vista, em qualquer tela.',
+      'No celular, Seções, Mixer, Repertório, Pads e Letra viraram abas, e o app abre na última que você usou.',
+      'Tocar numa seção no celular agora arma: ela termina, conta no click e entra no 1, como no computador.',
+      'A letra e a cifra, já no tom que está tocando, aparecem com o transporte embaixo.',
+      'Prefere o palco de antes? Escolha em Configurações > Geral > Palco.',
+    ],
+  },
+  {
     version: '1.4.34',
     date: '2026-12-20',
     title: 'A Separação e o celular da banda de cara nova',

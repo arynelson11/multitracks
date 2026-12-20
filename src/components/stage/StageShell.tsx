@@ -1,11 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type React from 'react'
-import { OUTPUT_WARNING_TEXT, outputSummary } from '../../lib/outputPlan'
 import type { OutputWarning } from '../../lib/outputPlan'
 import { isSelfLoop } from '../../lib/sectionArm'
-import { barSeconds, nearestBarLine, pulseSeconds } from '../../lib/songGrid'
-import { gridHasPhase } from '../../lib/stageContracts'
-import type { OutputPlan, SongGrid, StageActions, StageClock, StageSection, StageView } from '../../lib/stageContracts'
+import type { StageActions, StageClock, StageView } from '../../lib/stageContracts'
 import { Led, cx } from '../ui'
 import { MeterEditor } from './MeterEditor'
 import { MidStrip } from './MidStrip'
@@ -13,12 +10,12 @@ import { PadPanel } from './PadPanel'
 import { keepPointerFocusOff } from './pointerFocus'
 import type { PadPanelProps } from './PadPanel'
 import { usePanelDismiss } from './panelDismiss'
-import { SectionEditBar } from './SectionEditBar'
+import { SectionEditArea } from './SectionEditArea'
 import { SectionPads } from './SectionPads'
+import { barLinesOf, outputAlertText, pulseOf } from './shellMath'
 import { StageAppBar } from './StageAppBar'
 import { StageMixer } from './StageMixer'
 import { TransportBar } from './TransportBar'
-import type { StagePulse } from './TransportBar'
 import { useStageShortcuts } from './useStageShortcuts'
 import { WaveformSections } from './WaveformSections'
 
@@ -45,124 +42,8 @@ export interface StageShellProps {
 const MASTER_WIDTH = 116
 const MIXER_GAP = 10
 const PADS_RIGHT = MASTER_WIDTH + MIXER_GAP
-/** Mais linhas de compasso que isso é grade quebrada: a onda fica sem as linhas. */
-const MAX_BAR_LINES = 20000
-
-/**
- * Linhas de compasso da música inteira, de 0:00 até o fim, pela grade com fase (as do primeiro "1"
- * pra trás também: a grade continua antes dele). Sem fase (só o BPM salvo) não se sabe onde cai o
- * "1": sem linhas.
- */
-function barLinesOf(grid: SongGrid | null, duration: number): number[] | null {
-  if (!grid || !gridHasPhase(grid) || !(duration > 0) || !Number.isFinite(grid.firstDownbeat)) return null
-  const bar = barSeconds(grid)
-  if (!Number.isFinite(bar) || bar <= 0 || duration / bar > MAX_BAR_LINES) return null
-  const near = nearestBarLine(0, grid)
-  const first = near < 0 ? near + bar : near
-  const lines: number[] = []
-  for (let k = 0; first + k * bar <= duration; k++) lines.push(first + k * bar)
-  return lines
-}
-
-/** Pulso do anel do Play: só com a grade com fase (é ela que sabe onde cai cada pulso). */
-function pulseOf(grid: SongGrid | null): StagePulse | null {
-  if (!grid || !gridHasPhase(grid)) return null
-  const seconds = pulseSeconds(grid)
-  return Number.isFinite(seconds) && seconds > 0 && Number.isFinite(grid.firstDownbeat) ? { seconds, firstDownbeat: grid.firstDownbeat } : null
-}
-
-/**
- * Texto do aviso de saída no palco (Ruling T6-2): o do plano, o mesmo das Configurações
- * (`OUTPUT_WARNING_TEXT`), sem conta própria pelos campos. Na placa com menos de 4 canais o texto
- * ganha o resumo de como as saídas ficaram (onde o Click está saindo agora).
- */
-function outputAlertText(warning: OutputWarning | null, plan: OutputPlan): string | null {
-  if (warning === null) return null
-  const text = OUTPUT_WARNING_TEXT[warning]
-  return warning === 'poucos-canais' ? `${text} Agora: ${outputSummary(plan)}.` : text
-}
-
 /** Vão entre o selo ONLINE e o aviso de saídas, e do aviso até o menu (o gap-3 da barra). */
 const ALERT_GAP = 12
-/** Folga do conteúdo da barra de edição até a botoeira acima (o pt-2.5 da SectionPads). */
-const EDIT_TOP = 10
-
-interface EditAreaProps { view: StageView; actions: StageActions; adminTools: React.ReactNode }
-
-/** Mesmas seções, com o mesmo índice, nome e início (a lista pode chegar num objeto novo a cada renderização). */
-function sameSections(a: readonly StageSection[], b: readonly StageSection[]): boolean {
-  return a.length === b.length && a.every((s, i) => s.index === b[i].index && s.label === b[i].label && s.start === b[i].start)
-}
-
-/**
- * Seleção do EDITAR quando a lista de seções muda: ela segue a SEÇÃO, nunca a posição. Com a mesma
- * quantidade (o ajuste mexe no início da selecionada, nunca na ordem), fica no mesmo índice se ali
- * continua a mesma seção. Com outra quantidade (MARCAR antes dela empurra os índices), acha de novo
- * pelo início e pelo nome. Se não achar uma só, a seleção sai: ajustar a seção errada sem perceber
- * é pior do que tocar nela de novo.
- */
-function followSelection(prev: readonly StageSection[], next: readonly StageSection[], selected: number): number | null {
-  const was = prev.find((s) => s.index === selected)
-  if (!was) return null
-  if (prev.length === next.length) {
-    const now = next.find((s) => s.index === selected)
-    if (now && now.label === was.label) return selected
-  }
-  const same = next.filter((s) => s.start === was.start && s.label === was.label)
-  return same.length === 1 ? same[0].index : null
-}
-
-/**
- * Modo EDITAR no lugar da botoeira: a barra de edição das seções e, embaixo, as ferramentas do
- * admin. Monta só no EDITAR e com a chave da música, então a seleção começa vazia a cada entrada
- * e a cada música; quando as seções mudam, ela segue a seção (`followSelection`). `hasPhase` é a
- * grade COM FASE (o ajuste anda compasso); só com o BPM salvo, 1 s.
- *
- * A altura fica reservada pela maior que a barra já teve nesta entrada (112 a 216 px, quebrando
- * linha): apagar uma seção não puxa a faixa do meio e o mixer pra cima; uma linha a mais só
- * cresce pra baixo (a onda em cima fica parada, ver `StageShell`). Janela redimensionada mede de novo.
- */
-function EditArea({ view, actions, adminTools }: EditAreaProps) {
-  const [selected, setSelected] = useState<number | null>(null)
-  // Seções da última renderização (padrão "valor anterior"): mudou a lista, a seleção segue a seção.
-  const [shown, setShown] = useState(view.sections)
-  if (!sameSections(shown, view.sections)) {
-    if (selected !== null) setSelected(followSelection(shown, view.sections, selected))
-    setShown(view.sections)
-  }
-  const boxRef = useRef<HTMLDivElement>(null)
-  const [reserve, setReserve] = useState(0)
-  useEffect(() => {
-    const box = boxRef.current
-    if (!box || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => {
-      const h = box.getBoundingClientRect().height
-      setReserve((r) => (h > r ? h : r))
-    })
-    ro.observe(box)
-    const onResize = () => setReserve(box.getBoundingClientRect().height)
-    window.addEventListener('resize', onResize)
-    return () => {
-      ro.disconnect()
-      window.removeEventListener('resize', onResize)
-    }
-  }, [])
-  const hasPhase = view.grid !== null && gridHasPhase(view.grid)
-  return (
-    <div data-stage-sections="" className="shrink-0 px-ps-gutter pt-2.5" style={reserve > 0 ? { minHeight: reserve + EDIT_TOP } : undefined}>
-      <div ref={boxRef}>
-        <SectionEditBar
-          sections={view.sections} selected={selected} hasPhase={hasPhase}
-          onSelect={(i) => setSelected(i)} onMark={(label) => actions.markSection(label)}
-          onNudge={(i, dir) => actions.nudgeSection(i, dir)}
-          onRemove={(i) => { setSelected(null); actions.removeSection(i) }}
-        />
-        {adminTools && <div data-stage-admin="" className="pt-2">{adminTools}</div>}
-      </div>
-    </div>
-  )
-}
-
 /**
  * Casca do palco novo (mockup v5): barra do app; transporte; onda com as seções; botoeira (no
  * EDITAR, a barra de edição e as ferramentas do admin); faixa do meio; mixer com o PRINCIPAL. O
@@ -346,7 +227,7 @@ export function StageShell({ view, actions, clock, peaks, pads, slots, keyboardE
               </div>
 
               {view.editMode ? (
-                <EditArea key={songKey ?? ''} view={view} actions={actions} adminTools={showAdmin} />
+                <SectionEditArea key={songKey ?? ''} view={view} actions={actions} adminTools={showAdmin} />
               ) : (
                 <div data-stage-sections="" className="shrink-0">
                   <SectionPads

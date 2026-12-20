@@ -9,19 +9,36 @@ import { ChannelStrip } from './ChannelStrip'
 import { MasterStrip } from './MasterStrip'
 import { useExclusiveArm } from './panelDismiss'
 
-export interface StageMixerProps { view: Pick<StageView, 'channels' | 'channelEditMode' | 'outputs' | 'click' | 'transition' | 'master' | 'autoPan' | 'family' | 'held'>; actions: StageActions; clock: StageClock }
+export interface StageMixerProps {
+  view: Pick<StageView, 'channels' | 'channelEditMode' | 'outputs' | 'click' | 'transition' | 'master' | 'autoPan' | 'family' | 'held'>; actions: StageActions; clock: StageClock
+  /**
+   * `bolso`: só os canais (o PRINCIPAL mora no pé da tela, e o EDITAR CANAIS, fora daqui), um pouco mais
+   * estreitos; sem altura pro fader, pan, M e S vão pro lado dele.
+   */
+  place?: 'mesa' | 'bolso'
+}
 
 /** Largura mínima do canal: 14 canais inteiros em 1280 px (mockup v5). */
 const STRIP_MIN_PX = 76
 /** No EDITAR CANAIS o canal fica mais largo, pra lixeira armada ("Apagar?", 80 px medidos no Chrome) caber com 4 px de cada lado. */
 const EDIT_STRIP_MIN_PX = 88
+/** No palco de bolso, o menor canal com M e S de 32 px; com pan, M e S ao lado do fader, 104 px. */
+const POCKET_STRIP_MIN_PX = 74
+const BESIDE_STRIP_MIN_PX = 104
+/** Com eles ao lado não há altura pra empilhar alça, lápis e lixeira: lado a lado, com a lixeira armada (80 px). */
+const BESIDE_EDIT_MIN_PX = 184
+/** Altura do canal no palco de bolso abaixo da qual pan, M e S vão pro lado: embaixo, sobrariam menos de 120 px de fader. */
+const BESIDE_BELOW_PX = 240
 /** Folga de baixo da caixa do mixer (pb-2). Com a barra de rolagem de lado, a barra ocupa parte dela. */
 const SCROLL_PAD_BOTTOM_PX = 8
 
 // Classes literais por largura mínima (o Tailwind só gera o que aparece escrito).
 const FILL_SLOT: Record<number, string> = {
+  [POCKET_STRIP_MIN_PX]: 'min-w-[74px] flex-1 basis-0',
   [STRIP_MIN_PX]: 'min-w-[76px] flex-1 basis-0',
   [EDIT_STRIP_MIN_PX]: 'min-w-[88px] flex-1 basis-0',
+  [BESIDE_STRIP_MIN_PX]: 'min-w-[104px] flex-1 basis-0',
+  [BESIDE_EDIT_MIN_PX]: 'min-w-[184px] flex-1 basis-0',
 }
 const SLOT =
   'h-full shrink-0 snap-start rounded-ps-md transition-opacity duration-150 not-first:shadow-[-1px_0_0_var(--color-ps-line)] data-[dragging=true]:opacity-40 data-[drop-target=true]:inset-ring-2 data-[drop-target=true]:inset-ring-ps-line-3'
@@ -50,13 +67,15 @@ function panLock(mode: StageView['outputs']['mode'], ch: StageChannel, autoPan: 
  * Com as faixas juntas por família (`view.family`, T4): a linha em cima dos canais (no EDITAR
  * CANAIS, a frase do grupo), sem alça em canal nenhum e o grupo sem lápis e sem lixeira.
  */
-export function StageMixer({ view, actions, clock }: StageMixerProps) {
+export function StageMixer({ view, actions, clock, place = 'mesa' }: StageMixerProps) {
   const { channels, channelEditMode, outputs, click, transition, master, autoPan = false, family, held } = view
   const scrollRef = useRef<HTMLDivElement>(null)
   const [innerWidth, setInnerWidth] = useState(0)
   // Altura da barra de rolagem de lado, medida: 5 px onde vale o ::-webkit-scrollbar do index.css
   // (Chrome, Edge, app, Safari de mesa); 0 com barra por cima do conteúdo (iPad).
   const [scrollbar, setScrollbar] = useState(0)
+  const pocket = place === 'bolso'
+  const [beside, setBeside] = useState(false)
   const dragRef = useRef<Drag | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
 
@@ -74,12 +93,14 @@ export function StageMixer({ view, actions, clock }: StageMixerProps) {
     const ro = new ResizeObserver(() => {
       setInnerWidth(el.clientWidth)
       setScrollbar(Math.max(0, el.offsetHeight - el.clientHeight))
+      setBeside(pocket && el.clientHeight > 0 && el.clientHeight < BESIDE_BELOW_PX)
     })
     ro.observe(el)
     return () => ro.disconnect()
-  }, [])
+  }, [pocket])
 
-  const minWidth = channelEditMode ? EDIT_STRIP_MIN_PX : STRIP_MIN_PX
+  const ownMin = beside ? BESIDE_STRIP_MIN_PX : pocket ? POCKET_STRIP_MIN_PX : STRIP_MIN_PX
+  const minWidth = !channelEditMode ? ownMin : beside ? BESIDE_EDIT_MIN_PX : EDIT_STRIP_MIN_PX
   const fit = fitStrips(innerWidth, 0, minWidth)
   // Sem medida ainda (primeiro quadro) os canais dividem a largura com o mínimo; o navegador rola o que sobrar.
   const scrolls = innerWidth > 0 && channels.length > fit.count
@@ -137,7 +158,7 @@ export function StageMixer({ view, actions, clock }: StageMixerProps) {
         data-mixer-box=""
         // A barra de rolagem entra na folga de baixo: os faders dos canais continuam na linha do fader do PRINCIPAL.
         style={scrollbar > 0 ? { paddingBottom: Math.max(0, SCROLL_PAD_BOTTOM_PX - scrollbar) } : undefined}
-        className={cx('flex min-w-0 flex-1 rounded-ps-2xl bg-ps-well px-1 pt-2.5 pb-2 inset-ring inset-ring-ps-line', family && 'flex-col')}
+        className={cx('flex min-h-0 min-w-0 flex-1 rounded-ps-2xl bg-ps-well px-1 inset-ring inset-ring-ps-line', beside ? 'pt-1.5 pb-1' : 'pt-2.5 pb-2', family && 'flex-col')}
       >
         {/* Faixas juntas por família (T4): a linha em cima dos canais; no EDITAR CANAIS, a frase do grupo. */}
         {family && (
@@ -164,6 +185,7 @@ export function StageMixer({ view, actions, clock }: StageMixerProps) {
                 ch={ch}
                 panLock={panLock(outputs.mode, ch, autoPan)}
                 editMode={channelEditMode}
+                beside={beside}
                 clock={clock}
                 count={ch.id === click.channelId ? transition : null}
                 onVolume={(g) => actions.setVolume(ch.id, g)}
@@ -180,15 +202,17 @@ export function StageMixer({ view, actions, clock }: StageMixerProps) {
           ))}
         </div>
       </div>
-      <MasterStrip
-        master={master}
-        channelEditMode={channelEditMode}
-        clock={clock}
-        onVolume={(g) => actions.setMasterVolume(g)}
-        onToggleMute={() => actions.toggleMasterMute()}
-        onToggleChannelEdit={() => actions.toggleChannelEditMode()}
-        outputs={outputs}
-      />
+      {!pocket && (
+        <MasterStrip
+          master={master}
+          channelEditMode={channelEditMode}
+          clock={clock}
+          onVolume={(g) => actions.setMasterVolume(g)}
+          onToggleMute={() => actions.toggleMasterMute()}
+          onToggleChannelEdit={() => actions.toggleChannelEditMode()}
+          outputs={outputs}
+        />
+      )}
     </section>
   )
 }
