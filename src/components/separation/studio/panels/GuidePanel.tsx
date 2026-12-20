@@ -8,7 +8,7 @@ import { GUIDE_COPY } from '../../toolsCopy'
 import type { ToolPanelProps } from '../contracts'
 import { CueRow } from './CueRow'
 import { PanelFrame } from './PanelFrame'
-import { Group, Note, Options, Row, TextButton, WideButton } from './parts'
+import { Group, Note, Options, Row, SmallButton, TextButton, WideButton } from './parts'
 
 /** As partes que aparecem em quase toda música. O resto do catálogo fica no "Mostrar todas". */
 const COMMON = ['Intro', 'Verso 1', 'Verso 2', 'Pré-Refrão', 'Refrão 1', 'Refrão 2', 'Ponte', 'Interlúdio', 'Solo', 'Instrumental', 'Tag', 'Final']
@@ -18,13 +18,10 @@ type Kind = 'secoes' | 'dinamicas'
 
 function CueChip({ option, onAdd }: { option: GuideCueOption; onAdd(o: GuideCueOption): void }) {
   return (
-    <button
-      type="button" data-cue-chip="" onClick={() => onAdd(option)}
-      className="inline-flex min-h-ps-touch min-w-0 items-center justify-center gap-1.5 rounded-ps-md bg-ps-s2 px-[5px] py-1 text-[12px] leading-[1.15] font-bold inset-ring inset-ring-ps-line transition-[box-shadow,transform] duration-150 hover:inset-ring-ps-line-2 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ps-or"
-    >
+    <SmallButton data-cue-chip="" onClick={() => onAdd(option)}>
       {isSectionCue(option) && <span aria-hidden="true" data-cue-dot="" className="size-[7px] shrink-0 rounded-full" style={{ backgroundColor: sectionColor(option.label) }} />}
       {option.label}
-    </button>
+    </SmallButton>
   )
 }
 

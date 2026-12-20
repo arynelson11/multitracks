@@ -56,6 +56,14 @@ export function WideButton({ locked = null, icon, title, ...rest }: Omit<Compone
   return <Button {...rest} title={locked ?? title} icon={locked ? <Lock className="size-[17px]" /> : icon} className="h-12 w-full" />
 }
 
+const SMALL =
+  'inline-flex min-h-ps-touch min-w-0 items-center justify-center gap-1.5 rounded-ps-md bg-ps-s2 px-[5px] py-1 text-[12px] leading-[1.15] font-bold text-ps-bone inset-ring inset-ring-ps-line transition-[box-shadow,transform] duration-150 hover:inset-ring-ps-line-2 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ps-or'
+
+/** Botão pequeno, que divide a linha com outros (as partes da voz guia, Bater o tempo). */
+export function SmallButton(p: Omit<ComponentProps<'button'>, 'className' | 'type'>) {
+  return <button {...p} type="button" className={SMALL} />
+}
+
 /** Botão que é só texto (Mostrar todas, Limpar todas). O alvo de 44 px não empurra o que está em volta. */
 export function TextButton({ children, ...rest }: Omit<ComponentProps<'button'>, 'className'>) {
   return (
