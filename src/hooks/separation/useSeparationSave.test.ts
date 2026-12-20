@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { separation, stemUrl } from './separationTestKit'
-import { useSeparationSave, type SaveSeparation, type SeparationData } from './useSeparationSave'
+import { forgetUnsaved, unsavedSeparation, useSeparationSave, type SaveSeparation, type SeparationData } from './useSeparationSave'
 import type { SeparationSource, SessionStem } from './useSeparationTracks'
 
 type Saved = Parameters<SaveSeparation>[0]
@@ -28,7 +28,7 @@ beforeEach(() => {
   save = vi.fn<SaveSeparation>(async (d) => d.id ?? 'sep_criada_pela_biblioteca')
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
-afterEach(() => { cleanup(); vi.useRealTimers() })
+afterEach(() => { cleanup(); forgetUnsaved('sep_1'); vi.useRealTimers() })
 
 const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 function open(source: SeparationSource = SOURCE, first: SeparationData = FIRST) {
@@ -135,6 +135,40 @@ describe('a ordem', () => {
   })
 })
 
+describe('sair e reabrir antes de a gravação chegar', () => {
+  it('o que ainda não chegou fica à mão até chegar, com o ponto de partida; a fila de antes não esconde o mais novo', async () => {
+    const ends = holdSaves()
+    const s = open()
+    expect(unsavedSeparation('sep_1')).toBeNull()
+    s.change(data({ songKey: 'A' }))
+    await wait(800)
+    s.change(data({ songKey: 'B' }))
+    s.close()
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(unsavedSeparation('sep_1')).toMatchObject({ songKey: 'B', createdAt: SOURCE.createdAt, saved: { songKey: 'G' } })
+    await act(async () => { ends[0]('sep_1') })
+    expect(unsavedSeparation('sep_1')).toMatchObject({ songKey: 'B' })
+    await act(async () => { ends[1]('sep_1') })
+    expect(unsavedSeparation('sep_1')).toBeNull()
+  })
+
+  it('a que não gravou continua à mão, e reaberta assim ela já nasce por gravar', async () => {
+    save.mockResolvedValue(null)
+    const s = open()
+    s.change(data({ songKey: 'A' }))
+    s.close()
+    await wait(0)
+    const back = unsavedSeparation('sep_1')!
+    expect(back.songKey).toBe('A')
+    save.mockResolvedValue('sep_1')
+    const again = open(back, data({ songKey: 'A' }))
+    expect(again.now().state).toBe('salvando')
+    await wait(800)
+    expect(saved()).toMatchObject({ songKey: 'A', base: { songKey: 'G' } })
+    expect(again.now()).toMatchObject({ state: 'salvo', saved: true })
+  })
+})
+
 describe('quando não grava', () => {
   it.each([['a biblioteca diz que não gravou', async () => null], ['a gravação quebra', async () => { throw new Error('sem internet') }]])(
     '%s: mostra que falhou, e tocar no aviso grava a mesma separação na hora', async (_, bad) => {
@@ -176,26 +210,51 @@ describe('quando não grava', () => {
     await wait(800)
     s.close()
     await wait(0)
-    expect(save).toHaveBeenCalledTimes(4)
+    expect(save).toHaveBeenCalledTimes(3)
     for (const [d] of save.mock.calls) expect(d).toMatchObject({ id, createdAt: NEW.createdAt })
+    // Sem registro ainda, é criar; depois, é mudar o que existe.
+    expect(save.mock.calls.map(([d]) => d.base !== undefined)).toEqual([false, false, true])
   })
 })
 
 describe('ao sair', () => {
-  it('grava sempre, na hora, com o que mudou por último e com a data dela', async () => {
-    const quiet = open()
-    quiet.close()
-    await wait(0)
-    expect(save).toHaveBeenCalledTimes(1)
+  it('grava na hora, com o que mudou por último e com a data dela', async () => {
     const s = open()
     s.change(data({ songKey: 'A' }))
     s.close()
     await wait(0)
-    expect(save).toHaveBeenCalledTimes(2)
+    expect(save).toHaveBeenCalledTimes(1)
     expect(saved()).toMatchObject({ id: 'sep_1', createdAt: SOURCE.createdAt, songKey: 'A' })
     // A espera de 800 ms não grava de novo por trás.
     await wait(5000)
-    expect(save).toHaveBeenCalledTimes(2)
+    expect(save).toHaveBeenCalledTimes(1)
+  })
+
+  it('a tela que só olhou não grava nada: outra aba, ou o celular, pode ter mudado a separação enquanto isso', async () => {
+    const s = open()
+    // Mudou e voltou ao que era, e um canal que nem chegou a subir: também não é mudança.
+    s.change(data({ songKey: 'A' }))
+    s.change(data({ stems: [local('metronome', 'click_1.wav'), remote('vocals'), remote('drums')].map((x) => ({ ...x, thumb: undefined })), mix: {} }))
+    s.close()
+    await wait(5000)
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('cada gravação leva de onde a tela partiu, pra biblioteca pôr só a diferença em cima do registro de agora', async () => {
+    const s = open()
+    s.change(data({ songKey: 'A' }))
+    await wait(800)
+    expect(saved().base).toMatchObject({ id: 'sep_1', songKey: 'G' })
+    s.change(data({ songKey: 'B' }))
+    await wait(800)
+    expect(saved().base).toMatchObject({ songKey: 'A' })
+    // A que não gravou não vira ponto de partida.
+    save.mockResolvedValueOnce(null)
+    s.change(data({ songKey: 'C' }))
+    await wait(800)
+    s.change(data({ songKey: 'D' }))
+    await wait(800)
+    expect(saved()).toMatchObject({ songKey: 'D', base: { songKey: 'B' } })
   })
 
   it('com uma gravação no ar, a de saída vai depois dela', async () => {

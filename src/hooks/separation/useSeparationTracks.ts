@@ -10,8 +10,11 @@ import { CLICK_ID, GUIDE_ID, isGenerated, loadOrder, orderTracks, trackColor } f
 import { computeWavePeaks, thumbOf, type WavePeaks } from '../../lib/separation/waveform'
 import type { SavedSeparation, SavedStem } from '../useSeparationLibrary'
 
-/** A separação que abre na tela. Sem `id`: acabou de ser feita e ainda não foi gravada. */
-export type SeparationSource = Omit<SavedSeparation, 'id'> & { id: string | null }
+/**
+ * A separação que abre na tela. Sem `id`: acabou de ser feita e ainda não foi gravada. `saved`: o registro
+ * de onde ela partiu, quando o que abre ainda não chegou nele (saiu e reabriu antes de gravar).
+ */
+export type SeparationSource = Omit<SavedSeparation, 'id'> & { id: string | null; saved?: SavedSeparation }
 
 /** `key`: qual áudio é. Nos gerados aqui, o nome do arquivo (o mesmo antes e depois de subir pra nuvem). */
 export interface SessionStem extends SavedStem { key: string }

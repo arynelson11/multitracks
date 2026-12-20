@@ -48,6 +48,7 @@ export const PROGRESS_COPY = {
     upload: 'Enviando a música...',
     separating: 'Separando as faixas...',
     waiting: 'Separando as faixas: as multitracks ficam prontas em alguns minutos.',
+    lost: 'Sem resposta agora. A separação continua, e esta tela volta a acompanhar sozinha.',
   },
   done: (percent: number) => `${percent}% concluído`,
   // Erro no processamento (era alert): o motivo só quando é uma frase pra quem usa (sep-2 M2).
@@ -57,6 +58,7 @@ export const PROGRESS_COPY = {
   },
   startError: 'Não deu pra começar a separação. Tente de novo.',
   engineError: 'A separação não deu certo. Tente de novo.',
+  lostError: 'Sem resposta há cinco minutos. Confira a internet e tente de novo.',
   noOutput: 'A separação não devolveu as faixas. Tente de novo.',
 } as const
 

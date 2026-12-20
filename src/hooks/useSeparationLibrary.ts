@@ -3,6 +3,7 @@ import { get, set } from 'idb-keyval';
 import { supabase } from '../lib/supabase';
 import { useAuth } from './useAuth';
 import { planTier } from '../lib/plans';
+import { mergeSeparation } from '../lib/separation/mergeSeparation';
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -37,9 +38,12 @@ export interface SavedSeparation {
 
 // ─── Constants ─────────────────────────────────────────────────────────────
 
+const TABLE        = 'user_separations';
 const INDEX_KEY    = 'sep__index';
 const MIGRATED_KEY = 'sep__migrated_to_cloud_for_user';
 const MAX_SAVED    = 50;
+/** Quantas vezes a gravação junta de novo quando outra tela grava no meio dela. */
+const MERGE_TRIES  = 5;
 
 // ─── Row mapping (Supabase row ↔ SavedSeparation) ─────────────────────────
 
@@ -53,6 +57,7 @@ interface SeparationRow {
   stems: SavedStem[] | null;
   voice_cues: SavedVoiceCue[] | null;
   created_at: string;
+  updated_at: string; // O banco troca sozinho a cada mudança.
 }
 
 function rowToSeparation(row: SeparationRow): SavedSeparation {
@@ -82,6 +87,36 @@ function separationToRow(sep: SavedSeparation, userId: string) {
   };
 }
 
+/** O que pode mudar depois de criada: nunca o dono nem a data. */
+function contentRow(sep: SavedSeparation) {
+  return {
+    song_name: sep.songName, artist: sep.artist, bpm: sep.bpm, song_key: sep.songKey,
+    stems: sep.stems, voice_cues: sep.voiceCues,
+  };
+}
+
+/**
+ * Grava numa separação que já existe só o que mudou desde `base`, em cima do registro de agora. Só grava se
+ * ninguém gravou desde a leitura; senão, lê e junta de novo. Nula quando ela não existe mais: foi excluída
+ * em outra tela, e gravar não traz ela de volta.
+ */
+async function updateInCloud(
+  db: NonNullable<typeof supabase>, userId: string, base: SavedSeparation, entry: SavedSeparation,
+): Promise<SavedSeparation | null> {
+  for (let n = 0; n < MERGE_TRIES; n++) {
+    const { data, error } = await db.from(TABLE).select('*').eq('id', entry.id).eq('user_id', userId).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data) return null;
+    const row = data as SeparationRow;
+    const merged = mergeSeparation(base, entry, rowToSeparation(row));
+    const { data: written, error: failed } = await db.from(TABLE).update(contentRow(merged))
+      .eq('id', entry.id).eq('user_id', userId).eq('updated_at', row.updated_at).select('id');
+    if (failed) throw new Error(failed.message);
+    if (written && written.length > 0) return merged;
+  }
+  throw new Error('outra tela gravava ao mesmo tempo');
+}
+
 // ─── Hook ──────────────────────────────────────────────────────────────────
 
 export function useSeparationLibrary() {
@@ -100,7 +135,7 @@ export function useSeparationLibrary() {
   const loadFromCloud = useCallback(async (uid: string): Promise<SavedSeparation[]> => {
     if (!supabase) return [];
     const { data, error } = await supabase
-      .from('user_separations')
+      .from(TABLE)
       .select('*')
       .eq('user_id', uid)
       .order('created_at', { ascending: false });
@@ -136,7 +171,7 @@ export function useSeparationLibrary() {
         return;
       }
       const rows = local.map(s => separationToRow(s, uid));
-      const { error } = await supabase.from('user_separations').upsert(rows, { onConflict: 'id' });
+      const { error } = await supabase.from(TABLE).upsert(rows, { onConflict: 'id' });
       if (error) {
         console.warn('[SepLib] Local → cloud migration failed, retrying next load:', error.message);
         return; // não marca flag, tenta de novo na próxima
@@ -174,8 +209,10 @@ export function useSeparationLibrary() {
   // (abre de graça) ou de um mês anterior (conta nas 3). Quem grava passa a data que tem
   // (`createdAt`); sem ela vale a da lista desta instância e, só pra separação que não está na
   // lista, agora. A lista sozinha não basta: ela troca quando o plano muda (nuvem e aparelho).
+  // Com `base` (a separação como a tela abriu, ou gravou por último) muda só a diferença e nunca cria:
+  // a mesma separação aberta em outra tela não perde o que ela gravou.
   const saveSeparation = useCallback(async (
-    data: Omit<SavedSeparation, 'id' | 'createdAt'> & { id?: string; createdAt?: number }
+    data: Omit<SavedSeparation, 'id' | 'createdAt'> & { id?: string; createdAt?: number; base?: SavedSeparation }
   ): Promise<string | null> => {
     const id = data.id || `sep_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const given = typeof data.createdAt === 'number' && Number.isFinite(data.createdAt) ? data.createdAt : undefined;
@@ -192,15 +229,23 @@ export function useSeparationLibrary() {
         ?? Date.now(),
     };
 
+    const { base } = data;
+
     if (useCloud && userId && supabase) {
       try {
-        const { error } = await supabase
-          .from('user_separations')
-          .upsert(separationToRow(entry, userId), { onConflict: 'id' });
-        if (error) throw error;
+        let saved: SavedSeparation | null = entry;
+        if (base) saved = await updateInCloud(supabase, userId, base, entry);
+        else {
+          const { error } = await supabase
+            .from(TABLE)
+            .upsert(separationToRow(entry, userId), { onConflict: 'id' });
+          if (error) throw new Error(error.message);
+        }
+        if (!saved) return null;
+        const now = saved;
         setSeparations(prev => {
           const without = prev.filter(s => s.id !== id);
-          return [entry, ...without].sort((a, b) => b.createdAt - a.createdAt);
+          return [now, ...without].sort((a, b) => b.createdAt - a.createdAt);
         });
         return id;
       } catch (e: unknown) {
@@ -213,8 +258,10 @@ export function useSeparationLibrary() {
     // Fallback IDB
     try {
       const existing: SavedSeparation[] = (await get(INDEX_KEY)) || [];
+      const before = existing.find(s => s.id === id);
+      if (base && !before) return null;
       const filtered = existing.filter(s => s.id !== id);
-      let newIndex = [entry, ...filtered].sort((a, b) => b.createdAt - a.createdAt);
+      let newIndex = [base && before ? mergeSeparation(base, entry, before) : entry, ...filtered].sort((a, b) => b.createdAt - a.createdAt);
       if (newIndex.length > MAX_SAVED) newIndex = newIndex.slice(0, MAX_SAVED);
       await set(INDEX_KEY, newIndex);
       setSeparations(newIndex);
@@ -229,7 +276,7 @@ export function useSeparationLibrary() {
   const deleteSeparation = useCallback(async (id: string): Promise<boolean> => {
     if (useCloud && userId && supabase) {
       const { error } = await supabase
-        .from('user_separations')
+        .from(TABLE)
         .delete()
         .eq('id', id)
         .eq('user_id', userId);

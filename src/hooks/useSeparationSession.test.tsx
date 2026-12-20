@@ -6,10 +6,12 @@ import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { act, cleanup, renderHook } from '@testing-library/react'
 import type { CloudPublishInput } from '../lib/separation/cloudPublish'
+import { mergeSeparation } from '../lib/separation/mergeSeparation'
 import { CLICK_ID, GUIDE_ID } from '../lib/separation/tracks'
 import type { SeparationRequest, SeparationResponse } from '../workers/separationWorker'
 import { audioFile, cue, FakeCloud, FakeDevice, gate, separation, stemUrl } from './separation/separationTestKit'
 import type { SaveSeparation } from './separation/useSeparationSave'
+import type { SavedSeparation } from './useSeparationLibrary'
 import { useSeparationSession, type SeparationSource } from './useSeparationSession'
 
 const r2 = vi.hoisted(() => ({ uploadToR2: vi.fn() }))
@@ -47,15 +49,25 @@ const { FakeWorker } = fake
 let device: FakeDevice
 let cloud: FakeCloud
 let save: Mock<SaveSeparation>
-type Saved = Parameters<SaveSeparation>[0]
-const saved = (): Saved => save.mock.calls.at(-1)![0]
+/** A biblioteca: o registro de cada separação, como ela abriu e como cada gravação deixou. */
+let library: Map<string, SavedSeparation>
+let last = ''
+const saved = (): SavedSeparation => library.get(last)!
+const keep = (s: SavedSeparation) => { last = s.id; library.set(s.id, s) }
 const savedUrls = () => Object.fromEntries(saved().stems.map((s) => [s.id, s.url]))
 
 beforeEach(() => {
   vi.useFakeTimers()
   device = new FakeDevice()
   cloud = new FakeCloud()
-  save = vi.fn<SaveSeparation>(async (d) => d.id ?? 'sep_criada_pela_biblioteca')
+  library = new Map()
+  // Como a de verdade: com a base, entra só o que mudou, por cima do registro de agora.
+  save = vi.fn<SaveSeparation>(async ({ base, ...d }) => {
+    const entry = { ...d, id: d.id ?? 'sep_criada_pela_biblioteca', createdAt: d.createdAt ?? 0 }
+    const now = library.get(entry.id)
+    keep(base && now ? mergeSeparation(base, entry, now) : entry)
+    return entry.id
+  })
   FakeWorker.all.length = 0
   FakeWorker.answers = true
   for (const m of [r2.uploadToR2, synth.generateSeparatorClick, voice.renderVoiceGuideWav, nuvem.publishToCloud]) m.mockReset()
@@ -77,6 +89,7 @@ afterEach(async () => { cleanup(); cloud.close(); await vi.advanceTimersByTimeAs
 const settle = (ms = 50) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 interface Opening { autoDetect?: boolean; isAdmin?: boolean; strict?: boolean }
 function open(source: SeparationSource = separation(), o: Opening = {}) {
+  if (source.id && !library.has(source.id)) keep({ ...source, id: source.id })
   const hook = renderHook(
     () => useSeparationSession(source, { userId: 'u1', isAdmin: o.isAdmin ?? false, autoDetect: o.autoDetect ?? true, saveSeparation: save }),
     o.strict ? { wrapper: StrictMode } : {},
@@ -140,7 +153,7 @@ describe('abrir', () => {
     expect(saved()).toMatchObject({ songName: 'Outro Nome', artist: 'Outra Banda', songKey: 'A', bpm: '98' })
     expect(saved().stems.find((x) => x.id === 'vocals')!.state).toEqual({ volume: 0.5, pan: 0, muted: true, soloed: false })
     // Os nomes gravados não mudam: a tela é que mostra "Voz" pra quem foi gravada "Vocais".
-    expect(saved().stems.map((x) => x.name)).toEqual(['Bateria', 'Baixo', 'Vocais'])
+    expect(saved().stems.map((x) => x.name).sort()).toEqual(['Baixo', 'Bateria', 'Vocais'])
   })
 })
 
@@ -149,7 +162,7 @@ describe('os canais gerados', () => {
     const s = await loaded()
     await act(async () => { await s.now().click.generate() })
     await settle(800)
-    expect(savedUrls()).toEqual({ drums: stemUrl('drums'), bass: stemUrl('bass'), vocals: stemUrl('vocals') })
+    expect(save).not.toHaveBeenCalled()
     cloud.uploads[0].done()
     await settle()
     await settle(800)
@@ -333,14 +346,15 @@ describe('publicar', () => {
   const sent = () => nuvem.publishToCloud.mock.calls.at(-1)![0] as CloudPublishInput
   const publish = async (s: ReturnType<typeof open>) => { let ok: boolean | undefined; await act(async () => { ok = await s.now().publish() }); return ok }
 
-  it('a voz guia que ainda não virou canal vai junto, misturada na hora; e a separação é gravada', async () => {
+  it('a voz guia que ainda não virou canal vai junto, misturada na hora; e o que mudou é gravado sem esperar', async () => {
     const s = await loaded(separation(undefined, { voiceCues: [cue('a', 2.25)] }))
+    act(() => s.now().setMeta({ artist: 'Outra Banda' }))
     expect(await publish(s)).toBe(true)
-    expect(sent()).toMatchObject({ songName: 'Canção de Teste', artist: 'Banda de Teste', songKey: 'G', bpm: 98, userId: 'u1', isGlobal: false })
+    expect(sent()).toMatchObject({ songName: 'Canção de Teste', artist: 'Outra Banda', songKey: 'G', bpm: 98, userId: 'u1', isGlobal: false })
     expect(sent().stems.map((x) => x.id)).toEqual(['drums', 'bass', 'vocals'])
     expect(await sent().voiceGuide!()).toBeInstanceOf(Blob)
     expect(voice.renderVoiceGuideWav).toHaveBeenCalledWith([expect.objectContaining({ id: 'a' })], 20, expect.any(Function))
-    expect(save).toHaveBeenCalledTimes(1)
+    expect(saved().artist).toBe('Outra Banda')
   })
 
   it('com o canal pronto ele vai como faixa, uma vez só; sem marcação não há voz guia', async () => {
@@ -386,8 +400,8 @@ describe('sair e abrir', () => {
     await settle(60_000)
     expectNothingLeft()
     expect(synth.generateSeparatorClick).not.toHaveBeenCalled()
-    expect(save).toHaveBeenCalledTimes(1)
-    expect(saved().bpm).toBe('120')
+    // Nada mudou: o registro fica como estava.
+    expect(save).not.toHaveBeenCalled()
     // Sair não é erro: nada aparece no registro.
     expect(console.error).not.toHaveBeenCalled()
     expect(console.warn).not.toHaveBeenCalled()

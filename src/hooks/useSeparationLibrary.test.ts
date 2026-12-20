@@ -89,3 +89,26 @@ describe('saveSeparation guarda a data da separação', () => {
     expect(saved('sep_nova')?.createdAt).toBe(NOW)
   })
 })
+
+describe('no aparelho, gravar com a base leva só o que mudou', () => {
+  const track = (id: string, url: string) => ({ id, name: id, url, color: '#fff' })
+  const OPENED: SavedSeparation = { ...BASE, id: 'sep_x', createdAt: OCT, stems: [track('vocals', 'https://r2/v.wav')] }
+
+  it('o click que a outra aba pôs continua, e a data também', async () => {
+    idb.store.set('sep__index', [OPENED])
+    const { result } = await mountLibrary()
+    idb.store.set('sep__index', [{ ...OPENED, bpm: '136', stems: [...OPENED.stems, track('click', 'https://r2/click_2.wav')] }, { ...BASE, id: 'sep_outra', createdAt: NOW }])
+    await act(async () => { expect(await result.current.saveSeparation({ ...OPENED, artist: 'Banda', base: OPENED })).toBe('sep_x') })
+    expect(saved('sep_x')).toMatchObject({ artist: 'Banda', bpm: '136', createdAt: OCT })
+    expect(saved('sep_x')?.stems.map((s) => s.id)).toEqual(['vocals', 'click'])
+    expect(result.current.separations.map((s) => s.id)).toEqual(['sep_outra', 'sep_x'])
+  })
+
+  it('a que foi excluída em outra aba não volta', async () => {
+    idb.store.set('sep__index', [OPENED])
+    const { result } = await mountLibrary()
+    idb.store.set('sep__index', [])
+    await act(async () => { expect(await result.current.saveSeparation({ ...OPENED, artist: 'Banda', base: OPENED })).toBeNull() })
+    expect(saved('sep_x')).toBeUndefined()
+  })
+})

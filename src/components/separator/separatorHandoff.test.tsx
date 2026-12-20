@@ -466,6 +466,26 @@ describe('a entrada, o andamento e os erros', () => {
     expect(h.lib.saveSeparation).not.toHaveBeenCalled()
   })
 
+  it('a internet cai no meio: a tela avisa, continua perguntando sozinha e a separação abre', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    let perguntas = 0
+    route = async (url) => {
+      if (!url.includes('/api/check-separation')) return separa(url)
+      perguntas += 1
+      if (perguntas <= 3) throw new TypeError('Failed to fetch')
+      return separa(url)
+    }
+    mount()
+    await comeca()
+    await tempo(4000 * 3)
+    expect(screen.getByText('Sem resposta agora. A separação continua, e esta tela volta a acompanhar sozinha.')).toBeTruthy()
+    expect(naLista()).toBeNull()
+    await tempo(4100)
+    expect(naTela()).toBeTruthy()
+    expect(studio().source.stems).toHaveLength(2)
+    expect(h.lib.saveSeparation).toHaveBeenCalledTimes(1)
+  })
+
   it('o tour da primeira vez conta a regra nova: abre na tela da Separação e vai pro culto pelo LEVAR PRO MULTITRACKS', async () => {
     localStorage.removeItem('sep_tour_seen')
     vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 5 })

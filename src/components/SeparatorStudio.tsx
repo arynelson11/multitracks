@@ -3,7 +3,7 @@
 // limite do Livre, os Planos, o anúncio do fim e o tour. A música separada abre sempre na tela dela, em
 // qualquer tamanho e nos dois palcos; pro Multitracks ela só vai quando a pessoa manda (`stage`, do App).
 import { memo, useEffect, useRef, useState } from 'react';
-import type { SaveSeparation } from '../hooks/separation/useSeparationSave';
+import { forgetUnsaved, unsavedSeparation, type SaveSeparation } from '../hooks/separation/useSeparationSave';
 import { useLivre } from '../hooks/useLivre';
 import { usePlansWhenQuiet } from '../hooks/usePlansWhenQuiet';
 import { useSeparationLibrary, type SavedSeparation } from '../hooks/useSeparationLibrary';
@@ -12,6 +12,7 @@ import { apiUrl } from '../lib/api';
 import { isQuiet, separationIsThisMonth, separationKey, type EngineBusy } from '../lib/livreRules';
 import { ALL_STEM_COUNTS, canDownloadStems, canUseBpmDetection, canUseVoiceGuide, planTier, separationStemOptions, type StemCount } from '../lib/plans';
 import { uploadToR2 } from '../lib/r2';
+import { followSeparation } from '../lib/separation/followSeparation';
 import { dropSepPrefs } from '../lib/separation/sepPrefs';
 import { stemFileType } from '../lib/separation/stemFiles';
 import { separatedName, trackColor } from '../lib/separation/tracks';
@@ -128,7 +129,8 @@ export const SeparatorStudio = memo(function SeparatorStudio({ onClose, stageBus
       if (!livre.canOpenSong(separationKey(sep.id), { freeThisMonth })) { livre.requestLimit('stage-songs'); return; }
       livre.noteSongOpened(separationKey(sep.id), { freeThisMonth });
     }
-    openStudio(sep, false);
+    // Saiu dela agora mesmo, ou sem internet: o que ainda não chegou na biblioteca abre como ficou.
+    openStudio(unsavedSeparation(sep.id) ?? sep, false);
   };
 
   // A que foi excluída não volta: um click que termina de subir depois de a tela dela fechar ainda
@@ -140,6 +142,7 @@ export const SeparatorStudio = memo(function SeparatorStudio({ onClose, stageBus
     setHomeNotice(gone ? null : HOME_COPY.deleteError);
     if (!gone) return;
     removed.current.add(id);
+    forgetUnsaved(id);
     // O compasso, o ajuste fino e o que mais ela guardava no aparelho saem junto.
     dropSepPrefs(id);
   };
@@ -202,25 +205,17 @@ export const SeparatorStudio = memo(function SeparatorStudio({ onClose, stageBus
       const { prediction } = await res.json();
       setProgress(30);
 
-      // 3. Consulta até terminar (o servidor fala com o motor: Replicate ou MVSEP)
-      let status = prediction.status;
-      let finalOutput: Record<string, unknown> | null = null;
-
-      while (status !== 'succeeded' && status !== 'failed') {
-        setProgressMsg(PROGRESS_COPY.steps.waiting);
-        await new Promise(resolve => setTimeout(resolve, 4000));
-        setProgress(p => Math.min(85, p + 2));
-
-        const checkRes = await fetch(apiUrl(`/api/check-separation?predictionId=${prediction.id}`), {
-          headers: await getAuthHeaders(),
-        });
-        const checkData = await checkRes.json();
-        if (checkData.error) throw new Error(checkData.error);
-        status = checkData.prediction.status;
-
-        if (status === 'succeeded') finalOutput = checkData.prediction.output;
-        else if (status === 'failed') throw new Error(PROGRESS_COPY.engineError);
-      }
+      // 3. Consulta até terminar (o servidor fala com o motor: Replicate ou MVSEP). A queda de internet no
+      // meio não perde a separação: a tela avisa e continua perguntando.
+      const finalOutput = await followSeparation(prediction.status, {
+        ask: async () => fetch(apiUrl(`/api/check-separation?predictionId=${prediction.id}`), { headers: await getAuthHeaders() }),
+        onAsk: (lost) => {
+          if (lost) { setProgressMsg(PROGRESS_COPY.steps.lost); return; }
+          setProgressMsg(PROGRESS_COPY.steps.waiting);
+          setProgress(p => Math.min(85, p + 2));
+        },
+        errors: { engine: PROGRESS_COPY.engineError, lost: PROGRESS_COPY.lostError },
+      });
 
       if (!finalOutput) throw new Error(PROGRESS_COPY.noOutput);
       setProgress(90);
