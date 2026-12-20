@@ -214,6 +214,10 @@ export class MixEngine {
     if (this.tracks.size === 0) return
     this.wanted = true
     const ctx = this.context()
+    // No iPhone, toca mesmo com a chave do silencioso, como um app de música. Só aqui, e não ao abrir: o modo
+    // é do aparelho inteiro, e a VS pode estar tocando no palco por trás.
+    const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession
+    if (session) { try { session.type = 'playback' } catch { /* versão antiga do iOS */ } }
     // No iPhone o áudio só acorda dentro do toque, e agendar antes de o relógio andar deixa tudo mudo.
     if (ctx.state !== 'running') {
       try { await ctx.resume() } catch (e) { console.error('[Separação] o navegador não liberou o áudio', e) }
@@ -380,12 +384,7 @@ export class MixEngine {
   // ───────── Grafo e nível ─────────
 
   private context(): AudioContext {
-    if (!this.ctx) {
-      // No iPhone, toca mesmo com a chave do silencioso, como um app de música.
-      const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession
-      if (session) { try { session.type = 'playback' } catch { /* versão antiga do iOS */ } }
-      this.ctx = (this.o.createContext ?? defaultContext)()
-    }
+    this.ctx ??= (this.o.createContext ?? defaultContext)()
     return this.ctx
   }
 

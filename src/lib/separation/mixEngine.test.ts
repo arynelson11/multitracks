@@ -93,6 +93,18 @@ describe('tocar', () => {
     expect(start(t.live()[0]).when).toBeGreaterThan(2)
   })
 
+  it('o modo de áudio do iPhone e do iPad só muda quando a pessoa toca aqui: abrir com a VS tocando não mexe no som dela', async () => {
+    const session = { type: 'auto' }
+    vi.stubGlobal('navigator', { audioSession: session })
+    try {
+      const { engine } = await loaded(['bateria'])
+      expect(engine.bufferOf('bateria')).not.toBeNull()
+      expect(session.type).toBe('auto')
+      await engine.play()
+      expect(session.type).toBe('playback')
+    } finally { vi.unstubAllGlobals() }
+  })
+
   it('pausar enquanto o áudio acorda não deixa a música começar depois', async () => {
     const t = await loaded(['drums'], { state: 'suspended' })
     let acordar!: () => void
