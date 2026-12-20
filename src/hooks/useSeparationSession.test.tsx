@@ -72,7 +72,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
+afterEach(async () => { cleanup(); cloud.close(); await vi.advanceTimersByTimeAsync(0); vi.useRealTimers(); vi.unstubAllGlobals() })
 
 const settle = (ms = 50) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 interface Opening { autoDetect?: boolean; isAdmin?: boolean; strict?: boolean }
@@ -181,6 +181,99 @@ describe('os canais gerados', () => {
     expect(savedUrls()).toMatchObject({ [CLICK_ID]: cloud.uploads[0].url, [GUIDE_ID]: cloud.uploads[1].url })
     expect(saved()).toMatchObject({ id: 'sep_1', createdAt: src.createdAt, voiceCues: src.voiceCues })
     expectNothingLeft()
+  })
+
+  /** O que a lista entrega pra abrir de novo: o último registro gravado. */
+  const reopened = () => loaded({ ...separation(), ...saved() } as SeparationSource)
+
+  it('sair e reabrir antes de o click e a voz guia terminarem de subir: eles continuam lá, e ficam gravados quando sobem', async () => {
+    const first = await loaded(separation(undefined, { voiceCues: [cue('a', 2.25)] }))
+    await act(async () => { await first.now().click.generate() })
+    await act(async () => { await first.now().guide.commit() })
+    act(() => first.now().tracks.setMix(CLICK_ID, { volume: 0.25 }))
+    first.close()
+    await settle()
+    expect(saved().stems).toHaveLength(3)
+    const again = await reopened()
+    expect(again.now().tracks.stems.map((x) => x.id)).toEqual([CLICK_ID, GUIDE_ID, 'drums', 'bass', 'vocals'])
+    expect(again.now().tracks.audio.status[CLICK_ID]).toBe('pronta')
+    expect(again.now().tracks.mix[CLICK_ID].volume).toBe(0.25)
+    expect(again.now().guide.pending).toBe(false)
+    act(() => again.now().setMeta({ songName: 'Nome Novo' }))
+    for (const up of cloud.uploads) up.done()
+    await settle()
+    await settle(800)
+    expect(savedUrls()).toMatchObject({ [CLICK_ID]: cloud.uploads[0].url, [GUIDE_ID]: cloud.uploads[1].url })
+    expect(saved()).toMatchObject({ songName: 'Nome Novo', createdAt: separation().createdAt })
+    expect(cloud.uploads).toHaveLength(2)
+    again.close()
+    await settle(60_000)
+    expectNothingLeft()
+    // Uma vez gravado, reabrir usa o registro.
+    expect((await reopened()).now().tracks.stems[0].url).toBe(cloud.uploads[0].url)
+  })
+
+  it('reabrir e sair de novo antes de subir: quem grava é a última tela, com o que mudou nela', async () => {
+    const first = await loaded()
+    await act(async () => { await first.now().click.generate() })
+    first.close()
+    await settle()
+    const again = await reopened()
+    act(() => again.now().setMeta({ songName: 'Nome Novo' }))
+    again.close()
+    await settle()
+    cloud.uploads[0].done()
+    await settle()
+    expect(saved().songName).toBe('Nome Novo')
+    expect(savedUrls()[CLICK_ID]).toBe(cloud.uploads[0].url)
+    expectNothingLeft()
+  })
+
+  it('na tela reaberta, o click que a pessoa faz de novo vale mais que o que ainda subia', async () => {
+    const first = await loaded()
+    await act(async () => { await first.now().click.generate() })
+    first.close()
+    await settle()
+    const again = await reopened()
+    await settle(10)
+    await act(async () => { await again.now().click.generate() })
+    cloud.uploads[1].done()
+    await settle()
+    cloud.uploads[0].done()
+    await settle()
+    await settle(800)
+    expect(savedUrls()[CLICK_ID]).toBe(cloud.uploads[1].url)
+  })
+
+  it('reabrir com um canal já gravado e outro ainda subindo: os dois estão lá, um de cada', async () => {
+    const src = separation(['metronome', 'vocals', 'drums', 'bass'], { voiceCues: [cue('a', 2.25)] })
+    const first = await loaded(src)
+    // Dois clicks seguidos: os dois envios ficam no ar, e vale o último.
+    await act(async () => { await first.now().click.generate() })
+    await settle(10)
+    await act(async () => { await first.now().click.generate() })
+    await act(async () => { await first.now().guide.commit() })
+    const { key } = first.now().tracks.stems[0]
+    first.close()
+    const generated = (s: ReturnType<typeof open>) => s.now().tracks.stems.filter((x) => x.id === CLICK_ID || x.id === GUIDE_ID).map((x) => [x.id, x.key])
+    // A lista ainda com o registro de antes (o click velho, já na nuvem).
+    const stale = await loaded(src)
+    expect(generated(stale)).toEqual([[CLICK_ID, key], [GUIDE_ID, expect.any(String)]])
+    stale.close()
+    cloud.uploads[1].done()
+    await settle()
+    const again = await reopened()
+    expect(generated(again)).toEqual([[CLICK_ID, key], [GUIDE_ID, expect.any(String)]])
+    expect(again.now().tracks.stems.slice(0, 2).map((x) => x.url)).toEqual([cloud.uploads[1].url, expect.stringMatching(/^blob:/)])
+  })
+
+  it('o envio que falha depois de fechar não volta numa próxima abertura', async () => {
+    const first = await loaded()
+    await act(async () => { await first.now().click.generate() })
+    first.close()
+    cloud.uploads[0].fail()
+    await settle()
+    expect((await reopened()).now().click.hasClick).toBe(false)
   })
 
   it('a separação como está agora (pra levar pro Multitracks) tem o mixer e os canais locais', async () => {

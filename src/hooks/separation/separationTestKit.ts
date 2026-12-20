@@ -99,6 +99,8 @@ export class FakeCloud {
       const url = `https://r2/${folder}/u1/${Date.now()}_${name.replace(/[^a-zA-Z0-9.-]/g, '_')}`
       this.uploads.push({ path, file, url, done: () => end({ url, error: null }), fail: () => end({ url: null, error: 'sem internet' }) })
     })
+  /** Fim do teste: nenhum envio fica no ar (a próxima tela da mesma separação continuaria com o canal dele). */
+  close(): void { for (const up of this.uploads) up.fail() }
 }
 
 export interface GridCall { seconds: number; near: number | undefined; beats: number; ok(g?: Partial<BeatGrid>): void; no(): void }
