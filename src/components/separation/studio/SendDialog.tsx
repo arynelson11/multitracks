@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { SessionStem } from '../../../hooks/separation/useSeparationTracks'
 import { isGenerated } from '../../../lib/separation/tracks'
 import { StageDialog } from '../../stage/StageDialog'
@@ -31,10 +31,13 @@ function OpenSendDialog({ session, stage, onClose }: Omit<SendDialogProps, 'open
   const running = RUNNING.includes(phase)
   const hasChanges = s.changed.click || s.changed.guide
 
+  // A frase do erro é a da tentativa feita aqui, não a de uma detecção que falhou antes no painel.
+  const [tried, setTried] = useState(false)
   const pendingGuide = stale && (
-    <Notice tone={guide.message ? 'alert' : 'info'} role={guide.message ? 'alert' : undefined} className="flex flex-col items-start gap-2.5">
-      <span>{guide.message ?? SEND_COPY.pendingGuide}</span>
-      <Button disabled={guide.busy !== null} onClick={() => void guide.commit()}>{guide.busy === 'render' ? GUIDE_COPY.updating : GUIDE_COPY.update}</Button>
+    <Notice className="flex flex-col items-start gap-2.5">
+      <span>{SEND_COPY.pendingGuide}</span>
+      {tried && guide.message && <span role="alert" className="font-semibold text-ps-alert">{guide.message}</span>}
+      <Button disabled={guide.busy !== null} onClick={() => { setTried(true); void guide.commit() }}>{guide.busy === 'render' ? GUIDE_COPY.updating : GUIDE_COPY.update}</Button>
     </Notice>
   )
 
@@ -114,7 +117,7 @@ function StayOrOpen({ onStay, onOpen }: { onStay(): void; onOpen(): void }) {
   )
 }
 
-/** Uma tira por faixa, na cor dela. Levando, cada uma acende quando a faixa chega no aparelho. */
+/** Uma tira por faixa, na cor dela (mais finas no celular deitado). Levando, cada uma acende quando a faixa chega no aparelho. */
 function TrackBars({ stems, progress }: { stems: readonly SessionStem[]; progress?: { done: number; total: number } }) {
   const lit = progress ? Math.round((progress.done / Math.max(1, progress.total)) * stems.length) : 0
   const meaning = progress
@@ -125,7 +128,7 @@ function TrackBars({ stems, progress }: { stems: readonly SessionStem[]; progres
       {stems.map((t, i) => (
         <span
           key={t.id} data-send-track={t.id} data-lit={i < lit ? '' : undefined}
-          className={cx('block h-[9px] rounded-[3px] transition-opacity duration-200 motion-reduce:transition-none', i < lit ? 'opacity-100' : 'opacity-35')}
+          className={cx('block h-[9px] rounded-[3px] [@media(max-height:430px)]:h-[5px] transition-opacity duration-200 motion-reduce:transition-none', i < lit ? 'opacity-100' : 'opacity-35')}
           style={{ backgroundColor: t.color }}
         />
       ))}

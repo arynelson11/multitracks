@@ -104,9 +104,14 @@ describe('voz guia com marcação pendente', () => {
     expect(screen.queryByRole('button', { name: 'ATUALIZAR A VOZ GUIA' })).toBeNull()
   })
 
-  it('se a voz guia não atualizou, a frase aparece aqui', () => {
-    mount({ stems: EIGHT, guide: { pending: true, message: 'Erro ao gerar canal de voz guia.' } })
-    expect(screen.getByRole('alert').textContent).toContain('Erro ao gerar canal de voz guia.')
+  it('se a voz guia não atualizou, a frase aparece aqui; a de uma detecção antiga, não', async () => {
+    const failed = { stems: EIGHT, guide: { pending: true, message: 'Erro ao gerar canal de voz guia.' } }
+    mount(failed)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByText(/Você mudou as marcações/)).toBeTruthy()
+    await click('ATUALIZAR A VOZ GUIA')
+    expect(screen.getByRole('alert').textContent).toBe('Erro ao gerar canal de voz guia.')
+    expect(btn('ATUALIZAR A VOZ GUIA').disabled).toBe(false)
   })
 })
 

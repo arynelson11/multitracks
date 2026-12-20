@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 // As travas de linguagem dos painéis e das janelas da tela da Separação: nenhum travessão, nenhum
 // "stems", nenhuma classe do visual antigo, e todo botão com 44 px de altura e nome.
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { writeSepPrefs } from '../../../lib/separation/sepPrefs'
@@ -21,6 +23,8 @@ const CUES = [{ id: 'c1', time: 4, label: 'Verso 1', file: 'Song Sections/Portug
 
 function checkScreen() {
   expect(oldLanguageClasses(document.body)).toEqual([])
+  // As frases que informam ficam em mut (4,5:1 ou mais), nunca em dim.
+  expect(document.querySelector('.text-ps-dim')).toBeNull()
   const texts = [document.body.textContent ?? '']
   for (const el of document.querySelectorAll('[title],[aria-label],[placeholder]')) for (const a of ['title', 'aria-label', 'placeholder']) texts.push(el.getAttribute(a) ?? '')
   for (const t of texts) {
@@ -69,5 +73,13 @@ describe('linguagem dos painéis e das janelas', () => {
     writeSepPrefs('sep_1', { taken: { click: 'outro.wav', guide: 'outra.wav' } })
     render(<SendDialog open session={session} stage={stage(true)} onClose={vi.fn()} />)
     checkScreen()
+  })
+
+  it('nenhuma janela do navegador (alert, confirm) nas peças novas', () => {
+    const dir = join(process.cwd(), 'src/components/separation/studio')
+    const files = [...readdirSync(dir).map((f) => join(dir, f)), ...readdirSync(join(dir, 'panels')).map((f) => join(dir, 'panels', f))]
+      .filter((f) => /\.tsx?$/.test(f) && !/\.test\./.test(f))
+    expect(files.length).toBeGreaterThan(10)
+    for (const f of files) expect(readFileSync(f, 'utf8'), f).not.toMatch(/\b(alert|confirm|prompt)\(/)
   })
 })
