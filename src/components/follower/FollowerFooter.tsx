@@ -23,7 +23,8 @@ const NO_PRECOUNT: number[] = []
 const TOOL =
   'relative flex min-h-14 shrink-0 flex-col items-center justify-center gap-1.5 rounded-ps-lg bg-ps-s1 text-ps-bone inset-ring inset-ring-ps-line select-none transition-[background-color,transform] duration-150 active:scale-[0.96] active:bg-ps-s2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ps-or short:min-h-12'
 const TOOL_LABEL = 'text-ps-label leading-none font-bold tracking-[0.1em] text-ps-mut'
-const SKIP = cx(TOOL, 'min-w-[54px]')
+// Abaixo de 360 px (iPhone SE antigo) os cinco botões estreitam, senão o PADS passava da borda.
+const SKIP = cx(TOOL, 'min-w-[54px] max-[359px]:min-w-[46px]')
 
 /**
  * Rodapé do celular da banda: o estado, o tempo e a próxima música pra todo mundo; pra quem controla, o
@@ -56,7 +57,7 @@ export function FollowerFooter({ state, sendCommand, onOpenMixer, onOpenPads, cl
         )}
       </div>
       {state.controlEnabled && (
-        <div className="mx-auto flex w-full max-w-md shrink-0 items-center justify-between gap-2 short:mx-0 short:w-auto">
+        <div className="mx-auto flex w-full max-w-md shrink-0 items-center justify-between gap-2 max-[359px]:gap-1 short:mx-0 short:w-auto">
           {state.channels.length > 0 ? (
             <ToolButton title="Mixer" label="MIXER" icon="sliders" onClick={onOpenMixer} />
           ) : (
@@ -64,7 +65,7 @@ export function FollowerFooter({ state, sendCommand, onOpenMixer, onOpenPads, cl
             <span aria-hidden="true" className="w-[62px] short:hidden" />
           )}
           <button type="button" title="Música anterior" aria-label="Música anterior" onClick={() => sendCommand('prev')} className={SKIP}><Icon name="prev" className="size-6" /></button>
-          <span className="flex shrink-0 short:[&>button]:size-[54px]">
+          <span className="flex shrink-0 max-[359px]:[&>button]:size-[58px] short:[&>button]:size-[54px]">
             <PlayButton isPlaying={state.isPlaying} isCountingIn={false} precountTimes={NO_PRECOUNT} pulse={null} clock={NO_CLOCK} onToggle={() => sendCommand('toggle-play')} />
           </span>
           <button type="button" title="Próxima música" aria-label="Próxima música" onClick={() => sendCommand('next')} className={SKIP}><Icon name="next" className="size-6" /></button>
@@ -79,7 +80,7 @@ export function FollowerFooter({ state, sendCommand, onOpenMixer, onOpenPads, cl
 
 function ToolButton({ title, label, icon, onClick, children }: { title: string; label: string; icon: 'sliders' | 'pad'; onClick(): void; children?: React.ReactNode }) {
   return (
-    <button type="button" title={title} aria-haspopup="dialog" onClick={onClick} className={cx(TOOL, 'min-w-[62px] px-2')}>
+    <button type="button" title={title} aria-haspopup="dialog" onClick={onClick} className={cx(TOOL, 'min-w-[62px] px-2 max-[359px]:min-w-[52px] max-[359px]:px-1')}>
       <Icon name={icon} className="size-[22px]" />
       <span className={TOOL_LABEL}>{label}</span>
       {children}

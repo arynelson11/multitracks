@@ -3,7 +3,7 @@
 // REPERTÓRIO e ANOTAÇÕES), o que aparece pra quem só segue e o que é só de quem controla. Músicas,
 // letras e anotações inventadas.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { FollowerView } from './FollowerView'
 import { buildPayload, INITIAL_STATE, readHostState, type FollowerState } from '../hooks/useLiveSync'
 import { oldLanguageClasses } from '../test/psLanguage'
@@ -134,13 +134,66 @@ describe('REPERTÓRIO pra todo mundo', () => {
     expect(sendCommand).not.toHaveBeenCalled()
   })
 
-  it('quem controla troca de música com um toque e continua na lista', () => {
-    const { sendCommand } = mount(CONTROLA)
+  it('parado, quem controla troca de música com um toque e continua na lista', () => {
+    const { sendCommand } = mount({ ...CONTROLA, isPlaying: false })
     abrir('REPERTÓRIO')
     fireEvent.click(within(painel()).getByRole('button', { name: /Casa Cheia/ }))
     expect(sendCommand).toHaveBeenCalledTimes(1)
     expect(sendCommand).toHaveBeenCalledWith('select-song', { index: 2 })
     expect(aberta()).toEqual(['REPERTÓRIO'])
+  })
+
+  // A regra do palco (tocando, o que mexe na música pede dois toques): a lista fica aberta na mão do
+  // músico, e um esbarrão não pode trocar a música no meio do culto.
+  it('tocando, o primeiro toque só pergunta e o segundo troca; o toque que quica não conta', () => {
+    vi.useFakeTimers()
+    try {
+      const { sendCommand } = mount(CONTROLA)
+      abrir('REPERTÓRIO')
+      const linha = () => within(painel()).getByRole('button', { name: /Casa Cheia/ })
+      fireEvent.click(linha())
+      expect(sendCommand).not.toHaveBeenCalled()
+      expect(linha().textContent).toContain('TROCAR?')
+      expect(linha().getAttribute('aria-label')).toBe('Toque de novo pra trocar para Casa Cheia')
+      act(() => { vi.advanceTimersByTime(200) })
+      fireEvent.click(linha())
+      expect(sendCommand).not.toHaveBeenCalled()
+      act(() => { vi.advanceTimersByTime(300) })
+      fireEvent.click(linha())
+      expect(sendCommand).toHaveBeenCalledTimes(1)
+      expect(sendCommand).toHaveBeenCalledWith('select-song', { index: 2 })
+      expect(linha().textContent).not.toContain('TROCAR?')
+    } finally { vi.useRealTimers() }
+  })
+
+  it('a pergunta some sozinha em 3 s, ao tocar em outra música e quando a música de agora muda', () => {
+    vi.useFakeTimers()
+    try {
+      const { sendCommand, update } = mount(CONTROLA)
+      abrir('REPERTÓRIO')
+      const linha = (nome: RegExp) => within(painel()).getByRole('button', { name: nome })
+      const perguntando = () => within(painel()).queryAllByText('TROCAR?').length
+      fireEvent.click(linha(/Casa Cheia/))
+      fireEvent.click(linha(/Sem Tom/))
+      expect(perguntando()).toBe(1)
+      expect(linha(/Sem Tom/).textContent).toContain('TROCAR?')
+      act(() => { vi.advanceTimersByTime(3000) })
+      expect(perguntando()).toBe(0)
+      fireEvent.click(linha(/Casa Cheia/))
+      update({ ...CONTROLA, activeIndex: 3 })
+      expect(perguntando()).toBe(0)
+      expect(sendCommand).not.toHaveBeenCalled()
+    } finally { vi.useRealTimers() }
+  })
+
+  it('o aviso em cima da lista diz quantos toques trocam', () => {
+    const { update } = mount(CONTROLA)
+    abrir('REPERTÓRIO')
+    expect(painel().textContent).toContain('toque 2 vezes pra trocar')
+    update({ ...CONTROLA, isPlaying: false })
+    expect(painel().textContent).toContain('toque pra trocar')
+    update(SEGUE)
+    expect(painel().textContent).not.toContain('trocar')
   })
 
   it('perdeu o controle com a lista aberta: os botões somem e a lista continua', () => {
