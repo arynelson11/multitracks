@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { SavedSeparation } from '../../hooks/useSeparationLibrary'
+import { TOO_BIG_NOTE } from '../familyCopy'
 import {
   OPEN_ERROR_TEXT, OPEN_MISSING_TEXT, OPEN_QUOTA_TEXT, STAGE_LOAD_ERROR_TEXT, SeparationFetchError, fetchSeparationStems, openErrorText, type StemStore, findSeparationSong, pendingSeparationStep, separationChannelStates, separationStageMeta, stemsToOpen, storedStemsToDrop,
+  SEND_ERROR_TEXT, sendError, sendErrorOf, stemsToSend,
 } from './stageHandoff'
 
 const TRAVESSAO = String.fromCharCode(0x2014)
@@ -180,6 +182,46 @@ describe('stageHandoff', () => {
     expect(openErrorText(new SeparationFetchError(500))).toBe(OPEN_ERROR_TEXT)
     expect(openErrorText(new TypeError('Failed to fetch'))).toBe(OPEN_ERROR_TEXT)
     expect(OPEN_MISSING_TEXT).not.toContain(TRAVESSAO)
+  })
+
+  // LEVAR PRO MULTITRACKS (2026-12-20): o click e a voz guia recém-gerados tocam pelo endereço local e
+  // sobem pra nuvem por trás. Levar não espera a subida.
+  it('stemsToSend leva as da nuvem e as locais (blob:), na ordem; endereço vazio ou estranho fica', () => {
+    expect(stemsToSend(sep()).map((s) => s.id)).toEqual(['vocals', 'metronome', 'drums'])
+    const odd = sep({ stems: [{ id: 'a', name: 'A', url: '', color: '#fff' }, { id: 'b', name: 'B', url: 'file:///x.wav', color: '#fff' }] })
+    expect(stemsToSend(odd)).toEqual([])
+  })
+
+  it('as locais são copiadas primeiro (o endereço delas some depois de subir) e as ids voltam na ordem das faixas', async () => {
+    const store = fakeStore()
+    const pedidas: string[] = []
+    const fetchImpl = vi.fn(async (url: string) => { pedidas.push(url); return okResponse(url) }) as unknown as typeof fetch
+    const stored = await fetchSeparationStems(stemsToSend(sep()), { store, fetchImpl })
+    expect(pedidas).toEqual(['blob:local', 'https://r2/v.wav', 'http://r2/d.wav'])
+    expect(stored).toEqual([{ id: 'id2', name: 'Vocais.wav' }, { id: 'id1', name: 'Metrônomo.wav' }, { id: 'id3', name: 'Bateria.wav' }])
+  })
+
+  it('sendErrorOf: cada falha com o tipo dela, e a frase pronta pra janela', () => {
+    expect(sendErrorOf(new TypeError('Failed to fetch')).kind).toBe('internet')
+    expect(sendErrorOf(new DOMException('caiu', 'NetworkError')).kind).toBe('internet')
+    expect(sendErrorOf(new SeparationFetchError(503)).kind).toBe('internet')
+    expect(sendErrorOf(new SeparationFetchError(404)).kind).toBe('sumiu')
+    expect(sendErrorOf(new SeparationFetchError(403)).kind).toBe('sumiu')
+    expect(sendErrorOf(new DOMException('cheio', 'QuotaExceededError')).kind).toBe('sem-espaco')
+    // O Safari antigo: um objeto com o mesmo nome.
+    expect(sendErrorOf({ name: 'QuotaExceededError' }).kind).toBe('sem-espaco')
+    // O aparelho não gravou por outro motivo: nunca culpa a internet.
+    expect(sendErrorOf(new DOMException('x', 'UnknownError')).kind).toBe('falhou')
+    expect(sendErrorOf(undefined).kind).toBe('falhou')
+    for (const [kind, text] of Object.entries(SEND_ERROR_TEXT)) {
+      expect(sendError(kind as keyof typeof SEND_ERROR_TEXT)).toEqual({ kind, text })
+      expect(text).not.toContain(TRAVESSAO)
+      // A frase fala de Multitracks e de faixas, nunca de "stems" nem do "palco" de antes.
+      expect(text).not.toMatch(/stems?|abr(a|ir) aqui no Separador/i)
+    }
+    expect(SEND_ERROR_TEXT.internet).toMatch(/internet/)
+    expect(SEND_ERROR_TEXT['sem-espaco']).toMatch(/espaço/)
+    expect(SEND_ERROR_TEXT['grande-demais']).toBe(TOO_BIG_NOTE)
   })
 
   it('OPEN_ERROR_TEXT sem travessão', () => {
