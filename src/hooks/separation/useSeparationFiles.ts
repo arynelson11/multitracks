@@ -42,7 +42,8 @@ export function useSeparationFiles(i: { userId: string | null; isAdmin: boolean;
       console.error('[Separação] a faixa não baixou', e)
       setDownloadError(DOWNLOAD_ERROR)
     } finally {
-      setDownloadingId(null)
+      // Outra faixa pode ter começado a descer enquanto esta terminava.
+      setDownloadingId((id) => (id === stem.id ? null : id))
     }
   }, [songName, format])
 
