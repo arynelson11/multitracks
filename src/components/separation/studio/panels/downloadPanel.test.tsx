@@ -51,6 +51,15 @@ describe('BAIXAR', () => {
     expect(screen.getByRole('radio', { name: 'MP3' }).getAttribute('aria-checked')).toBe('true')
   })
 
+  it('o desenho da faixa é da cor da família, a mesma da mesa, e não da cor antiga gravada na separação', () => {
+    const stems = SIX.map((s) => ({ ...s, color: '#ef4444' }))
+    const { container } = render(<ToolPanel {...props({ session: fakeSession({ stems }) })} />)
+    const color = (id: string) => container.querySelector<HTMLElement>(`[data-download-row="${id}"] > span`)!.style.color
+    expect(color('bass')).toBe('rgb(34, 197, 94)')
+    expect(color('guitar')).toBe('rgb(20, 184, 166)')
+    expect(color('other')).toBe('rgb(236, 72, 153)')
+  })
+
   it('baixando: só a faixa da vez espera, as outras continuam tocáveis', () => {
     render(<ToolPanel {...props({ session: fakeSession({ files: { downloadingId: 'bass' } }) })} />)
     const busy = btn('Baixando Baixo')

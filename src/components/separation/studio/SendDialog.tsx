@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { SessionStem } from '../../../hooks/separation/useSeparationTracks'
-import { isGenerated } from '../../../lib/separation/tracks'
+import { isGenerated, trackColor } from '../../../lib/separation/tracks'
 import { StageDialog } from '../../stage/StageDialog'
 import { dialogOf } from '../../stage/useBusyFocus'
 import { Button, Notice, cx } from '../../ui'
@@ -129,7 +129,7 @@ function TrackBars({ stems, progress }: { stems: readonly SessionStem[]; progres
         <span
           key={t.id} data-send-track={t.id} data-lit={i < lit ? '' : undefined}
           className={cx('block h-[9px] rounded-[3px] [@media(max-height:430px)]:h-[5px] transition-opacity duration-200 motion-reduce:transition-none', i < lit ? 'opacity-100' : 'opacity-35')}
-          style={{ backgroundColor: t.color }}
+          style={{ backgroundColor: trackColor(t) }}
         />
       ))}
     </div>

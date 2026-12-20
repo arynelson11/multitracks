@@ -53,6 +53,14 @@ describe('perguntar', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
+  it('a tira é da cor da família, a mesma da mesa, e não da cor antiga gravada na separação', () => {
+    mount({ stems: SIX.map((s) => ({ ...s, color: '#ef4444' })) })
+    const color = (id: string) => document.querySelector<HTMLElement>(`[data-send-track="${id}"]`)!.style.backgroundColor
+    expect(color('bass')).toBe('rgb(34, 197, 94)')
+    expect(color('guitar')).toBe('rgb(20, 184, 166)')
+    expect(color('other')).toBe('rgb(236, 72, 153)')
+  })
+
   it('só com as faixas, e com 2 faixas e o click', () => {
     mount()
     expect(screen.getByText(`As 6 faixas entram ${FIM}`)).toBeTruthy()
