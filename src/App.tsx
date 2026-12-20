@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect, useLayoutEffect, useCallback, useMemo, lazy, Suspense, memo } from 'react'
-import { Play, Pause, SkipBack, SkipForward, Music, ListMusic, GripVertical, Edit2, Pencil, Check, Trash2, Loader2, Settings, Plus, FolderOpen, Download, Upload, X, ChevronRight, Cloud, Wand2, Timer, Move, LogOut, Shield, Home, Disc, Repeat, Square, Menu, Server } from 'lucide-react'
+import { Play, Pause, SkipBack, SkipForward, Music, ListMusic, GripVertical, Edit2, Pencil, Check, Trash2, Loader2, Settings, Plus, FolderOpen, Download, Upload, X, ChevronRight, Cloud, Timer, Move, LogOut, Shield, Home, Disc, Repeat, Square, Menu, Server } from 'lucide-react'
 const AdminApp = lazy(() => import('./admin/AdminApp'))
 // Mesma função a cada render: o InAppAdmin importa de novo com ela no "Tentar de novo".
 const loadAdminApp = () => import('./admin/AdminApp')
@@ -22,20 +22,13 @@ import { DownloadPage } from './components/DownloadPage'
 import { GuidedTour, type TourStep } from './components/GuidedTour'
 import { WhatsNewModal } from './components/WhatsNewModal'
 import { SectionBar, SECTION_SHORTCUTS, colorForSection } from './components/SectionBar'
-import { canUseSections, maxLiveDevices, planTier, canBandControlSections, canUseGeneratedClick, canChangeKey, canUsePlatformCatalog, canUseCloudPads, canUseRepertoire, canDownloadStems, canUseBpmDetection } from './lib/plans'
+import { canUseSections, maxLiveDevices, planTier, canBandControlSections, canUseGeneratedClick, canChangeKey, canUsePlatformCatalog, canUseCloudPads, canUseRepertoire } from './lib/plans'
 import { useLivre } from './hooks/useLivre'
 import { usePlansWhenQuiet } from './hooks/usePlansWhenQuiet'
 import { stageSongKey, stageSongOpenOpts } from './lib/livreRules'
-import { uploadToR2 } from './lib/r2'
-import { useSeparationLibrary } from './hooks/useSeparationLibrary'
-import { useStageSeparation } from './hooks/useStageSeparation'
-import { SeparationPanel } from './components/separation/SeparationPanel'
-import { CloudSaveForm } from './components/separation/CloudSaveForm'
-import { CLOUD_COPY, PAUSE_TO_USE, type SeparationTab } from './components/separation/toolsCopy'
-import { StageDialog } from './components/stage/StageDialog'
+import { useStageLink } from './hooks/useStageLink'
 import { hasOpenStageDialog } from './components/stage/stageDialogStack'
 import { unfinishedSongText } from './lib/unfinishedSong'
-import { STAGE_LOAD_ERROR_TEXT, findSeparationSong, pendingSeparationStep, separationChannelStates, separationStageMeta, stemsToOpen, storedStemsToDrop, type StageSeparationOpen, type StemStore, type StoredStem, type StoredStemsOutcome } from './lib/separation/stageHandoff'
 import { nextSongAfter, removalOpensRefusedSong } from './lib/songRemoval'
 import { cycleEndMode, shownEndMode, type EndMode } from './lib/autoAdvance'
 import { trackAd } from './lib/productEvents'
@@ -301,22 +294,16 @@ const STAGE_MENU_ITEM =
 
 interface StageTracksMenuProps {
   hasSong: boolean; onClose(): void; onImport(files: FileList): void; onMetronome(): void; onRename(): void; onCover(file: File): void
-  // Parte 3 (faixa D): com a música atual vinda de uma separação, "Separação" abre a gaveta; "Minhas
-  // separações" abre o Separador.
-  hasSeparation: boolean; onSeparation(): void; onMySeparations(): void
+  // "Minhas separações" abre a lista do Separador, que é outra tela.
+  onMySeparations(): void
 }
 
 /** Menu FAIXAS do palco novo: o de hoje (importar e metrônomo infinito) mais renomear e trocar a capa da música. */
-function StageTracksMenu({ hasSong, onClose, onImport, onMetronome, onRename, onCover, hasSeparation, onSeparation, onMySeparations }: StageTracksMenuProps) {
+function StageTracksMenu({ hasSong, onClose, onImport, onMetronome, onRename, onCover, onMySeparations }: StageTracksMenuProps) {
   return (
     <>
       <div className="fixed inset-0 z-40" onClick={onClose} />
       <div role="menu" aria-label="Faixas" className="relative z-50 mt-1 flex w-max max-w-[calc(100vw-32px)] flex-col gap-0.5 rounded-ps-xl bg-ps-pop p-1.5 font-ps-sans shadow-ps-pop inset-ring inset-ring-ps-line-2">
-        {hasSeparation && (
-          <button type="button" role="menuitem" className={STAGE_MENU_ITEM} onClick={() => { onClose(); onSeparation() }}>
-            <Wand2 size={16} className="shrink-0 text-ps-mut" /> Separação
-          </button>
-        )}
         <button type="button" role="menuitem" className={STAGE_MENU_ITEM} onClick={() => { onClose(); onMySeparations() }}>
           <FolderOpen size={16} className="shrink-0 text-ps-mut" /> Minhas separações
         </button>
@@ -409,7 +396,7 @@ export default function App() {
   const sectionGates = useMemo(() => stageGatesFor(userPlan), [userPlan])
 
   const {
-    isReady, initEngine, loadFiles, putStagedStem, discardStagedStems, isLoading, isRestoring, unfinishedSongs, dismissUnfinishedSongs,
+    isReady, initEngine, loadFiles, putStagedStem, discardStagedStems, savedSeparationIds, isLoading, isRestoring, unfinishedSongs, dismissUnfinishedSongs,
     playlist, activeSongIndex, setPlaylistOrder, removeSongFromPlaylist, jumpToSong,
     renameSong, setCoverImage, clearSession,
     setChannelBus, exportPlaylist, importPlaylist,
@@ -775,129 +762,23 @@ export default function App() {
     if (activeSong && !activeSong.held) noteSongOpened(stageSongKey(activeSong), stageSongOpenOpts(activeSong, new Date()))
   }, [activeSong, noteSongOpened])
 
-  // ── A música separada abre no palco (Parte 3, faixa D) ──
-  // O Separador entrega a separação (com as faixas baixadas, ou só a id quando ela já está no
-  // repertório, P7) e fecha. O palco carrega pelo loadFiles com a ligação e o mixer salvo; ela vira
-  // a atual com a VS parada (P8) e a gaveta SEPARAÇÃO abre na aba FAIXAS. O anúncio do fim (Livre)
-  // fica ligado enquanto a separação que acabou de terminar for a atual.
-  const separationLib = useSeparationLibrary({ loadList: false })
-  // As faixas da separação descem direto pro aparelho, uma por vez (Ruling SEP-memoria, manutenção
-  // 2026-11-27): o Separador grava cada uma pelo motor enquanto baixa e o App só segura as ids até o
-  // loadFiles ler de lá, uma por vez. O estado volta a nulo quando o carregamento pega elas (sep-1 I5).
-  const [pendingSeparation, setPendingSeparation] = useState<StageSeparationOpen | null>(null)
-  const separationStemStore: StemStore = { put: putStagedStem, discard: discardStagedStems }
-  // As ids que ainda não foram pegas pelo carregamento: as que não vão entrar saem do aparelho.
-  const pendingStemsRef = useRef<StoredStem[] | null>(null)
-  // Quais saem é a regra do storedStemsToDrop (stageHandoff.ts, com teste); aqui só se tira do aparelho.
-  const dropStoredStems = (stems: readonly StoredStem[], outcome: StoredStemsOutcome) => {
-    const ids = storedStemsToDrop(stems, outcome)
-    if (ids.length === 0) return
-    void discardStagedStems(ids).catch((e) => { console.error('[Separação] não deu pra tirar as faixas do aparelho', e) })
-  }
-  const [separationArrival, setSeparationArrival] = useState<{ sepId: string; justSeparated: boolean } | null>(null)
-  const separationArrivalSeen = useRef<{ sepId: string; justSeparated: boolean } | null>(null)
-  // Nada decodificou (sep-1 M3): a frase aparece no palco, com a música parada.
-  const [separationLoadFailed, setSeparationLoadFailed] = useState(false)
-  // A música nova da separação grande demais pro aparelho com pouca memória (T5): a frase no alto.
-  const [tooBigOpen, setTooBigOpen] = useState(false)
-  // A gaveta SEPARAÇÃO e a janela de publicar são da música em que abriram (sep-1 I6 e M2): trocar de
-  // música fecha as duas, e voltar pra ela (pelo AUTO, tocando) não abre nada sozinho.
-  const [separationPanelSongId, setSeparationPanelSongId] = useState<string | null>(null)
-  const [separationTab, setSeparationTab] = useState<SeparationTab>('faixas')
-  const [justSeparatedId, setJustSeparatedId] = useState<string | null>(null)
-  const [cloudSaveSongId, setCloudSaveSongId] = useState<string | null>(null)
-  const activeSongId = activeSong?.id ?? null
-  const panelSongRef = useRef<string | null>(activeSongId)
-  useEffect(() => {
-    const left = panelSongRef.current
-    panelSongRef.current = activeSongId
-    if (left === null || left === activeSongId) return
-    setSeparationPanelSongId((id) => (id === left ? null : id))
-    setCloudSaveSongId((id) => (id === left ? null : id))
-  }, [activeSongId])
-  const stageSeparationIds = useMemo(() => new Set(playlist.flatMap((s) => (s.separation ? [s.separation.id] : []))), [playlist])
-  const openSeparationOnStage = (o: StageSeparationOpen) => {
-    setIsSeparatorOpen(false)
-    setForceShowSplash(false)
-    if (!isReady) void initEngine()
-    if (o.stems) {
-      // Outra separação chegou antes de a anterior ser carregada: a anterior não entra mais.
-      if (pendingStemsRef.current) dropStoredStems(pendingStemsRef.current, 'substituida')
-      pendingStemsRef.current = o.stems
-      setPendingSeparation(o)
-    }
-    else setSeparationArrival({ sepId: o.sep.id, justSeparated: o.justSeparated })
-  }
-  useEffect(() => {
-    const o = pendingSeparation
-    if (!o?.stems) return
-    // Espera o motor pronto e o repertório salvo restaurado (sep-1 C1); a que já está nele só pula.
-    const step = pendingSeparationStep(o.sep.id, { isReady, isRestoring }, playlist)
-    if (step === 'esperar') return
-    // Pegou: o estado solta as ids (sep-1 I5); quem segura até o fim do carregamento é só este efeito.
-    setPendingSeparation(null)
-    pendingStemsRef.current = null
-    const stems = o.stems
-    const arrived = () => setSeparationArrival({ sepId: o.sep.id, justSeparated: o.justSeparated })
-    // Já no repertório: as faixas que desceram agora sobram e saem do aparelho.
-    if (step === 'pular') { dropStoredStems(stems, 'ja-no-repertorio'); arrived(); return }
-    const meta = separationStageMeta(o.sep)
-    // Pelo mesmo carregamento do Livre (Ruling R9); a chegada abaixo faz a música virar a atual em todos os planos.
-    // Nenhum arquivo na mão ([]): o loadFiles lê cada faixa do aparelho (storedStems), uma por vez.
-    let entered = false
-    // Grande demais pro aparelho com pouca memória (T5): a frase dela, no lugar da do erro.
-    let tooBig = false
-    void loadAsCurrent(() => loadFiles([], meta.name, undefined, undefined, meta.originalKey, meta.bpm, {
-      artist: meta.artist, separation: meta.separation, channelStates: separationChannelStates(stemsToOpen(o.sep)), storedStems: stems,
-      onTooBig: () => { tooBig = true; setTooBigOpen(true) },
-    }).then((ok) => { entered = ok }))
-      .catch((e) => { console.error('[Separação] o palco não carregou as faixas', e) })
-      .then(() => {
-        // Não entrou (o motor recusou, nada decodificou ou o carregamento quebrou antes de ela entrar,
-        // quando o motor já desfaz o registro provisório, revisão M1): as faixas saem do aparelho.
-        dropStoredStems(stems, entered ? 'entrou' : 'nao-entrou')
-        if (entered) arrived()
-        else if (!tooBig) setSeparationLoadFailed(true)
-      })
-    // Roda quando a separação chega, o motor fica pronto ou a restauração termina; o loadFiles, o
-    // loadAsCurrent e o repertório são os da renderização de agora, e a separação sai do estado ao ser pega.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingSeparation, isReady, isRestoring])
-  useEffect(() => {
-    const arrival = separationArrival
-    if (!arrival || separationArrivalSeen.current === arrival) return
-    const i = findSeparationSong(playlist, arrival.sepId)
-    // Com a VS tocando ou na pré-contagem, a separação espera a parada pra virar a atual (P8).
-    const quietNow = !isPlaying && !isCountingIn
-    if (i < 0 || !quietNow) return
-    separationArrivalSeen.current = arrival
-    if (i !== activeSongIndex) jumpToSongGated(i)
-    setSeparationTab('faixas')
-    setSeparationPanelSongId(playlist[i].id)
-    setJustSeparatedId(arrival.justSeparated ? arrival.sepId : null)
-  }, [separationArrival, playlist, isPlaying, isCountingIn, activeSongIndex, jumpToSongGated])
-
-  // As ferramentas do painel sobre a música atual, pela troca atômica do motor.
-  const stageSeparation = useStageSeparation({
-    song: activeSong ?? null,
-    busy: isPlaying || isCountingIn,
-    heardPosition,
-    replaceChannel: (names, file) => (activeSong ? replaceAppChannel(activeSong.id, names, file) : Promise.resolve(null)),
-  }, {
-    userId: user?.id ?? null,
-    isAdmin,
-    getSeparation: separationLib.getSeparation,
-    saveSeparation: separationLib.saveSeparation,
-    upload: async (path, file) => { const r = await uploadToR2('stems', path, file); return !r.error && r.url ? r.url : null },
+  // ── A Separação e o Multitracks (plano de 2026-12-20) ──
+  // São coisas diferentes: a música separada fica na tela dela e só entra no repertório quando a pessoa
+  // manda, pela ligação. Levar não fecha a Separação, não troca a música atual nem interrompe o palco;
+  // abrir vai pra ela com a VS parada (P8). As que já estão no repertório seguem iguais (song.separation).
+  const stageLink = useStageLink({
+    userId: user?.id ?? null, separatorOpen: isSeparatorOpen,
+    isReady, isRestoring, isPlaying, isCountingIn, playlist, activeSongIndex,
+    // O carregamento direto, não o "uma por vez" do Livre: a música levada não vira a atual.
+    loadFiles, putStagedStem, discardStagedStems, savedSeparationIds, replaceAppChannel,
+    jumpToSong: jumpToSongGated,
+    // Ligado por trás da Separação (aberta pela tela inicial): quem fechar ela volta pra tela inicial, e o
+    // tour e as Novidades do palco esperam ele aparecer.
+    startBehind: () => { setForceShowSplash(true); return initEngine() },
+    showStage: () => { setIsSeparatorOpen(false); setForceShowSplash(false); if (!isReady) void initEngine() },
   })
-  const canDownloadSeparation = isAdmin || canDownloadStems(userPlan)
-  const canCloudSaveSeparation = isAdmin || planTier(userPlan) !== 'free'
-  const separationPanelShown = !!activeSong?.separation && separationPanelSongId === activeSong.id
-  const cloudSaveShown = !!stageSeparation.sep && cloudSaveSongId !== null && cloudSaveSongId === activeSongId
-  const showSeparationAd = livre.isLivre && justSeparatedId !== null && activeSong?.separation?.id === justSeparatedId
-  // Partes estáveis do Livre pra gaveta (o objeto inteiro muda com os minutos do Ao Vivo e refaria o palco).
-  const requestLivreLimit = livre.requestLimit
-  const isLivreNow = livre.isLivre
+  const closeSeparator = useCallback(() => setIsSeparatorOpen(false), [])
+  const stageBusy = useMemo(() => ({ isPlaying, isCountingIn }), [isPlaying, isCountingIn])
 
   // Ações do palco (StageActions + a da casca) e o que os painéis do App chamam. A casca recebe
   // um objeto estável (delegateTo) que chama a versão da renderização mais nova.
@@ -1021,10 +902,6 @@ export default function App() {
     tracksClose: () => setIsTracksMenuOpen(false),
     tracksImport: (files: FileList) => importFilesGated(files),
     tracksMetronome: () => promptEndlessMetronome(),
-    // Separação (Parte 3): a gaveta da música atual e o Separador com "Minhas separações".
-    tracksSeparation: () => { setSeparationTab('faixas'); setSeparationPanelSongId(activeSong?.id ?? null) },
-    // A janela "Publicar na Nuvem" da gaveta, presa à música atual (sep-1 M2).
-    openSeparationCloudSave: () => setCloudSaveSongId(activeSong?.id ?? null),
     tracksMySeparations: () => setIsSeparatorOpen(true),
     tracksRename: () => {
       if (activeSong) promptRenameSong(activeSong.id)
@@ -1072,8 +949,6 @@ export default function App() {
     return { id: s.id, name: title, artist, coverImage: s.coverImage, originalKey: s.originalKey ?? null, bpm: s.bpm ?? null }
   }), [playlist])
   const hasActiveSong = !!activeSong
-  const hasSongSeparation = !!activeSong?.separation
-  const activeSongName = activeSong?.name ?? ''
   const stageSlots = useMemo(() => ({
     repertoire: (
       <RepertoirePanel
@@ -1087,24 +962,10 @@ export default function App() {
       <StageTracksMenu
         hasSong={hasActiveSong} onClose={stageCalls.tracksClose} onImport={stageCalls.tracksImport} onMetronome={stageCalls.tracksMetronome}
         onRename={stageCalls.tracksRename} onCover={stageCalls.tracksCover}
-        hasSeparation={hasSongSeparation} onSeparation={stageCalls.tracksSeparation} onMySeparations={stageCalls.tracksMySeparations}
+        onMySeparations={stageCalls.tracksMySeparations}
       />
     ) : null,
-    // Gaveta SEPARAÇÃO (Parte 3): só aberta e só com a música atual vinda de uma separação.
-    separation: separationPanelShown ? (
-      <SeparationPanel
-        open songName={activeSongName} tab={separationTab} onTab={setSeparationTab} s={stageSeparation} playing={isPlaying || isCountingIn}
-        canDownload={canDownloadSeparation} canCloudSave={canCloudSaveSeparation}
-        onLimit={() => requestLivreLimit('download')} onOpenCloudSave={stageCalls.openSeparationCloudSave} onMySeparations={() => setIsSeparatorOpen(true)}
-        ad={showSeparationAd ? (
-          <AdSlot placement="separation-done" userId={user?.id ?? null} isLivre={isLivreNow} quiet={!isPlaying && !isCountingIn} justSeparated onCta={() => setIsPricingOpen(true)} />
-        ) : null}
-        onClose={() => { void stageSeparation.flushPending(); setSeparationPanelSongId(null) }}
-      />
-    ) : null,
-  }), [stageCalls, isRepertoireOpen, repertoireSongs, activeSongIndex, isPlaying, repertoireNotes, isTracksMenuOpen, hasActiveSong,
-    hasSongSeparation, separationPanelShown, activeSongName, separationTab, stageSeparation, isCountingIn, canDownloadSeparation,
-    canCloudSaveSeparation, requestLivreLimit, isLivreNow, showSeparationAd, user?.id])
+  }), [stageCalls, isRepertoireOpen, repertoireSongs, activeSongIndex, isPlaying, repertoireNotes, isTracksMenuOpen, hasActiveSong])
 
   // Ao Vivo do host com o palco novo: seções pelas spans (os índices batem com os comandos da
   // banda), o pulo armado e a contagem do pulo agendado (o número muda quando o bipe ouvido muda).
@@ -1683,8 +1544,7 @@ export default function App() {
   // e o anúncio do Livre esperarem a música parar (Ruling R12).
   if (isSeparatorOpen) {
     return (
-      <SeparatorStudio onClose={() => setIsSeparatorOpen(false)} stageBusy={{ isPlaying, isCountingIn }} userId={user?.id ?? null} userPlan={userPlan} isAdmin={isAdmin}
-        stageAvailable={wantNewStage} stageSeparationIds={stageSeparationIds} onOpenOnStage={openSeparationOnStage} stemStore={separationStemStore} />
+      <SeparatorStudio onClose={closeSeparator} stageBusy={stageBusy} userId={user?.id ?? null} userPlan={userPlan} isAdmin={isAdmin} stage={stageLink} />
     )
   }
 
@@ -1831,7 +1691,7 @@ export default function App() {
   // Modais do App abertos (e a tela de limite do Livre): o teclado do palco fica desligado (Espaço não toca por baixo deles).
   const stageKeyboard = !isSettingsOpen && !isLibraryOpen && !isAdminOpen && !isMetronomeModalOpen && !isLyricsEditorOpen
     && !isPadSetsModalOpen && !isPricingOpen && !isLiveModeOpen && !showTour && !showWhatsNew && !isPadSoundsOpen && textPrompt === null
-    && livre.limit === null && !cloudSaveShown
+    && livre.limit === null
 
   // ───────────────── MAIN APP ─────────────────
   return (
@@ -1848,27 +1708,6 @@ export default function App() {
             slots={stageAdminTools ? { ...stageSlots, adminTools: stageAdminTools } : stageSlots}
             keyboardEnabled={stageKeyboard} outputWarning={outputPlan.warning}
           />
-          {/* Publicar na nuvem pela gaveta SEPARAÇÃO: não fecha publicando. */}
-          <StageDialog
-            open={cloudSaveShown} title={CLOUD_COPY.title}
-            onClose={() => { if (stageSeparation.busy !== 'cloud') setCloudSaveSongId(null) }}
-            dismissible={stageSeparation.busy !== 'cloud'} closeDisabled={stageSeparation.busy === 'cloud'}
-          >
-            <CloudSaveForm
-              channels={stageSeparation.sep?.stems.length ?? 0} name={stageSeparation.cloud.name} artist={stageSeparation.cloud.artist}
-              bpm={stageSeparation.cloud.bpm} songKey={stageSeparation.cloud.songKey} cover={stageSeparation.cloud.cover}
-              showBpm={isAdmin || canUseBpmDetection(userPlan)} isAdmin={isAdmin} publishGlobal={stageSeparation.cloud.publishGlobal}
-              saving={stageSeparation.busy === 'cloud' || stageSeparation.cloud.progress >= 100} progress={stageSeparation.cloud.progress}
-              status={stageSeparation.cloud.status} message={stageSeparation.messages.cloud}
-              disabledReason={isPlaying || isCountingIn ? PAUSE_TO_USE : null}
-              onChange={stageSeparation.setCloud}
-              onSubmit={() => { void stageSeparation.publish().then((ok) => { if (ok) window.setTimeout(() => { setCloudSaveSongId(null); stageSeparation.setCloud({ progress: 0, status: '' }) }, 2000) }) }}
-            />
-          </StageDialog>
-          {/* A separação não abriu no palco (sep-1 M3): a frase some sozinha e nunca aparece tocando. */}
-          <Toast open={separationLoadFailed} onClose={() => setSeparationLoadFailed(false)} playing={isPlaying || isCountingIn} tone="alert" duration={6000}>
-            {STAGE_LOAD_ERROR_TEXT}
-          </Toast>
         </>
       ) : (
       <>
@@ -2947,9 +2786,9 @@ export default function App() {
       <Toast open={unfinishedSongs.length > 0} onClose={dismissUnfinishedSongs} playing={isPlaying || isCountingIn} tone="alert" duration={8000}>
         {unfinishedSongText(unfinishedSongs)}
       </Toast>
-      {/* A música nova grande demais pro aparelho com pouca memória (T5), pedida pelo importar ou pela
-          separação: não entrou, e a frase aparece em âmbar no alto (a Biblioteca mostra na janela dela). */}
-      <Toast open={tooBigSongs.length > 0 || tooBigOpen} onClose={() => { dismissTooBigSongs(); setTooBigOpen(false) }} playing={isPlaying || isCountingIn} tone="alert" duration={8000}>
+      {/* A música nova grande demais pro aparelho com pouca memória (T5), pedida pelo importar: não entrou, e
+          a frase aparece em âmbar no alto (a Biblioteca e a Separação mostram na janela delas). */}
+      <Toast open={tooBigSongs.length > 0} onClose={dismissTooBigSongs} playing={isPlaying || isCountingIn} tone="alert" duration={8000}>
         {TOO_BIG_NOTE}
       </Toast>
 

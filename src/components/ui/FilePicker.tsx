@@ -3,6 +3,7 @@ import type React from 'react'
 import { Button } from './Button'
 import type { ButtonTone } from './Button'
 import { cx } from './cx'
+import { acceptsFile } from './fileAccept'
 
 export interface FilePickerProps {
   /** Texto do botão (ex.: "Carregar áudio"). */
@@ -28,15 +29,6 @@ export interface FilePickerProps {
   className?: string
 }
 
-/** O arquivo passa no `accept` (extensões como ".mp3", tipos como "audio/*" ou "image/png")? */
-function accepts(accept: string | undefined, file: File): boolean {
-  const rules = (accept ?? '').split(',').map((r) => r.trim().toLowerCase()).filter(Boolean)
-  if (rules.length === 0) return true
-  const name = file.name.toLowerCase()
-  const type = (file.type || '').toLowerCase()
-  return rules.some((r) => (r.startsWith('.') ? name.endsWith(r) : r.endsWith('/*') ? type.startsWith(r.slice(0, -1)) : type === r))
-}
-
 // A borda tracejada e o fundo saem do estado (parado x arrastando por cima), pra variação não disputar com a base.
 const ZONE = 'flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-ps-lg transition-colors duration-150 motion-reduce:transition-none'
 const ZONE_IDLE = 'border border-dashed border-ps-line-2 p-3'
@@ -54,8 +46,8 @@ export function FilePicker({
   const helpId = useId()
 
   const take = (all: File[]) => {
-    const ok = all.filter((f) => accepts(accept, f))
-    const rejected = all.filter((f) => !accepts(accept, f))
+    const ok = all.filter((f) => acceptsFile(accept, f))
+    const rejected = all.filter((f) => !acceptsFile(accept, f))
     const chosen = multiple ? ok : ok.slice(0, 1)
     if (chosen.length > 0) onFiles(chosen)
     if (rejected.length > 0) onReject?.(rejected)

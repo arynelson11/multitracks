@@ -6,6 +6,7 @@ import {
   renderVoiceGuideWav, stemColor, voiceSourceTrack, type MonoSource,
 } from './voiceGuide'
 import { FAMILY_COLOR } from '../channelNames'
+import { trackColor } from './tracks'
 
 const TRAVESSAO = String.fromCharCode(0x2014)
 
@@ -31,10 +32,11 @@ describe('voiceGuide', () => {
     expect(stemColor({ id: 'other', color: '#fbbf24' })).toBe('#fbbf24')
   })
 
-  it('o Separador gera a voz guia na cor da família Guia (nenhum âmbar fixo no código)', () => {
-    const studio = readFileSync(join(process.cwd(), 'src/components/SeparatorStudio.tsx'), 'utf8')
-    expect(studio).not.toMatch(/#fbbf24/i)
-    expect(studio).toMatch(/id: 'voiceguide', name: 'Voz Guia', url, color: FAMILY_COLOR\.guia/)
+  it('a voz guia nasce na cor da família Guia (nenhum âmbar fixo no código)', () => {
+    expect(trackColor({ id: 'voiceguide', name: 'Voz Guia' })).toBe(FAMILY_COLOR.guia)
+    for (const file of ['src/hooks/separation/useSeparationTracks.ts', 'src/hooks/separation/useSeparationGuide.ts', 'src/components/SeparatorStudio.tsx']) {
+      expect(readFileSync(join(process.cwd(), file), 'utf8'), file).not.toMatch(/#fbbf24/i)
+    }
   })
 
   it('formatCueTime e parseCueTime', () => {
@@ -150,9 +152,9 @@ describe('voiceGuide', () => {
     expect(voiceSourceTrack([{ id: 'metronome', name: 'Metrônomo' }, { id: 'x', name: 'Click gerado' }])).toBeUndefined()
   })
 
-  it('o SeparatorStudio não define mais o catálogo nem o WAV (importa de voiceGuide.ts)', () => {
-    const src = readFileSync(join(process.cwd(), 'src/components/SeparatorStudio.tsx'), 'utf8')
+  it('a sessão da Separação não define o catálogo nem o WAV (importa de voiceGuide.ts)', () => {
+    const src = readFileSync(join(process.cwd(), 'src/hooks/separation/useSeparationGuide.ts'), 'utf8')
     expect(src).not.toMatch(/const GUIDE_SECTIONS|const GUIDE_DYNAMICS|function float32ToWav|function guideUrl|function formatCueTime/)
-    expect(src).toMatch(/from '\.\.\/lib\/separation\/voiceGuide'/)
+    expect(src).toMatch(/lib\/separation\/voiceGuide'/)
   })
 })

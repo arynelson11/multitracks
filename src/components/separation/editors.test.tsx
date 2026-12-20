@@ -2,7 +2,7 @@
 import type React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { GUIDE_DYNAMICS, GUIDE_SECTIONS } from '../../lib/separation/voiceGuide'
 import { oldLanguageClasses } from '../../test/psLanguage'
@@ -288,23 +288,18 @@ describe('BpmClickEditor: combinação de som e subdivisão sem arquivo', () => 
     expect((screen.getByRole('radio', { name: '1/16' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
-  it('o painel do palco e o Separador trocam o som pelo changeClickSelection (a subdivisão vai pra disponível)', () => {
-    for (const file of ['src/hooks/useStageSeparation.ts', 'src/components/SeparatorStudio.tsx']) {
-      const src = readFileSync(join(process.cwd(), file), 'utf8')
-      expect(src, file).toMatch(/changeClickSelection\(/)
-      expect(src, file).not.toMatch(/\{ \.\.\.(live\.current\.)?clickSel, \.\.\.(p|partial) \}/)
-    }
+  it('a sessão da Separação troca o som pelo changeClickSelection (a subdivisão vai pra disponível)', () => {
+    const src = readFileSync(join(process.cwd(), 'src/hooks/separation/useSeparationClick.ts'), 'utf8')
+    expect(src).toMatch(/changeClickSelection\(/)
   })
 })
 
-describe('as três peças no Separador', () => {
-  it('o Separador abre as três no StageDialog e nenhum alert sobrou nessas ferramentas', () => {
-    const src = readFileSync(join(process.cwd(), 'src/components/SeparatorStudio.tsx'), 'utf8')
-    expect(src).toMatch(/<BpmClickEditor[\s>]/)
-    expect(src).toMatch(/<VoiceGuideEditor[\s>]/)
-    expect(src).toMatch(/<CloudSaveForm[\s>]/)
-    expect(src.match(/<StageDialog[\s>]/g)?.length ?? 0).toBeGreaterThanOrEqual(3)
-    expect(src).not.toMatch(/alert\('Adicione marcadores|alert\('Erro ao gerar canal|alert\("Preencha|alert\("Erro ao salvar|alert\('Não deu pra gerar o click|alert\('Não foi possível analisar/)
+describe('as três peças', () => {
+  it('nenhum alert nas ferramentas da Separação: as frases aparecem na tela', () => {
+    const dir = join(process.cwd(), 'src/hooks/separation')
+    for (const file of readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.includes('.test.'))) {
+      expect(readFileSync(join(dir, file), 'utf8'), file).not.toMatch(/\balert\(/)
+    }
   })
 
   it('nenhum texto com travessão nem classe do visual antigo nas três peças', () => {

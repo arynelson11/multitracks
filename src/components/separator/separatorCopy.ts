@@ -6,16 +6,16 @@ import { friendlyReason } from '../separation/toolsCopy'
 
 export const HOME_COPY = {
   back: 'Voltar',
-  title: 'Separador IA',
-  subtitle: 'Motor de Separação Multi-faixa Profissional',
-  upload: 'Carregar áudio & iniciar',
-  uploadHelp: 'MP3, WAV ou AAC',
-  library: 'Minhas separações',
+  area: 'Separação',
+  title: 'Minhas separações',
+  upload: 'SEPARAR UMA MÚSICA',
+  formats: 'MP3, WAV ou AAC.',
+  dropHint: ' Dá pra soltar o arquivo em qualquer lugar desta tela.',
+  drop: 'Solte a música pra separar',
   untitled: 'Sem título',
   emptyTitle: 'Nenhuma separação salva ainda.',
   emptyBody: 'Faça sua primeira separação e ela aparecerá aqui automaticamente.',
   loading: 'Carregando as separações',
-  open: 'Abrir',
   notAudio: 'Esse arquivo não é de áudio.',
 } as const
 
@@ -57,19 +57,14 @@ export const PROGRESS_COPY = {
   startError: 'Não deu pra começar a separação. Tente de novo.',
   engineError: 'A separação não deu certo. Tente de novo.',
   noOutput: 'A separação não devolveu as faixas. Tente de novo.',
-  retry: 'Tentar de novo',
-  openHere: 'Abrir aqui no Separador',
-  back: 'Voltar',
 } as const
 
-/** Tom (fora o "C", que é o padrão sem valor), BPM (fora o "120") e "N faixas", na regra de hoje. */
-export function separationMeta(sep: Pick<SavedSeparation, 'songKey' | 'bpm' | 'stems'>): string[] {
-  const out: string[] = []
-  if (sep.songKey && sep.songKey !== 'C') out.push(sep.songKey)
-  if (sep.bpm && sep.bpm !== '120') out.push(`${sep.bpm} BPM`)
-  out.push(`${sep.stems.length} faixas`)
-  return out
+/** "72 BPM, G": o BPM fora do 120 e o tom fora do "C", que são o padrão sem valor da separação. */
+export function separationMusic(sep: Pick<SavedSeparation, 'songKey' | 'bpm'>): string {
+  return [sep.bpm && sep.bpm !== '120' ? `${sep.bpm} BPM` : '', sep.songKey && sep.songKey !== 'C' ? sep.songKey : ''].filter(Boolean).join(', ')
 }
+
+export const trackCount = (n: number): string => (n === 1 ? '1 faixa' : `${n} faixas`)
 
 /** A data do cartão, como hoje ("05 de nov."). */
 export function separationDate(createdAt: number): string {
@@ -142,8 +137,3 @@ export function laneFloor(width: number, height: number): number {
   if (height <= 560) return 112
   return 132
 }
-
-export const OPENING_COPY = {
-  title: 'Abrindo no palco',
-  detail: (done: number, total: number) => `Baixando as faixas (${done} de ${total})`,
-} as const

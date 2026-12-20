@@ -122,9 +122,9 @@ describe('separatorClick', () => {
     expect(good.info + bad.info).not.toContain(TRAVESSAO)
   })
 
-  it('o Separador não decide a grade sozinho (as contas moram aqui)', () => {
-    const sep = readFileSync(join(process.cwd(), 'src/components/SeparatorStudio.tsx'), 'utf8')
-    expect(sep).not.toMatch(/separatorGridUsable\(|const BEATS_PER_BAR|const getTempoName|s\.id === 'drums'|Math\.max\(-500/)
-    expect(sep).toMatch(/from '\.\.\/lib\/separation\/separatorClick'/)
+  it('a sessão da Separação não refaz as contas (elas moram aqui)', () => {
+    const sep = readFileSync(join(process.cwd(), 'src/hooks/separation/useSeparationClick.ts'), 'utf8')
+    expect(sep).not.toMatch(/const BEATS_PER_BAR|const getTempoName|s\.id === 'drums'|Math\.max\(-500/)
+    expect(sep).toMatch(/lib\/separation\/separatorClick'/)
   })
 })

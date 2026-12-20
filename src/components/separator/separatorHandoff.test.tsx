@@ -1,533 +1,505 @@
 // @vitest-environment jsdom
+// O fluxo do Separador (plano de 2026-12-20): da lista e do andamento pra tela da separação, com as
+// regras do plano em volta (cota, tela de limite, Planos, anúncio). A tela dela é uma de mentira, que
+// mostra o que recebeu: as peças de verdade têm os testes delas em separation/studio.
 import type React from 'react'
+import { useEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { OPEN_ERROR_TEXT, OPEN_MISSING_TEXT, OPEN_QUOTA_TEXT, type StageSeparationOpen, type StemStore } from '../../lib/separation/stageHandoff'
-import { FakeAudioContext, resetWaves, savedSeparation } from './separatorTestKit'
+import type { EngineBusy } from '../../lib/livreRules'
+import type { BlockedFeature, SeparationStudioProps, StageLink } from '../separation/studio/contracts'
+import type { TourStep } from '../GuidedTour'
+import { savedSeparation } from './separatorTestKit'
 
 const h = vi.hoisted(() => ({
-  lib: { separations: [] as unknown[], saveSeparation: vi.fn<(d: unknown) => Promise<string | null>>(async () => 'sep_new'), deleteSeparation: vi.fn(), getSeparation: vi.fn(), isLoading: false },
-  livre: { isLivre: false, canOpen: true, requestLimit: vi.fn(), noteSongOpened: vi.fn(), limit: null as string | null, closeLimit: vi.fn() },
-  auth: { isAdmin: true, userPlan: 'essencial_mensal' },
+  lib: { separations: [] as unknown[], saveSeparation: vi.fn<(d: unknown) => Promise<string | null>>(async () => 'sep_new'), deleteSeparation: vi.fn(), isLoading: false },
+  livre: { isLivre: false, canOpen: true, canOpenSong: vi.fn(), requestLimit: vi.fn(), noteSongOpened: vi.fn(), limit: null as string | null, closeLimit: vi.fn(), busy: null as unknown },
+  quota: vi.fn(async () => ({ usage: null as null | { used: number; resetsAt: string }, limit: 50 })),
+  studio: null as unknown,
+  opened: [] as unknown[],
+  tour: null as unknown,
 }))
-vi.mock('wavesurfer.js', async () => (await import('./separatorTestKit')).wavesurferModule())
-vi.mock('../../lib/syncedTrackPlayer', async () => (await import('./separatorTestKit')).syncedPlayerModule())
-vi.mock('../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' }, userPlan: h.auth.userPlan, isAdmin: h.auth.isAdmin, loading: false }) }))
+vi.mock('../separation/studio/SeparationStudio', () => ({
+  SeparationStudio: function FakeStudio(p: SeparationStudioProps) {
+    h.studio = p
+    // Cada montagem é uma separação aberta do zero.
+    useEffect(() => { h.opened.push(p.source.songName) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+    return <div data-separation-studio="">{p.source.songName}{p.ad}</div>
+  },
+}))
+vi.mock('../../hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' }, userPlan: 'essencial_mensal', isAdmin: true, loading: false }) }))
 vi.mock('../../hooks/useSeparationLibrary', () => ({ useSeparationLibrary: () => h.lib }))
 vi.mock('../../hooks/useLivre', () => ({
-  useLivre: () => ({
-    isLivre: h.livre.isLivre, stage: { used: 3, limit: 3 }, canOpenSong: () => h.livre.canOpen, canOpenNewSong: () => h.livre.canOpen,
-    noteSongOpened: h.livre.noteSongOpened, live: { remainingMs: Infinity, limitMs: null }, canStartLive: () => true,
-    limit: h.livre.limit, requestLimit: h.livre.requestLimit, closeLimit: h.livre.closeLimit,
-  }),
+  useLivre: (i: { busy: unknown }) => {
+    h.livre.busy = i.busy
+    return {
+      isLivre: h.livre.isLivre, stage: { used: 3, limit: 3 }, canOpenSong: h.livre.canOpenSong, canOpenNewSong: () => h.livre.canOpen,
+      noteSongOpened: h.livre.noteSongOpened, live: { remainingMs: Infinity, limitMs: null }, canStartLive: () => true,
+      limit: h.livre.limit, requestLimit: h.livre.requestLimit, closeLimit: h.livre.closeLimit,
+    }
+  },
 }))
 vi.mock('../../lib/r2', () => ({ uploadToR2: vi.fn(async () => ({ url: 'https://r2/temp.mp3' })) }))
-// Sem o cliente do Supabase: o contador do mês do Livre (fetchMonthlyQuota) lê nulo e a separação segue.
 vi.mock('../../lib/supabase', () => ({ getAuthHeaders: async () => ({}), supabase: null }))
-vi.mock('../GuidedTour', () => ({ GuidedTour: () => null }))
-// Os Planos abertos ficam marcados na página (pra provar que nunca abrem atrás de uma janela), com o fechar deles.
+vi.mock('../../lib/separationUsage', async (orig) => ({ ...(await orig<typeof import('../../lib/separationUsage')>()), fetchMonthlyQuota: h.quota }))
+vi.mock('../GuidedTour', () => ({ GuidedTour: (p: { steps: TourStep[]; onClose(): void }) => { h.tour = p.steps; return <button type="button" onClick={p.onClose}>Fechar o tour</button> } }))
+// Os Planos abertos ficam marcados na página, com o fechar deles.
 vi.mock('../PricingModal', () => ({
   PricingModal: ({ isOpen, onClose, hideOffer }: { isOpen: boolean; onClose(): void; hideOffer?: boolean }) => (isOpen ? (
     <div data-pricing-open="" data-hide-offer={String(!!hideOffer)}><button type="button" onClick={onClose}>Fechar os planos</button></div>
   ) : null),
 }))
-vi.mock('../livre/AdSlot', () => ({ AdSlot: () => null }))
+vi.mock('../livre/AdSlot', () => ({ AdSlot: (p: { placement: string; quiet: boolean; justSeparated?: boolean; onCta(): void }) => <button type="button" data-ad={p.placement} data-quiet={String(p.quiet)} data-just={String(!!p.justSeparated)} onClick={p.onCta}>Conhecer o Pro</button> }))
 // A tela de limite só aparece com o limite pedido (h.livre.limit); o "Ver os planos" dela chama o onSeePlans.
 vi.mock('../livre/LimitGate', () => ({ LimitGate: (p: { onSeePlans(): void }) => <button type="button" onClick={p.onSeePlans}>Ver os planos</button> }))
 
+import { uploadToR2 } from '../../lib/r2'
 import { SeparatorStudio } from '../SeparatorStudio'
 
+type Props = React.ComponentProps<typeof SeparatorStudio>
 type FetchFn = (url: string) => Promise<unknown>
 let route: FetchFn
 const okJson = (body: unknown) => ({ ok: true, status: 200, json: async () => body })
-const okAudio = (name: string) => ({ ok: true, status: 200, blob: async () => new Blob([name], { type: 'audio/wav' }) })
+const PARADO: EngineBusy = { isPlaying: false, isCountingIn: false }
+/** O serviço de separação de mentira: aceita, termina na primeira consulta e o R2 guarda cada faixa. */
+const separa: FetchFn = async (url) => {
+  if (url.includes('/api/separate-audio')) return okJson({ prediction: { id: 'p1', status: 'starting' } })
+  if (url.includes('/api/check-separation')) return okJson({ prediction: { status: 'succeeded', output: { vocals: 'https://ia/v.wav', drums: 'https://ia/d.wav' } } })
+  if (url.includes('/api/upload-stem-from-url')) return okJson({ url: `https://r2/guardada_${++hosted}.wav` })
+  throw new Error(`sem rota: ${url}`)
+}
+let hosted = 0
 
 beforeEach(() => {
-  resetWaves()
   h.lib.saveSeparation.mockReset()
   h.lib.saveSeparation.mockResolvedValue('sep_new')
   h.lib.separations = []
   h.livre.isLivre = false
   h.livre.canOpen = true
+  h.livre.canOpenSong.mockReset()
+  h.livre.canOpenSong.mockImplementation(() => h.livre.canOpen)
   h.livre.requestLimit.mockReset()
   h.livre.noteSongOpened.mockReset()
   h.livre.limit = null
   h.livre.closeLimit.mockReset()
-  h.auth.isAdmin = true
-  h.auth.userPlan = 'essencial_mensal'
+  vi.mocked(uploadToR2).mockClear()
+  h.quota.mockReset()
+  h.quota.mockResolvedValue({ usage: null, limit: 50 })
+  h.studio = null
+  h.opened = []
+  h.tour = null
+  hosted = 0
   localStorage.setItem('sep_tour_seen', '1')
-  ;(window as unknown as { AudioContext: unknown }).AudioContext = FakeAudioContext
-  window.requestAnimationFrame = ((cb: FrameRequestCallback) => setTimeout(() => cb(0), 16) as unknown as number)
-  window.cancelAnimationFrame = ((id: number) => clearTimeout(id)) as typeof window.cancelAnimationFrame
-  route = async (url: string) => okAudio(url)
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => null)
+  route = separa
   vi.stubGlobal('fetch', vi.fn((url: string) => route(String(url))))
 })
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
-const flush = async (ms = 0) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)) }) }
+const PAGO: Partial<Props> = { userPlan: 'essencial_mensal', isAdmin: false }
+const LIVRE: Partial<Props> = { userPlan: 'free', isAdmin: false }
+const livre = () => { h.livre.isLivre = true }
 
-// O aparelho falso (Ruling SEP-memoria, manutenção 2026-11-27): as faixas descem direto pra ele.
-let disk: Map<string, File>
-let stemStore: StemStore & { put: ReturnType<typeof vi.fn>; discard: ReturnType<typeof vi.fn> }
-beforeEach(() => {
-  disk = new Map()
-  let n = 0
-  stemStore = {
-    put: vi.fn(async (file: File) => { const id = `st${++n}`; disk.set(id, file); return id }),
-    discard: vi.fn(async (ids: readonly string[]) => { for (const id of ids) disk.delete(id) }),
-  }
-})
-
-function mount(over: Partial<React.ComponentProps<typeof SeparatorStudio>> = {}) {
-  const onOpenOnStage = vi.fn<(o: StageSeparationOpen) => void>()
-  // A conta, o plano e o papel vêm do App (1b, sem useAuth no Separador); o mock do useAuth fica pros Planos.
-  const utils = render(<SeparatorStudio onClose={vi.fn()} stageBusy={{ isPlaying: false, isCountingIn: false }} userId="u1" userPlan={h.auth.userPlan} isAdmin={h.auth.isAdmin} stageAvailable onOpenOnStage={onOpenOnStage} stemStore={stemStore} {...over} />)
-  return { onOpenOnStage, ...utils }
+function mount(over: Partial<Props> = {}) {
+  let props: Props = { onClose: vi.fn(), stageBusy: PARADO, userId: 'u1', userPlan: 'essencial_mensal', isAdmin: true, stage: null, ...over }
+  const view = render(<SeparatorStudio {...props} />)
+  return { ...view, props, set: (patch: Partial<Props>) => { props = { ...props, ...patch }; view.rerender(<SeparatorStudio {...props} />) } }
 }
 
-/** Separa um arquivo de verdade pelo fluxo do Separador, com a IA respondendo pelo fetch falso. */
-async function separateNew() {
+const studio = () => h.studio as SeparationStudioProps
+const naTela = () => document.querySelector('[data-separation-studio]')
+const naLista = () => document.querySelector('[data-separator-home]')
+const planos = () => document.querySelector('[data-pricing-open]')
+const abre = (id = 'sep_1') => fireEvent.click(document.querySelector(`[data-separation-id="${id}"]`)!)
+const bloqueia = (f: BlockedFeature) => act(() => { studio().onBlocked(f) })
+const tempo = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+
+/** Escolhe o arquivo e o número de faixas; a separação anda com o relógio de mentira. */
+async function comeca(faixas: RegExp = /Vocais, Instrumental/) {
   vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 5 })
-  route = async (url: string) => {
-    if (url.includes('/api/separate-audio')) return okJson({ prediction: { id: 'p1', status: 'starting' } })
-    if (url.includes('/api/check-separation')) return okJson({ prediction: { status: 'succeeded', output: { vocals: 'https://ia/v.wav', drums: 'https://ia/d.wav' } } })
-    if (url.includes('/api/upload-stem-from-url')) return okJson({ url: `https://r2/hosted_${Math.random().toString(36).slice(2, 6)}.wav` })
-    return okAudio(url)
-  }
   const input = document.querySelector('input[type="file"]') as HTMLInputElement
   fireEvent.change(input, { target: { files: [new File(['a'], 'Louvor Novo.mp3', { type: 'audio/mpeg' })] } })
-  fireEvent.click(screen.getByRole('button', { name: /Vocais, Instrumental/ }))
-  await act(async () => { await vi.advanceTimersByTimeAsync(4500) })
-  await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+  fireEvent.click(screen.getByRole('button', { name: faixas }))
+  await tempo(50)
+}
+async function separaUma(faixas?: RegExp) {
+  await comeca(faixas)
+  await tempo(4500)
+  await tempo(100)
 }
 
-describe('Separador entregando a separação pro palco', () => {
-  it('separação nova com o palco disponível baixa as faixas e chama onOpenOnStage com justSeparated', async () => {
-    const { onOpenOnStage } = mount()
-    await separateNew()
+describe('a separação abre na tela dela, nunca no palco', () => {
+  it('terminou de separar: grava e abre na tela dela, com os nomes de agora e o endereço guardado no R2', async () => {
+    const stage: StageLink = { has: vi.fn(() => false), send: vi.fn(), update: vi.fn(), open: vi.fn() }
+    mount({ stage })
+    await separaUma()
+    expect(naTela()).toBeTruthy()
+    expect(naLista()).toBeNull()
     expect(h.lib.saveSeparation).toHaveBeenCalledTimes(1)
-    expect(onOpenOnStage).toHaveBeenCalledTimes(1)
-    const o = onOpenOnStage.mock.calls[0][0]
-    expect(o.justSeparated).toBe(true)
-    expect(o.sep).toMatchObject({ id: 'sep_new', songName: 'Louvor Novo' })
-    expect(typeof o.sep.createdAt).toBe('number')
-    // Só a id e o nome vão pro App: as faixas já estão no aparelho.
-    expect(o.stems?.map((st) => st.name)).toEqual(['Vocais.wav', 'Bateria.wav'])
-    expect(o.stems?.map((st) => disk.get(st.id)?.name)).toEqual(['Vocais.wav', 'Bateria.wav'])
-    // O player de reserva nunca apareceu.
-    expect(document.querySelector('[data-separator-player]')).toBeNull()
+    const gravada = h.lib.saveSeparation.mock.calls[0][0] as { createdAt: number }
+    const faixas = [
+      { id: 'vocals', name: 'Voz', url: 'https://r2/guardada_1.wav', color: '#06b6d4' },
+      { id: 'drums', name: 'Bateria', url: 'https://r2/guardada_2.wav', color: '#d6b08a' },
+    ].map((s) => ({ ...s, color: expect.stringMatching(/^#[0-9a-f]{6}$/i) }))
+    expect(gravada).toEqual({ songName: 'Louvor Novo', artist: '', bpm: '120', songKey: 'C', createdAt: expect.any(Number), stems: faixas, voiceCues: [] })
+    // A mesma que foi gravada, com a id e a data dela (no Livre a data decide se é deste mês).
+    expect(studio().source).toEqual({ ...gravada, id: 'sep_new' })
+    expect(studio().stage).toBe(stage)
+    expect(stage.send).not.toHaveBeenCalled()
+    expect(stage.open).not.toHaveBeenCalled()
   })
 
-  it('separação nova sem registro salvo abre no player do Separador', async () => {
-    h.lib.saveSeparation.mockResolvedValue(null)
-    const { onOpenOnStage } = mount()
-    await separateNew()
-    expect(onOpenOnStage).not.toHaveBeenCalled()
-    expect(document.querySelector('[data-separator-player]')).toBeTruthy()
+  it('a que não gravou abre mesmo assim, sem id: quem tenta gravar de novo é a tela dela', async () => {
+    for (const falha of [() => h.lib.saveSeparation.mockResolvedValue(null), () => h.lib.saveSeparation.mockRejectedValue(new Error('sem rede'))]) {
+      falha()
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const { unmount } = mount()
+      await separaUma()
+      expect(studio().source).toMatchObject({ id: null, songName: 'Louvor Novo' })
+      // Ela grava pela mesma biblioteca.
+      expect(studio().saveSeparation).toBe(h.lib.saveSeparation)
+      unmount()
+      vi.useRealTimers()
+    }
   })
 
-  it('sem stageAvailable a separação abre no player do Separador, como hoje', async () => {
-    h.lib.separations = [savedSeparation()]
-    const { onOpenOnStage } = mount({ stageAvailable: false })
-    fireEvent.click(document.querySelector('[data-separation-id="sep_1"]')!)
-    await flush(5)
-    expect(onOpenOnStage).not.toHaveBeenCalled()
-    expect(document.querySelector('[data-separator-player]')).toBeTruthy()
+  it('a faixa que não foi guardada no R2 fica com o endereço do motor, e a separação abre', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    let copias = 0
+    route = async (url) => (url.includes('upload-stem-from-url') && ++copias === 1 ? { ok: false, status: 500 } : separa(url))
+    mount()
+    await separaUma()
+    expect(studio().source.stems.map((s) => s.url)).toEqual(['https://ia/v.wav', 'https://r2/guardada_1.wav'])
   })
 
-  it('separação já no repertório: onOpenOnStage com stems nulo e o App só pula', async () => {
+  it('pela lista também, esteja ela no repertório ou não e com o palco tocando ou parado; nada é baixado', () => {
     const sep = savedSeparation()
     h.lib.separations = [sep]
-    const fetchSpy = vi.mocked(fetch)
-    const { onOpenOnStage } = mount({ stageSeparationIds: new Set(['sep_1']) })
-    fetchSpy.mockClear()
-    fireEvent.click(document.querySelector('[data-separation-id="sep_1"]')!)
-    expect(onOpenOnStage).toHaveBeenCalledWith({ sep, stems: null, justSeparated: false })
-    expect(fetchSpy).not.toHaveBeenCalled()
-    expect(stemStore.put).not.toHaveBeenCalled()
+    const stage: StageLink = { has: () => true, send: vi.fn(), update: vi.fn(), open: vi.fn() }
+    mount({ stage, stageBusy: { isPlaying: true, isCountingIn: false } })
+    abre()
+    expect(naTela()).toBeTruthy()
+    expect(studio().source).toBe(sep)
+    expect(stage.open).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
   })
 
-  it('reabrir de Minhas separações baixa as faixas remotas e entrega sem justSeparated', async () => {
-    h.lib.separations = [savedSeparation()]
-    const { onOpenOnStage } = mount()
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir' }))
-    expect(screen.getByText('Abrindo no palco')).toBeTruthy()
-    await flush(5)
-    expect(onOpenOnStage).toHaveBeenCalledTimes(1)
-    expect(onOpenOnStage.mock.calls[0][0].justSeparated).toBe(false)
-    expect(onOpenOnStage.mock.calls[0][0].stems).toHaveLength(3)
-    expect(disk.size).toBe(3)
-  })
-
-  it('erro ao baixar mostra a frase e Tentar de novo, sem chamar onOpenOnStage', async () => {
-    h.lib.separations = [savedSeparation()]
-    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
-    let n = 0
-    route = async (url: string) => { if (++n === 2) throw new TypeError('Failed to fetch'); return okAudio(url) }
-    const { onOpenOnStage } = mount()
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir' }))
-    await flush(5)
-    expect(screen.getByRole('alert').textContent).toBe(OPEN_ERROR_TEXT)
-    expect(onOpenOnStage).not.toHaveBeenCalled()
-    expect(alertSpy).not.toHaveBeenCalled()
-    // Tudo ou nada: a faixa que já tinha descido sai do aparelho.
-    expect(stemStore.discard).toHaveBeenCalledWith(['st1'])
-    expect(disk.size).toBe(0)
-    route = async (url: string) => okAudio(url)
-    fireEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }))
-    await flush(5)
-    expect(onOpenOnStage).toHaveBeenCalledTimes(1)
-  })
-
-  it('M2: disco cheio ao gravar a faixa mostra a frase do espaço e o Abrir aqui no Separador', async () => {
-    h.lib.separations = [savedSeparation()]
-    stemStore.put.mockImplementationOnce(async (file: File) => { disk.set('st1', file); return 'st1' })
-    stemStore.put.mockImplementationOnce(async () => { throw new DOMException('cheio', 'QuotaExceededError') })
-    const { onOpenOnStage } = mount()
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir' }))
-    await flush(5)
-    expect(screen.getByRole('alert').textContent).toBe(OPEN_QUOTA_TEXT)
-    expect(screen.getByRole('button', { name: 'Abrir aqui no Separador' })).toBeTruthy()
-    expect(onOpenOnStage).not.toHaveBeenCalled()
-    expect(disk.size).toBe(0)
-  })
-
-  it('M3: tirar as faixas que falha não vira erro solto (fica no console)', async () => {
-    h.lib.separations = [savedSeparation()]
-    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
-    // O descarte devolve uma promessa que anota se alguém tratou a falha (o .catch do Separador). Sem o
-    // .catch, ninguém trata: o ouvinte de unhandledRejection não pega nada neste ambiente (re-revisão).
-    let tratada = false
-    const falha = new DOMException('disco', 'UnknownError')
-    const descarte = {
-      then: (_ok?: (v: void) => unknown, erro?: (e: unknown) => unknown) => { if (erro) { tratada = true; erro(falha) } return Promise.resolve() },
-      catch: (erro: (e: unknown) => unknown) => { tratada = true; erro(falha); return Promise.resolve() },
-    }
-    stemStore.discard.mockReturnValue(descarte as unknown as Promise<void>)
-    try {
-      // Sem quem receba no palco, as faixas que desceram saem pelo descarte do Separador.
-      mount({ onOpenOnStage: undefined })
-      fireEvent.click(screen.getByRole('button', { name: 'Abrir' }))
-      await flush(20)
-      expect(stemStore.discard).toHaveBeenCalledWith(['st1', 'st2', 'st3'])
-      expect(tratada).toBe(true)
-      expect(err.mock.calls.some((c) => c.some((x) => x === falha))).toBe(true)
-    } finally {
-      err.mockRestore()
-    }
-  })
-
-  it('Voltar no meio de baixar cancela', async () => {
-    h.lib.separations = [savedSeparation()]
-    // A 1ª faixa desce e grava; a 2ª fica presa até o Voltar.
-    let release!: () => void
-    let n = 0
-    route = (url: string) => (++n === 1 ? Promise.resolve(okAudio(url)) : new Promise((resolve) => { release = () => resolve(okAudio(url)) }))
-    const { onOpenOnStage } = mount()
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir' }))
-    await flush(5)
-    expect(stemStore.put).toHaveBeenCalledTimes(1)
-    expect(disk.size).toBe(1)
+  it('Voltar volta pra lista; abrir outra é uma tela nova', () => {
+    h.lib.separations = [savedSeparation(), savedSeparation({ id: 'sep_2', songName: 'Outra' })]
+    const { props } = mount()
+    abre()
+    act(() => { studio().onPlayingChange(true) })
+    expect(h.livre.busy).toEqual({ isPlaying: true, isCountingIn: false })
+    act(() => { studio().onBack() })
+    expect(naLista()).toBeTruthy()
+    expect(props.onClose).not.toHaveBeenCalled()
+    // O que tocava lá não conta mais.
+    expect(h.livre.busy).toEqual(PARADO)
+    abre('sep_2')
+    expect(h.opened).toEqual(['Grande é o Senhor', 'Outra'])
+    // Na lista, o Voltar sai do Separador.
+    act(() => { studio().onBack() })
     fireEvent.click(screen.getByRole('button', { name: 'Voltar' }))
-    expect(document.querySelector('[data-separator-home]')).toBeTruthy()
-    route = async (url: string) => okAudio(url)
-    release()
-    await flush(5)
-    expect(onOpenOnStage).not.toHaveBeenCalled()
-    // O que desceu antes do Voltar não fica no aparelho.
-    expect(stemStore.discard).toHaveBeenCalledWith(['st1'])
-    expect(disk.size).toBe(0)
+    expect(props.onClose).toHaveBeenCalledTimes(1)
   })
 
-  it('sem onde gravar as faixas (stemStore), a separação abre no player do Separador', async () => {
+  it('tocar aqui ou no palco atrás: os dois contam pra tela de limite, e a pré-contagem do palco também', () => {
     h.lib.separations = [savedSeparation()]
-    const { onOpenOnStage } = mount({ stemStore: undefined })
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir' }))
-    await flush(5)
-    expect(onOpenOnStage).not.toHaveBeenCalled()
-    expect(document.querySelector('[data-separator-player]')).toBeTruthy()
-  })
-
-  it('abrir no palco não grava a separação com faixas vazias', async () => {
-    h.lib.separations = [savedSeparation()]
-    const { onOpenOnStage, unmount } = mount()
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir' }))
-    await flush(5)
-    expect(onOpenOnStage).toHaveBeenCalled()
-    unmount()
-    await flush(900)
-    for (const [data] of h.lib.saveSeparation.mock.calls) expect((data as { stems: unknown[] }).stems.length).toBeGreaterThan(0)
-  })
-
-  it('Livre sem vaga: a tela de limite e nada vai pro palco', async () => {
-    h.auth.isAdmin = false
-    h.auth.userPlan = 'free'
-    h.livre.isLivre = true
-    h.livre.canOpen = false
-    h.lib.separations = [savedSeparation({ createdAt: Date.UTC(2026, 8, 1) })]
-    const { onOpenOnStage } = mount()
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir' }))
-    await flush(5)
-    expect(h.livre.requestLimit).toHaveBeenCalledWith('stage-songs')
-    expect(onOpenOnStage).not.toHaveBeenCalled()
-    h.auth.userPlan = 'essencial_mensal'
+    const { set } = mount()
+    abre()
+    set({ stageBusy: { isPlaying: true, isCountingIn: false } })
+    expect(h.livre.busy).toEqual({ isPlaying: true, isCountingIn: false })
+    set({ stageBusy: { isPlaying: false, isCountingIn: true } })
+    expect(h.livre.busy).toEqual({ isPlaying: false, isCountingIn: true })
+    act(() => { studio().onPlayingChange(true) })
+    expect(h.livre.busy).toEqual({ isPlaying: true, isCountingIn: true })
   })
 })
 
-describe('Separador de reserva: Livre, Planos e o caminho que sobra (revisão sep-2)', () => {
-  const livreUser = () => { h.auth.isAdmin = false; h.auth.userPlan = 'free'; h.livre.isLivre = true }
-  const openReserve = async (sep = savedSeparation()) => {
-    h.lib.separations = [sep]
-    const utils = mount({ stageAvailable: false })
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir' }))
-    await flush(5)
-    expect(document.querySelector('[data-separator-player]')).toBeTruthy()
-    return utils
-  }
+describe('Livre: as 3 músicas do mês e o anúncio', () => {
+  const OUTRO_MES = Date.UTC(2026, 8, 1)
 
-  it('sep-2 I1: no Livre, Exportar abre a tela de limite download, nunca o formulário nem os Planos por baixo', async () => {
-    livreUser()
-    await openReserve()
-    fireEvent.click(screen.getByRole('button', { name: 'Exportar' }))
-    expect(h.livre.requestLimit).toHaveBeenCalledWith('download')
-    expect(screen.queryByRole('dialog', { name: 'Publicar na Nuvem' })).toBeNull()
-    expect(document.querySelector('[data-pricing-open]')).toBeNull()
+  it('separação de mês anterior conta ao abrir; a deste mês abre de graça', () => {
+    livre()
+    h.lib.separations = [savedSeparation({ createdAt: OUTRO_MES }), savedSeparation({ id: 'sep_2', createdAt: Date.now() })]
+    mount(LIVRE)
+    abre()
+    expect(h.livre.canOpenSong).toHaveBeenCalledWith('sep:sep_1', { freeThisMonth: false })
+    expect(h.livre.noteSongOpened).toHaveBeenCalledTimes(1)
+    expect(h.livre.noteSongOpened).toHaveBeenCalledWith('sep:sep_1', { freeThisMonth: false })
+    act(() => { studio().onBack() })
+    abre('sep_2')
+    expect(h.livre.noteSongOpened).toHaveBeenLastCalledWith('sep:sep_2', { freeThisMonth: true })
   })
 
-  it('sep-2 I1: quem paga continua abrindo o formulário de publicar pelo Exportar', async () => {
-    h.auth.isAdmin = false
-    await openReserve()
-    fireEvent.click(screen.getByRole('button', { name: 'Exportar' }))
-    expect(screen.getByRole('dialog', { name: 'Publicar na Nuvem' })).toBeTruthy()
+  it('sem vaga: a tela das músicas do mês, a lista fica e nada é contado', () => {
+    livre()
+    h.livre.canOpen = false
+    h.lib.separations = [savedSeparation({ createdAt: OUTRO_MES })]
+    mount(LIVRE)
+    abre()
+    expect(h.livre.requestLimit).toHaveBeenCalledWith('stage-songs')
+    expect(naLista()).toBeTruthy()
+    expect(naTela()).toBeNull()
+    expect(h.livre.noteSongOpened).not.toHaveBeenCalled()
+  })
+
+  it('quem paga não passa pela conta', () => {
+    h.livre.canOpen = false
+    h.lib.separations = [savedSeparation({ createdAt: OUTRO_MES })]
+    mount(PAGO)
+    abre()
+    expect(naTela()).toBeTruthy()
+    expect(h.livre.noteSongOpened).not.toHaveBeenCalled()
+  })
+
+  it('o anúncio do fim: só no Livre, logo depois de separar, e some ao abrir outra; "Conhecer o Pro" abre os Planos aqui', async () => {
+    livre()
+    h.lib.separations = [savedSeparation()]
+    const { set } = mount(LIVRE)
+    await separaUma(/Vocais, Bateria, Baixo, Outros/)
+    // Acabou de separar: é deste mês, abre sem contar.
+    expect(h.livre.noteSongOpened).not.toHaveBeenCalled()
+    const ad = document.querySelector('[data-separation-studio] [data-ad="separation-done"]') as HTMLElement
+    expect(ad.dataset).toMatchObject({ just: 'true', quiet: 'true' })
+    set({ stageBusy: { isPlaying: true, isCountingIn: false } })
+    expect((document.querySelector('[data-ad]') as HTMLElement).dataset.quiet).toBe('false')
+    set({ stageBusy: PARADO })
+    fireEvent.click(screen.getByRole('button', { name: 'Conhecer o Pro' }))
+    expect(planos()).toBeTruthy()
+    act(() => { studio().onBack() })
+    abre()
+    expect(studio().ad).toBeUndefined()
+  })
+
+  it('quem paga nunca vê o anúncio', async () => {
+    mount(PAGO)
+    await separaUma()
+    expect(studio().ad).toBeUndefined()
+  })
+})
+
+describe('recurso fora do plano (onBlocked)', () => {
+  const abreCom = (over: Partial<Props>) => { h.lib.separations = [savedSeparation()]; const v = mount(over); abre(); return v }
+
+  it('o que cada conta libera', () => {
+    abreCom(LIVRE)
+    // A voz guia e o BPM pela IA são do Livre também (plans.ts).
+    expect(studio().plan).toEqual({ download: false, cloud: false, voiceGuide: true, bpmDetection: true })
+    cleanup()
+    abreCom(PAGO)
+    expect(studio().plan).toEqual({ download: true, cloud: true, voiceGuide: true, bpmDetection: true })
+    cleanup()
+    abreCom({ userPlan: 'free', isAdmin: true })
+    expect(studio().plan).toEqual({ download: true, cloud: true, voiceGuide: true, bpmDetection: true })
+    expect(studio().isAdmin).toBe(true)
+  })
+
+  it('sep-2 I1: no Livre, baixar e salvar na nuvem pedem a tela de limite, nunca os Planos', () => {
+    livre()
+    abreCom(LIVRE)
+    bloqueia('download')
+    bloqueia('cloud')
+    expect(h.livre.requestLimit.mock.calls).toEqual([['download'], ['download']])
+    expect(planos()).toBeNull()
+  })
+
+  it('quem paga sem o recurso vai direto pros Planos, tocando ou não', () => {
+    abreCom(PAGO)
+    act(() => { studio().onPlayingChange(true) })
+    bloqueia('download')
+    expect(planos()).toBeTruthy()
     expect(h.livre.requestLimit).not.toHaveBeenCalled()
   })
 
-  it('sep-2 M1: com o palco novo, o Separador não conta a separação de mês anterior (quem conta é o palco, na chegada)', async () => {
-    livreUser()
-    h.lib.separations = [savedSeparation({ createdAt: Date.UTC(2026, 8, 1) })]
-    const { onOpenOnStage } = mount()
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir' }))
-    await flush(5)
-    expect(onOpenOnStage).toHaveBeenCalledTimes(1)
-    expect(h.livre.noteSongOpened).not.toHaveBeenCalled()
+  it('voz guia e detectar o BPM no Livre: os Planos esperam a música parar, e tocando não mostram o desconto', () => {
+    livre()
+    const { set } = abreCom(LIVRE)
+    act(() => { studio().onPlayingChange(true) })
+    bloqueia('voiceGuide')
+    expect(planos()).toBeNull()
+    act(() => { studio().onPlayingChange(false) })
+    expect(planos()?.getAttribute('data-hide-offer')).toBe('false')
+    set({ stageBusy: { isPlaying: true, isCountingIn: false } })
+    expect(planos()?.getAttribute('data-hide-offer')).toBe('true')
+    set({ stageBusy: PARADO })
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar os planos' }))
+    bloqueia('bpmDetection')
+    expect(planos()).toBeTruthy()
+    expect(h.livre.requestLimit).not.toHaveBeenCalled()
   })
+})
 
-  it('sep-2 M1: erro ao baixar pro palco não gasta a vaga do Livre', async () => {
-    livreUser()
-    h.lib.separations = [savedSeparation({ createdAt: Date.UTC(2026, 8, 1) })]
-    route = async () => { throw new TypeError('Failed to fetch') }
+describe('a cota do mês', () => {
+  const CHEIA = { usage: { used: 3, resetsAt: '2027-01-01T03:00:00Z' }, limit: 3 }
+  const sem402: FetchFn = async (url) => (url.includes('/api/separate-audio') ? { ok: false, status: 402, json: async () => ({ error: 'Limite do mês atingido.' }) } : separa(url))
+
+  it('o contador lido antes: o Livre vai pra tela de limite, quem paga recebe a data e os Planos; nada sobe', async () => {
+    h.quota.mockResolvedValue(CHEIA)
+    livre()
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    mount(LIVRE)
+    await comeca(/Vocais, Bateria, Baixo, Outros/)
+    expect(h.livre.requestLimit).toHaveBeenCalledWith('separations')
+    expect(alertSpy).not.toHaveBeenCalled()
+    expect(planos()).toBeNull()
+    expect(naLista()).toBeTruthy()
+    cleanup()
+    vi.useRealTimers()
+    h.livre.isLivre = false
+    mount(PAGO)
+    await comeca()
+    expect(alertSpy).toHaveBeenCalledWith('Você já usou as 3 separações deste mês. O contador volta a zero em 01/01/2027.')
+    expect(planos()).toBeTruthy()
+    expect(naLista()).toBeTruthy()
+    expect(uploadToR2).not.toHaveBeenCalled()
+    cleanup()
+    vi.useRealTimers()
+    // Admin não tem cota.
+    h.quota.mockClear()
     mount()
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir' }))
-    await flush(5)
-    fireEvent.click(screen.getByRole('button', { name: 'Voltar' }))
-    expect(h.livre.noteSongOpened).not.toHaveBeenCalled()
+    await separaUma()
+    expect(h.quota).not.toHaveBeenCalled()
+    expect(naTela()).toBeTruthy()
   })
 
-  it('sep-2 M1: no Separador de reserva a separação de mês anterior conta ao abrir, como antes', async () => {
-    livreUser()
-    await openReserve(savedSeparation({ createdAt: Date.UTC(2026, 8, 1) }))
-    expect(h.livre.noteSongOpened).toHaveBeenCalledTimes(1)
+  it('o 402 do servidor: o Livre vai pra tela de limite; quem paga vê a frase na lista e os Planos', async () => {
+    route = sem402
+    livre()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    mount(LIVRE)
+    await comeca(/Vocais, Bateria, Baixo, Outros/)
+    expect(h.livre.requestLimit).toHaveBeenCalledWith('separations')
+    expect(naLista()).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    cleanup()
+    vi.useRealTimers()
+    h.livre.isLivre = false
+    mount(PAGO)
+    await comeca()
+    expect(planos()).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toContain('Limite do mês atingido.')
   })
+})
 
-  it('sep-2 I3: faixa que não baixa: "Abrir aqui no Separador" abre no player de reserva, com a frase de faixa que não existe mais pro 4xx', async () => {
-    h.lib.separations = [savedSeparation()]
-    let n = 0
-    route = async (url: string) => (++n === 2 ? { ok: false, status: 404, blob: async () => new Blob() } : okAudio(url))
-    const { onOpenOnStage } = mount()
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir' }))
-    await flush(5)
-    expect(screen.getByRole('alert').textContent).toBe(OPEN_MISSING_TEXT)
-    expect(OPEN_MISSING_TEXT).not.toBe(OPEN_ERROR_TEXT)
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir aqui no Separador' }))
-    await flush(5)
-    expect(document.querySelector('[data-separator-player]')).toBeTruthy()
-    expect(onOpenOnStage).not.toHaveBeenCalled()
-    expect([...document.querySelectorAll('[data-track-id]')].map((e) => e.getAttribute('data-track-id'))).toEqual(['vocals', 'drums', 'bass'])
-  })
-
-  it('sep-2 I3: sem internet continua a frase da internet, e o Abrir aqui no Separador também está lá', async () => {
-    h.lib.separations = [savedSeparation()]
-    route = async () => { throw new TypeError('Failed to fetch') }
-    mount()
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir' }))
-    await flush(5)
-    expect(screen.getByRole('alert').textContent).toBe(OPEN_ERROR_TEXT)
-    expect(screen.getByRole('button', { name: 'Tentar de novo' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Abrir aqui no Separador' })).toBeTruthy()
-  })
-
-  it('sep-2 I3: no Livre, abrir aqui no Separador uma separação de mês anterior conta nesse momento', async () => {
-    livreUser()
-    h.lib.separations = [savedSeparation({ createdAt: Date.UTC(2026, 8, 1) })]
-    route = async () => { throw new TypeError('Failed to fetch') }
-    mount()
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir' }))
-    await flush(5)
-    expect(h.livre.noteSongOpened).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir aqui no Separador' }))
-    await flush(5)
-    expect(h.livre.noteSongOpened).toHaveBeenCalledTimes(1)
-  })
-
-  it('sep-2 M7: arquivo que não é de áudio na entrada mostra a frase, sem ir pras opções', async () => {
+describe('a entrada, o andamento e os erros', () => {
+  it('sep-2 M7: arquivo que não é de áudio mostra a frase, sem ir pras opções; a próxima música limpa ela', () => {
     mount()
     const input = document.querySelector('input[type="file"]') as HTMLInputElement
     fireEvent.change(input, { target: { files: [new File(['x'], 'cifra.pdf', { type: 'application/pdf' })] } })
     expect(screen.getByRole('alert').textContent).toBe('Esse arquivo não é de áudio.')
-    expect(document.querySelector('[data-separator-home]')).toBeTruthy()
+    expect(naLista()).toBeTruthy()
+    // Solto em cima da lista, vai pras opções.
+    fireEvent.drop(naLista()!, { dataTransfer: { files: [new File(['a'], 'louvor.wav', { type: 'audio/wav' })] } })
+    expect(document.querySelector('[data-separator-options]')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Voltar' }))
+    expect(naLista()).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it('sep-2 M5: o passo 4 do tour de reserva não fala mais do repertório do Multitracks', () => {
-    const src = readFileSync(join(process.cwd(), 'src/components/SeparatorStudio.tsx'), 'utf8')
-    expect(src).not.toMatch(/repertório do Multitracks/)
-    expect(src).toContain('Tudo que você separa fica salvo aqui. Reabra quando quiser e continue de onde parou.')
-  })
-})
-
-// Ruling v1426-faseB-extras (revisão da junção da v1.4.26, fora do escopo): nas telas de espera do
-// Separador ("Abrindo no palco" e "Analisando Frequências") a tela de limite aparecia sem os Planos,
-// e o "Ver os planos" dela não abria nada. Agora as duas têm os Planos, com o hideOffer de sempre.
-describe('Separador: o "Ver os planos" da tela de limite abre os Planos também nas telas de espera', () => {
-  it('na "Abrindo no palco": os Planos abrem, sem o desconto com o palco tocando atrás', async () => {
-    h.livre.isLivre = true
-    h.auth.isAdmin = false
-    h.auth.userPlan = 'free'
-    h.lib.separations = [savedSeparation()]
-    route = () => new Promise(() => {})
-    h.livre.limit = 'download'
-    mount({ stageBusy: { isPlaying: true, isCountingIn: false } })
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir' }))
-    expect(screen.getByText('Abrindo no palco')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Ver os planos' }))
-    expect(h.livre.closeLimit).toHaveBeenCalledTimes(1)
-    const plans = document.querySelector('[data-pricing-open]')
-    expect(plans).toBeTruthy()
-    expect(plans?.getAttribute('data-hide-offer')).toBe('true')
-    expect(screen.getByText('Abrindo no palco')).toBeTruthy()
-  })
-
-  // Revisão da v1.4.26, M3 (v1.4.27, item 10): antes o teste rodava como admin, e o hideOffer falso vinha
-  // de não ser Livre, não da música parada. Agora monta o Livre de verdade (plano free, sem o papel de
-  // admin, a opção de 4 faixas que o Livre tem) e confere os dois casos.
-  // A tela de limite só aparece com a música parada (o useLivre segura o pedido tocando): os Planos
-  // abrem parados e, se o palco começa a tocar atrás, o desconto sai (v1.4.27-fix, item 4, revisão do
-  // motor M5: antes o teste forçava a tela de limite com o palco tocando, o que o app não faz).
-  const PARADO = { isPlaying: false, isCountingIn: false }
-  const livreAnalisando = async () => {
-    h.livre.isLivre = true
-    h.auth.isAdmin = false
-    h.auth.userPlan = 'free'
-    route = async (url: string) => (url.includes('/api/separate-audio') ? new Promise(() => {}) : okAudio(url))
-    h.livre.limit = 'download'
-    const view = mount({ stageBusy: PARADO })
-    const input = document.querySelector('input[type="file"]') as HTMLInputElement
-    fireEvent.change(input, { target: { files: [new File(['a'], 'Louvor Novo.mp3', { type: 'audio/mpeg' })] } })
-    expect(screen.queryByRole('button', { name: /Vocais, Instrumental/ })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: /Vocais, Bateria, Baixo, Outros/ }))
-    await flush(5)
-    expect(screen.getByText('Analisando Frequências')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Ver os planos' }))
-    expect(h.livre.closeLimit).toHaveBeenCalledTimes(1)
-    // Como o useLivre de verdade: a tela de limite sai quando o "Ver os planos" fecha ela.
-    h.livre.limit = null
-    const hideOffer = () => document.querySelector('[data-pricing-open]')?.getAttribute('data-hide-offer')
-    const busy = (stageBusy: { isPlaying: boolean; isCountingIn: boolean }) => view.rerender(
-      <SeparatorStudio onClose={vi.fn()} stageBusy={stageBusy} userId="u1" userPlan={h.auth.userPlan} isAdmin={h.auth.isAdmin} stageAvailable onOpenOnStage={view.onOpenOnStage} stemStore={stemStore} />,
-    )
-    expect(screen.getByText('Analisando Frequências')).toBeTruthy()
-    return { hideOffer, busy }
-  }
-
-  it('na "Analisando Frequências", no Livre: os Planos abrem com o desconto com a música parada', async () => {
-    const { hideOffer } = await livreAnalisando()
-    expect(hideOffer()).toBe('false')
-  })
-
-  it('na "Analisando Frequências", no Livre: o palco começa a tocar atrás (ou a pré-contagem) e o desconto sai', async () => {
-    const { hideOffer, busy } = await livreAnalisando()
-    expect(hideOffer()).toBe('false')
-    busy({ isPlaying: true, isCountingIn: false })
-    expect(hideOffer()).toBe('true')
-    busy(PARADO)
-    expect(hideOffer()).toBe('false')
-    busy({ isPlaying: false, isCountingIn: true })
-    expect(hideOffer()).toBe('true')
-    expect(screen.getByText('Analisando Frequências')).toBeTruthy()
-  })
-})
-
-// Revisão da v1.4.26, M2 (v1.4.27, item 9): com os Planos abertos numa tela de espera, a entrega pro
-// palco fechava o Separador no meio da escolha (no computador, a frase "Abrimos o pagamento..." sumia
-// junto). Agora a entrega espera: guarda a separação e chama o onOpenOnStage quando os Planos fecham.
-describe('Separador: a entrega pro palco espera os Planos abertos fecharem (item 9)', () => {
-  it('na "Abrindo no palco": as faixas descem com os Planos abertos, nada vai pro palco até eles fecharem', async () => {
-    h.lib.separations = [savedSeparation()]
-    let release!: () => void
-    const gate = new Promise<void>((r) => { release = r })
-    route = async (url: string) => { await gate; return okAudio(url) }
-    h.livre.limit = 'download'
-    const { onOpenOnStage } = mount()
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir' }))
-    expect(screen.getByText('Abrindo no palco')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Ver os planos' }))
-    expect(document.querySelector('[data-pricing-open]')).toBeTruthy()
-    release()
-    await flush(5)
-    expect(onOpenOnStage).not.toHaveBeenCalled()
-    expect(document.querySelector('[data-pricing-open]')).toBeTruthy()
-    expect(disk.size).toBe(3)
-    fireEvent.click(screen.getByRole('button', { name: 'Fechar os planos' }))
-    await flush(0)
-    expect(onOpenOnStage).toHaveBeenCalledTimes(1)
-    const o = onOpenOnStage.mock.calls[0][0]
-    expect(o.sep.id).toBe('sep_1')
-    expect(o.justSeparated).toBe(false)
-    expect(o.stems?.map((st) => st.name)).toEqual(['Vocais.wav', 'Bateria.wav', 'Baixo.wav'])
-    // As faixas guardadas continuam no aparelho: são da entrega.
-    expect(stemStore.discard).not.toHaveBeenCalled()
-  })
-
-  it('na "Analisando Frequências": a separação termina com os Planos abertos e só vai pro palco quando eles fecham', async () => {
-    h.livre.limit = 'download'
-    const { onOpenOnStage } = mount()
-    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 5 })
-    route = async (url: string) => {
-      if (url.includes('/api/separate-audio')) return okJson({ prediction: { id: 'p1', status: 'starting' } })
-      if (url.includes('/api/check-separation')) return okJson({ prediction: { status: 'succeeded', output: { vocals: 'https://ia/v.wav', drums: 'https://ia/d.wav' } } })
-      if (url.includes('/api/upload-stem-from-url')) return okJson({ url: `https://r2/hosted_${Math.random().toString(36).slice(2, 6)}.wav` })
-      return okAudio(url)
+  it('as opções são as do plano; admin nunca tem a trava do Livre', () => {
+    const opcoes = (over: Partial<Props>) => {
+      mount(over)
+      fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File(['a'], 'a.mp3', { type: 'audio/mpeg' })] } })
+      const n = [...document.querySelectorAll('[data-separator-options] section button .ps-num')].map((e) => e.textContent)
+      cleanup()
+      return n
     }
-    const input = document.querySelector('input[type="file"]') as HTMLInputElement
-    fireEvent.change(input, { target: { files: [new File(['a'], 'Louvor Novo.mp3', { type: 'audio/mpeg' })] } })
-    fireEvent.click(screen.getByRole('button', { name: /Vocais, Instrumental/ }))
-    await act(async () => { await vi.advanceTimersByTimeAsync(50) })
-    expect(screen.getByText('Analisando Frequências')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Ver os planos' }))
-    await act(async () => { await vi.advanceTimersByTimeAsync(4500) })
-    await act(async () => { await vi.advanceTimersByTimeAsync(100) })
-    expect(h.lib.saveSeparation).toHaveBeenCalledTimes(1)
-    expect(onOpenOnStage).not.toHaveBeenCalled()
-    expect(document.querySelector('[data-pricing-open]')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Fechar os planos' }))
-    await act(async () => { await vi.advanceTimersByTimeAsync(10) })
-    expect(onOpenOnStage).toHaveBeenCalledTimes(1)
-    expect(onOpenOnStage.mock.calls[0][0].justSeparated).toBe(true)
+    expect(opcoes(LIVRE)).toEqual(['4 faixas', '6 faixas'])
+    expect(opcoes(PAGO)).toEqual(['2 faixas', '4 faixas', '6 faixas'])
+    expect(opcoes({ userPlan: 'free', isAdmin: true })).toEqual(['2 faixas', '4 faixas', '6 faixas'])
   })
 
-  it('a entrega guardada que nunca sai (o Separador fecha antes dos Planos) tira as faixas do aparelho', async () => {
-    h.lib.separations = [savedSeparation()]
+  it('a separação que falha volta pra lista com a frase no topo, sem alert', async () => {
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    route = async (url) => (url.includes('/api/check-separation') ? okJson({ prediction: { status: 'failed' } }) : separa(url))
+    mount()
+    await separaUma()
+    expect(naLista()).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toContain('A separação não deu certo. Tente de novo.')
+    expect(alertSpy).not.toHaveBeenCalled()
+    expect(h.lib.saveSeparation).not.toHaveBeenCalled()
+  })
+
+  it('o tour da primeira vez conta a regra nova: abre na tela da Separação e vai pro culto pelo LEVAR PRO MULTITRACKS', async () => {
+    localStorage.removeItem('sep_tour_seen')
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 5 })
+    mount()
+    expect(h.tour).toBeNull()
+    await tempo(600)
+    const steps = h.tour as TourStep[]
+    const texto = steps.map((s) => s.body).join('\n')
+    expect(texto).toContain('A IA separa a música em alguns minutos e ela abre na tela da Separação, com cada instrumento na sua faixa.')
+    expect(texto).toContain('Tudo que você separa fica salvo aqui. Reabra quando quiser. Pra tocar no culto, use LEVAR PRO MULTITRACKS.')
+    expect(texto).not.toMatch(/abre no palco|painel SEPARAÇÃO|stems?\b/i)
+    expect(texto).not.toContain(String.fromCharCode(0x2014))
+    // Os alvos continuam na tela.
+    expect(steps.flatMap((s) => (s.target ? [s.target] : []))).toEqual(['sep-upload', 'sep-biblioteca'])
+    for (const s of steps) if (s.target) expect(document.querySelector(`[data-tour="${s.target}"]`)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar o tour' }))
+    expect(localStorage.getItem('sep_tour_seen')).toBe('1')
+    expect(screen.queryByRole('button', { name: 'Fechar o tour' })).toBeNull()
+  })
+})
+
+// Ruling v1426-faseB-extras e revisão da v1.4.26 (M2 e M3): a tela de limite e os Planos por cima de
+// qualquer tela do Separador, e a separação que termina não fecha a escolha de quem está nos Planos.
+describe('os Planos e a tela de limite por cima de qualquer tela', () => {
+  it('na lista, nas opções, no andamento e na separação aberta: "Ver os planos" fecha a tela de limite e abre os Planos', async () => {
     h.livre.limit = 'download'
-    const { onOpenOnStage, unmount } = mount()
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir' }))
+    h.lib.separations = [savedSeparation()]
+    mount(PAGO)
+    const verOsPlanos = () => {
+      h.livre.closeLimit.mockClear()
+      fireEvent.click(screen.getByRole('button', { name: 'Ver os planos' }))
+      expect(h.livre.closeLimit).toHaveBeenCalledTimes(1)
+      expect(planos()).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Fechar os planos' }))
+    }
+    verOsPlanos()
+    abre()
+    verOsPlanos()
+    act(() => { studio().onBack() })
+    fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File(['a'], 'a.mp3', { type: 'audio/mpeg' })] } })
+    verOsPlanos()
+    route = async (url) => (url.includes('/api/separate-audio') ? new Promise(() => {}) : separa(url))
+    fireEvent.click(screen.getByRole('button', { name: /Vocais, Instrumental/ }))
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)) })
+    expect(screen.getByText('Analisando Frequências')).toBeTruthy()
+    verOsPlanos()
+  })
+
+  it('no andamento, no Livre: o desconto só aparece com o palco parado atrás', async () => {
+    livre()
+    h.livre.limit = 'download'
+    route = async (url) => (url.includes('/api/separate-audio') ? new Promise(() => {}) : separa(url))
+    const { set } = mount(LIVRE)
+    await comeca(/Vocais, Bateria, Baixo, Outros/)
     fireEvent.click(screen.getByRole('button', { name: 'Ver os planos' }))
-    await flush(5)
-    expect(disk.size).toBe(3)
-    unmount()
-    await flush(0)
-    expect(onOpenOnStage).not.toHaveBeenCalled()
-    expect(stemStore.discard).toHaveBeenCalledTimes(1)
-    expect(disk.size).toBe(0)
+    h.livre.limit = null
+    const semDesconto = () => planos()?.getAttribute('data-hide-offer')
+    set({ stageBusy: PARADO })
+    expect(semDesconto()).toBe('false')
+    set({ stageBusy: { isPlaying: true, isCountingIn: false } })
+    expect(semDesconto()).toBe('true')
+    set({ stageBusy: { isPlaying: false, isCountingIn: true } })
+    expect(semDesconto()).toBe('true')
+    expect(screen.getByText('Analisando Frequências')).toBeTruthy()
+  })
+
+  it('a separação termina com os Planos abertos: eles continuam (os mesmos), com a tela dela por baixo', async () => {
+    h.livre.limit = 'download'
+    mount(PAGO)
+    await comeca()
+    fireEvent.click(screen.getByRole('button', { name: 'Ver os planos' }))
+    const antes = planos()
+    expect(antes).toBeTruthy()
+    await tempo(4600)
+    expect(naTela()).toBeTruthy()
+    // O mesmo nó: a escolha que a pessoa fazia neles não recomeça.
+    expect(planos()).toBe(antes)
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar os planos' }))
+    expect(naTela()).toBeTruthy()
   })
 })

@@ -421,117 +421,53 @@ describe('ligações do palco novo', () => {
   })
 })
 
-// Parte 3 (faixa D): a música separada abre no palco, com o painel SEPARAÇÃO.
-describe('separação abrindo no palco', () => {
-  it('o App entrega a separação pro palco pelo loadFiles com a ligação e o mixer salvo', () => {
-    expect(app).toMatch(/const openSeparationOnStage = \(o: StageSeparationOpen\) => \{[\s\S]{0,200}setIsSeparatorOpen\(false\)[\s\S]{0,80}setForceShowSplash\(false\)[\s\S]{0,80}initEngine\(\)/)
-    // Revisão M5: nenhum arquivo na mão, sem fabricar um FileList (new DataTransfer pode lançar e deixar as faixas sem aviso).
-    expect(app).toMatch(/loadAsCurrent\(\(\) => loadFiles\(\[\], meta\.name, undefined, undefined, meta\.originalKey, meta\.bpm, \{/)
-    expect(app).not.toMatch(/const dt = new DataTransfer\(\)\s*\/\/ Pelo mesmo carregamento do Livre/)
-    expect(app).toMatch(/separation:\s*meta\.separation/)
-    expect(app).toMatch(/channelStates:\s*separationChannelStates\(stemsToOpen\(o\.sep\)\)/)
-    // Espera o motor pronto e o repertório restaurado (a regra em si: stageHandoff.test.ts).
-    expect(app).toMatch(/const step = pendingSeparationStep\(o\.sep\.id, \{ isReady, isRestoring \}, playlist\)\s*if \(step === 'esperar'\) return/)
+// Plano de 2026-12-20: a Separação tem a tela dela e o palco é só do Multitracks. A música só entra no
+// repertório quando a pessoa manda, pela ligação (useStageLink.test.ts prova levar, atualizar e abrir).
+describe('a Separação e o Multitracks são coisas diferentes', () => {
+  const linkCall = app.slice(app.indexOf('const stageLink = useStageLink({'), app.indexOf('const closeSeparator ='))
+  const menu = app.slice(app.indexOf('function StageTracksMenu('), app.indexOf('Importar do dispositivo'))
+
+  it('a ligação recebe o motor e o carregamento direto: levar nunca passa pelo "vira a atual" do Livre', () => {
+    for (const p of ['isReady', 'isRestoring', 'isPlaying', 'isCountingIn', 'playlist', 'activeSongIndex', 'loadFiles', 'putStagedStem', 'discardStagedStems', 'savedSeparationIds', 'replaceAppChannel']) {
+      expect(linkCall, p).toMatch(new RegExp(`\\b${p}\\b,`))
+    }
+    expect(linkCall).not.toMatch(/loadAsCurrent/)
+    expect(linkCall).toMatch(/separatorOpen: isSeparatorOpen/)
   })
 
-  it('sep-1 C1: a separação que o repertório restaurado já tem só pula, sem carregar de novo', () => {
-    expect(app).toMatch(/const arrived = \(\) => setSeparationArrival\(\{ sepId: o\.sep\.id, justSeparated: o\.justSeparated \}\)[\s\S]{0,120}if \(step === 'pular'\) \{ dropStoredStems\(stems, 'ja-no-repertorio'\); arrived\(\); return \}/)
-    // O pular vem antes do carregamento.
-    expect(app.indexOf("if (step === 'pular')")).toBeLessThan(app.indexOf('loadFiles([], meta.name'))
+  it('abrir no palco troca de música pela trava do Livre, fecha a Separação e a tela inicial, e liga o motor se precisar', () => {
+    expect(linkCall).toMatch(/jumpToSong: jumpToSongGated/)
+    expect(linkCall).toMatch(/showStage: \(\) => \{ setIsSeparatorOpen\(false\); setForceShowSplash\(false\); if \(!isReady\) void initEngine\(\) \}/)
   })
 
-  it('Ruling SEP-memoria (manutenção 2026-11-27): as faixas descem pro aparelho e o palco lê de lá; a que não entra sai', () => {
-    // O Separador grava cada faixa pelo motor enquanto baixa; o App só segura as ids.
-    expect(app).toMatch(/const separationStemStore: StemStore = \{ put: putStagedStem, discard: discardStagedStems \}/)
-    expect(app).toMatch(/<SeparatorStudio [\s\S]{0,400}stemStore=\{separationStemStore\} \/>/)
-    // O loadFiles recebe as ids (storedStems) e nenhum arquivo na mão.
-    expect(app).toMatch(/channelStates: separationChannelStates\(stemsToOpen\(o\.sep\)\), storedStems: stems,/)
-    expect(app).not.toMatch(/for \(const f of o\.\w+\) dt\.items\.add/)
-    // A que não entra sai do aparelho: outra separação chegou antes, já estava no repertório, ou o motor recusou.
-    expect(app).toMatch(/if \(pendingStemsRef\.current\) dropStoredStems\(pendingStemsRef\.current, 'substituida'\)\s*pendingStemsRef\.current = o\.stems/)
-    expect(app).toMatch(/setPendingSeparation\(null\)\s*pendingStemsRef\.current = null/)
-    // Revisão M1: em todo caso que a música não entrou, as faixas saem (o motor já desfaz o registro).
-    expect(app).toMatch(/\.then\(\(ok\) => \{ entered = ok \}\)/)
-    // Quais saem: storedStemsToDrop (stageHandoff.test.ts); o App passa o que aconteceu.
-    expect(app).toMatch(/dropStoredStems\(stems, entered \? 'entrou' : 'nao-entrou'\)\s*if \(entered\) arrived\(\)\s*else (?:if \(!tooBig\) )?setSeparationLoadFailed\(true\)/)
-    expect(app).toMatch(/const ids = storedStemsToDrop\(stems, outcome\)\s*if \(ids\.length === 0\) return\s*void discardStagedStems\(ids\)/)
-    expect(app).not.toMatch(/refused/)
+  it('o motor ligado por trás da Separação não abre o palco: quem fechar ela volta pra tela inicial', () => {
+    expect(linkCall).toMatch(/startBehind: \(\) => \{ setForceShowSplash\(true\); return initEngine\(\) \}/)
+    // O tour do palco e as Novidades esperam o palco aparecer de verdade.
+    expect(app.match(/if \(!user \|\| !isReady \|\| forceShowSplash/g)).toHaveLength(2)
   })
 
-  it('M3: tirar as faixas que falha fica no console, nunca vira erro solto', () => {
-    expect(app).toMatch(/void discardStagedStems\(ids\)\.catch\(\(e\) => \{ console\.error\(/)
+  it('o Separador recebe a ligação, e nada do App muda nele a cada quadro com a VS tocando', () => {
+    expect(app).toMatch(/<SeparatorStudio onClose=\{closeSeparator\} stageBusy=\{stageBusy\}[^>]*stage=\{stageLink\} \/>/)
+    expect(app).toMatch(/const closeSeparator = useCallback\(\(\) => setIsSeparatorOpen\(false\), \[\]\)/)
+    expect(app).not.toMatch(/stageAvailable|stageSeparationIds|onOpenOnStage|stemStore/)
   })
 
-  it('com a VS tocando a separação espera a parada pra virar a atual', () => {
-    expect(app).toMatch(/separationArrival[\s\S]{0,400}const quietNow = !isPlaying && !isCountingIn[\s\S]{0,80}if \(i < 0 \|\| !quietNow\) return/)
-    expect(app).toMatch(/findSeparationSong\(playlist, arrival\.sepId\)/)
+  it('o palco não tem mais nada da Separação: nem gaveta, nem publicar, nem anúncio do fim', () => {
+    expect(app).not.toMatch(/SeparationPanel|useStageSeparation|CloudSaveForm|cloudSaveShown|separation-done|justSeparated|separationLoadFailed/)
+    const slots = app.slice(app.indexOf('const stageSlots = useMemo('), app.indexOf('const stageSlots = useMemo(') + 2000)
+    expect(slots).not.toMatch(/\bseparation:/)
   })
 
-  it('separação já no repertório: só pula, sem baixar de novo', () => {
-    expect(app).toMatch(/if \(o\.stems\) \{[\s\S]{0,300}setPendingSeparation\(o\)\s*\}\s*else setSeparationArrival\(/)
-    expect(app).toMatch(/stageSeparationIds = useMemo\(\(\) => new Set\(playlist\.flatMap\(\(s\) => \(s\.separation \? \[s\.separation\.id\] : \[\]\)\)\)/)
+  it('o menu FAIXAS fica só com Minhas separações, que abre a lista', () => {
+    expect(menu).toMatch(/onMySeparations\(\) \}\}>[\s\S]{0,120}Minhas separações/)
+    expect(menu).not.toMatch(/hasSeparation|onSeparation\b|\/> Separação/)
+    expect(app).toMatch(/tracksMySeparations: \(\) => setIsSeparatorOpen\(true\)/)
   })
 
-  it('a gaveta SEPARAÇÃO entra na casca e o Livre baixa e salva pela tela de limite download', () => {
-    expect(app).toMatch(/separation:\s*separationPanelShown \? \(\s*<SeparationPanel/)
-    expect(app).toMatch(/onLimit=\{\(\) => requestLivreLimit\('download'\)\}/)
-    expect(app).toMatch(/const requestLivreLimit = livre\.requestLimit/)
-    expect(app).toMatch(/const canDownloadSeparation = isAdmin \|\| canDownloadStems\(userPlan\)/)
-    expect(app).toMatch(/const canCloudSaveSeparation = isAdmin \|\| planTier\(userPlan\) !== 'free'/)
-    expect(app).toMatch(/const separationPanelShown = !!activeSong\?\.separation && separationPanelSongId === activeSong\.id/)
-    // O anúncio do fim no painel: só no Livre, com a separação que acabou de terminar, parado.
-    expect(app).toMatch(/<AdSlot placement="separation-done"[^>]*quiet=\{!isPlaying && !isCountingIn\}[^>]*justSeparated/)
-    expect(app).toMatch(/const showSeparationAd = livre\.isLivre && justSeparatedId !== null/)
-  })
-
-  it('as ferramentas trocam o canal pela troca atômica do motor', () => {
-    expect(app).toMatch(/replaceAppChannel\(activeSong\.id, names, file\)/)
-    expect(app).toMatch(/busy: isPlaying \|\| isCountingIn/)
-  })
-
-  it('a música atual e o pulo do repertório passam stageSongOpenOpts', () => {
+  it('as músicas que já vieram de uma separação seguem contando pela chave dela no Livre', () => {
     expect(app.match(/stageSongOpenOpts\(/g)?.length ?? 0).toBeGreaterThanOrEqual(3)
     expect(app).toMatch(/noteSongOpened\(stageSongKey\(activeSong\), stageSongOpenOpts\(activeSong, new Date\(\)\)\)/)
     expect(app).toMatch(/canOpenSong\(stageSongKey\(song\), stageSongOpenOpts\(song, new Date\(\)\)\)/)
-  })
-
-  it('menu FAIXAS tem Separação e Minhas separações', () => {
-    expect(app).toMatch(/hasSeparation && \([\s\S]{0,200}onSeparation\(\)[\s\S]{0,120}Separação/)
-    expect(app).toMatch(/onMySeparations\(\) \}\}>[\s\S]{0,120}Minhas separações/)
-    expect(app).toMatch(/hasSeparation=\{hasSongSeparation\} onSeparation=\{stageCalls\.tracksSeparation\} onMySeparations=\{stageCalls\.tracksMySeparations\}/)
-  })
-
-  it('o Separador recebe stageAvailable pelo wantNewStage', () => {
-    expect(app).toMatch(/<SeparatorStudio[\s\S]*?stageAvailable=\{wantNewStage\}/)
-    expect(app).toMatch(/<SeparatorStudio[\s\S]*?stageSeparationIds=\{stageSeparationIds\}/)
-    expect(app).toMatch(/<SeparatorStudio[\s\S]*?onOpenOnStage=\{openSeparationOnStage\}/)
-  })
-
-  it('publicar na nuvem pela gaveta: janela do palco que não fecha publicando e o teclado do palco desligado', () => {
-    expect(app).toMatch(/<StageDialog[\s\S]{0,120}open=\{cloudSaveShown\}[\s\S]{0,300}closeDisabled=\{stageSeparation\.busy === 'cloud'\}/)
-    // sep-1 M2: o teclado do palco segue a mesma condição da janela.
-    expect(app).toMatch(/livre\.limit === null && !cloudSaveShown/)
-    expect(app).toMatch(/const cloudSaveShown = !!stageSeparation\.sep && cloudSaveSongId !== null && cloudSaveSongId === activeSongId/)
-  })
-
-  it('sep-1 I6 e M2: a gaveta e a janela de publicar são da música em que abriram; trocar de música fecha as duas', () => {
-    expect(app).toMatch(/useEffect\(\(\) => \{\s*const left = panelSongRef\.current[\s\S]{0,200}setSeparationPanelSongId\(\(id\) => \(id === left \? null : id\)\)\s*setCloudSaveSongId\(\(id\) => \(id === left \? null : id\)\)\s*\}, \[activeSongId\]\)/)
-    // Só a chegada (parada) e o FAIXAS > Separação abrem a gaveta.
-    expect(app.match(/setSeparationPanelSongId\((?!null\)|\(id\))/g)).toHaveLength(2)
-    expect(app).toMatch(/const quietNow = !isPlaying && !isCountingIn[\s\S]{0,300}setSeparationPanelSongId\(playlist\[i\]\.id\)/)
-    expect(app).toMatch(/tracksSeparation: \(\) => \{ setSeparationTab\('faixas'\); setSeparationPanelSongId\(activeSong\?\.id \?\? null\) \}/)
-    expect(app).toMatch(/onOpenCloudSave=\{stageCalls\.openSeparationCloudSave\}/)
-  })
-
-  it('sep-1 I5: a separação sai do estado quando o carregamento pega as faixas', () => {
-    expect(app).toMatch(/if \(step === 'esperar'\) return\s*\/\/[^\n]*\n\s*setPendingSeparation\(null\)/)
-    expect(app).not.toMatch(/pendingSeparationSeen/)
-  })
-
-  it('sep-1 M3: nada decodificou, a frase aparece no palco (nunca tocando) e a chegada não fica pendente', () => {
-    expect(app).toMatch(/\.then\(\(ok\) => \{ entered = ok \}\)\)/)
-    expect(app).toMatch(/\.then\(\(\) => \{[\s\S]{0,300}if \(entered\) arrived\(\)\s*else (?:if \(!tooBig\) )?setSeparationLoadFailed\(true\)\s*\}\)/)
-    expect(app).toMatch(/<Toast open=\{separationLoadFailed\}[\s\S]{0,200}playing=\{isPlaying \|\| isCountingIn\}[\s\S]{0,80}\{STAGE_LOAD_ERROR_TEXT\}/)
   })
 
   it('nenhum alert, confirm ou prompt novo no App', () => {
@@ -623,11 +559,9 @@ describe('a música grande demais e a que caiu (T5)', () => {
     expect(app).toMatch(/retryHeldSong: \(\) => \{ if \(activeSong\?\.held\) void retryHeldSong\(activeSong\.id\) \}/)
   })
 
-  it('a música nova grande demais: a frase pra Biblioteca, a frase no alto pela separação (sem a do erro) e pelo importar', () => {
+  it('a música nova grande demais: a frase pra Biblioteca e a frase no alto pelo importar (a da separação fica na janela dela)', () => {
     expect(app).toMatch(/return opened \|\| \(tooBig \? TOO_BIG_NOTE : false\)/)
-    expect(app).toMatch(/onTooBig: \(\) => \{ tooBig = true; setTooBigOpen\(true\) \}/)
-    expect(app).toMatch(/else if \(!tooBig\) setSeparationLoadFailed\(true\)/)
-    expect(app).toMatch(/<Toast open=\{tooBigSongs\.length > 0 \|\| tooBigOpen\}[\s\S]{0,200}tone="alert" duration=\{8000\}>\s*\{TOO_BIG_NOTE\}/)
+    expect(app).toMatch(/<Toast open=\{tooBigSongs\.length > 0\}[\s\S]{0,200}tone="alert" duration=\{8000\}>\s*\{TOO_BIG_NOTE\}/)
   })
 })
 
