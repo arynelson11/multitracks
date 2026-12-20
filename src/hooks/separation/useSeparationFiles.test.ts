@@ -77,7 +77,8 @@ describe('baixar', () => {
     expect(files).toEqual([{ name: 'Can__o_de_Teste_Bateria.mp3', file: converted }])
   })
 
-  it('mostra qual faixa está descendo; o erro vira a frase na tela, e baixar de novo limpa ela', async () => {
+  it('mostra qual faixa está descendo; o erro vira a frase na tela (sem alerta do navegador), e baixar de novo limpa ela', async () => {
+    const alerta = vi.spyOn(window, 'alert').mockImplementation(() => {})
     const good = served
     let fail!: () => void
     served = () => new Promise((_, no) => { fail = () => no(new TypeError('Failed to fetch')) })
@@ -87,6 +88,7 @@ describe('baixar', () => {
     await act(async () => fail())
     expect(f.current).toMatchObject({ downloadingId: null, downloadError: DOWNLOAD_ERROR })
     expect(files).toEqual([])
+    expect(alerta).not.toHaveBeenCalled()
     served = good
     await act(() => f.current.download(STEMS[1]))
     expect(f.current.downloadError).toBeNull()

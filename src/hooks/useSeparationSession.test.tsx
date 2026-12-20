@@ -139,6 +139,8 @@ describe('abrir', () => {
     await settle(800)
     expect(saved()).toMatchObject({ songName: 'Outro Nome', artist: 'Outra Banda', songKey: 'A', bpm: '98' })
     expect(saved().stems.find((x) => x.id === 'vocals')!.state).toEqual({ volume: 0.5, pan: 0, muted: true, soloed: false })
+    // Os nomes gravados não mudam: a tela é que mostra "Voz" pra quem foi gravada "Vocais".
+    expect(saved().stems.map((x) => x.name)).toEqual(['Bateria', 'Baixo', 'Vocais'])
   })
 })
 
