@@ -78,12 +78,10 @@ export function useSeparationClick(i: { sepId: string; initialBpm: string; track
   const taps = useRef<number[]>([])
   /** Mudanças da pessoa que refazem o click. */
   const [edits, setEdits] = useState(0)
-  /** O BPM da tela veio de uma detecção com o pulso pouco claro: não vale até a pessoa confirmar. */
-  const [unsure, setUnsure] = useState(false)
 
   const { meter, shift, offsetMs } = prefs
   const beats = BEATS_PER_BAR[meter]
-  const bpmKnown = !unsure && (bpm !== NO_BPM || prefs.bpmChosen)
+  const bpmKnown = bpm !== NO_BPM || prefs.bpmChosen
   const hasClick = stems.some((s) => s.id === CLICK_ID)
   const from = useMemo(() => pickGridSource(stems), [stems])
   const fromId = from?.id ?? null
@@ -123,7 +121,6 @@ export function useSeparationClick(i: { sepId: string; initialBpm: string; track
         const found = clear ? bpmReport(grid, '').bpm : bpm
         setMeasured({ key: fromKey, bpm: found, beats, grid })
         setBpmText(found)
-        if (clear) setUnsure(false)
         // Música de 120 de verdade: conta como BPM, também ao reabrir.
         if (clear && found === NO_BPM) patchPrefs({ bpmChosen: true })
       }
@@ -192,7 +189,6 @@ export function useSeparationClick(i: { sepId: string; initialBpm: string; track
 
   const setBpm = useCallback((text: string) => {
     setInfo('')
-    setUnsure(false)
     setBpmText(normalizeBpm(text.replace(',', '.')))
     patchPrefs({ bpmChosen: true })
     touch()
@@ -209,11 +205,12 @@ export function useSeparationClick(i: { sepId: string; initialBpm: string; track
     try {
       const g = await pending
       const report = bpmReport(g, trackLabel(from))
+      setInfo(report.info)
+      // Pulso pouco claro é só um palpite: a frase avisa, e o BPM, a régua e o click ficam como estavam.
+      if (!separatorGridUsable(g)) return
       setMeasured({ key: fromKey, bpm: report.bpm, beats, grid: g })
       setBpmText(report.bpm)
-      setUnsure(!separatorGridUsable(g))
-      patchPrefs({ shift: 0, bpmChosen: separatorGridUsable(g) })
-      setInfo(report.info)
+      patchPrefs({ shift: 0, bpmChosen: true })
       touch()
     } catch (e) {
       console.error('[Click] a detecção do BPM falhou', e)

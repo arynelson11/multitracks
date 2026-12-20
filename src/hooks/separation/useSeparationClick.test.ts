@@ -500,16 +500,32 @@ describe('detectar pelo botão', () => {
     expect(s.click()).toMatchObject({ busy: null, bpm: '101.2', bpmKnown: true, shift: 0, info: '101.20 BPM medido na faixa Bateria.', grid: { bpm: 101.2 } })
   })
 
-  it('pulso pouco claro: a frase manda bater o tempo, e a régua só volta a contar compassos quando a pessoa confirma', async () => {
+  it('pulso pouco claro sem BPM: a frase manda bater o tempo, e a régua só conta compassos quando a pessoa diz o BPM', async () => {
     analyst.answer = () => ({ bpm: 87.3, confidence: 0.05 })
     const s = await loaded(noBpm())
     await act(() => s.click().detect())
-    expect(s.click()).toMatchObject({ bpm: '87.3', bpmKnown: false, grid: null, info: 'Pulso pouco claro nessa música (Bateria). Confira o BPM em "Bater o tempo".' })
+    expect(s.click()).toMatchObject({ bpm: '120', bpmKnown: false, grid: null, busy: null, info: 'Pulso pouco claro nessa música (Bateria). Confira o BPM em "Bater o tempo".' })
     await settle(10_000)
-    expect(s.click()).toMatchObject({ bpm: '87.3', grid: null })
+    expect(s.click()).toMatchObject({ bpmKnown: false, grid: null })
     s.touch((c) => c.setBpm('87'))
     await settle(10_000)
     expect(s.click()).toMatchObject({ bpm: '87', bpmKnown: true, grid: { bpm: 87, firstBar: 0 } })
+  })
+
+  it('pulso pouco claro com o BPM já certo: só a frase aparece; o BPM, o 1, a régua e o click ficam como estavam', async () => {
+    const s = await loaded(withClick())
+    analyst.grids[0].ok()
+    await settle()
+    s.touch((c) => c.moveOne(1))
+    await settle(1000)
+    const before = s.click()
+    made.length = 0
+    s.start('detect')
+    analyst.grids.at(-1)!.ok({ bpm: 87.3, confidence: 0.05 })
+    await settle(10_000)
+    expect(s.click().info).toMatch(/^Pulso pouco claro/)
+    expect(s.click()).toMatchObject({ bpm: '98', bpmKnown: true, shift: 1, grid: before.grid })
+    expect(made).toHaveLength(0)
   })
 
   it('antes de a faixa chegar, sem faixa pra medir e com a conta quebrada: a frase de cada um, e o BPM fica', async () => {
