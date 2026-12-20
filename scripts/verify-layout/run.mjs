@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // Verificador de texto cortado e de alvos de toque do palco novo (T20), no Chrome headless.
 // Uso: node scripts/verify-layout/run.mjs [--only 1280x800[,1440x900]] [--estado normal[,tom]] [--jobs 3] [--no-build]
-//   sem --estado: 520 combinações (a conta abaixo é de antes; o README tem a tabela de hoje). Nos 8 tamanhos, 40 estados (320): os 11 do palco e das Configurações
-//   da T19, os 4 da gaveta SEPARAÇÃO, os 2 da tela inicial e 23 dos 24 da faixa C (com os 5 da
+//   sem --estado: 497 combinações (a conta abaixo é de antes; o README tem a tabela de hoje). Nos 8 tamanhos, 36 estados (288): os 11 do palco e das Configurações
+//   da T19, os 2 da tela inicial e 23 dos 24 da faixa C (com os 5 da
 //   manutenção de 2026-11-27). Em 390x844, 23 (a tela inicial, os 20 da faixa C que abrem no celular e
 //   o download-celular, só de celular); em
-//   844x390, a tela inicial (2). O Separador: 3 páginas em 5 tamanhos e 3 janelas em 2 (21). A
+//   844x390, a tela inicial (2). O Separador: 4 páginas em 7 tamanhos e 1 janela em 2 (30). A
 //   Biblioteca e os Planos: 8 estados em 5 tamanhos (40, JANELAS_INICIO). A faixa B (login e
 //   Configurações): 10 estados em 1024x740, 1280x800, 1920x1080, 390x844 e 844x390 (50);
 //   --estado quebrado: só a prova (um botão de largura fixa com texto longo), que tem de falhar
@@ -36,12 +36,10 @@ const ESTADOS = ['normal', 'contando', 'pads', 'editar', 'livre', 'selo', 'reper
   'familia', 'familia-editar', 'familia-antigo',
   // T5: a música guardada sem abrir (o aviso e o "Tentar abrir") nos dois palcos.
   'familia-aviso', 'familia-aviso-antigo',
-  // Gaveta SEPARAÇÃO do palco (Parte 3, faixa D), nos 8 tamanhos do palco.
-  'separacao', 'separacao-voz', 'separacao-bpm', 'separacao-publicar',
   // Demais telas da Parte 3 (faixa C), a mesma lista de telasEstados.ts.
   'metronomo', 'padsnuvem', 'padsnuvem-editar', 'letra', 'cifra', 'teleprompter', 'teleprompter-vazio', 'teleprompter-letra', 'teleprompter-cifra', 'novidades', 'atualizacao', 'atualizacao-web', 'tour', 'tour-centro', 'download', 'download-ajuda', 'download-celular', 'aovivo', 'aovivo-cheio', 'aovivo-erro', 'adminlogin', 'letra-fora', 'padsnuvem-falha', 'padsnuvem-salvando', 'padsnuvem-apagando', 'padsnuvem-apagar-falha',
   // Separador (Parte 3, faixa D), a mesma lista de telasEstados.ts.
-  'separador-inicio', 'separador-opcoes', 'separador-player', 'separador-bpm', 'separador-voz', 'separador-publicar',
+  'separador-inicio', 'separador-vazio', 'separador-opcoes', 'separador-andamento', 'separador-publicar',
   // Biblioteca na Nuvem e Planos (Parte 3, partes 3 a 5), a mesma lista de telasEstados.ts.
   'biblioteca', 'biblioteca-editar', 'biblioteca-excluir', 'biblioteca-carregando', 'biblioteca-vazia', 'planos', 'planos-oferta', 'planos-troca',
   // v1.4.27: a frase do palco da música que não terminou de abrir (telasEstados.ts).
@@ -81,16 +79,13 @@ const ESTADOS_B = ['login', 'criarconta', 'recuperar', 'novasenha', 'config-perf
 // 844x390: celular deitado, onde as Configurações cortavam o fim de cada aba (revisão macro BC, BC1-M6).
 const TELAS_B_SIZES = ['1024x740', '1280x800', '1920x1080', '390x844', '844x390']
 /**
- * Páginas do Separador (Parte 3, faixa D): abrem em qualquer tela, celular incluído, então medem
- * em 1024x740, 1280x800, 1920x1080, 390x844 e 844x390 (celular deitado, onde a faixa do player é baixa).
+ * Páginas do Separador (a lista, vazia e cheia, as opções e o andamento): abrem em qualquer tela, então
+ * medem no computador, no iPad em pé (820x1180) e no celular em pé, deitado e no menor (320x568).
  */
-const PAGINAS_SEPARADOR = ['separador-inicio', 'separador-opcoes', 'separador-player']
-const PAGINAS_SEPARADOR_SIZES = ['1024x740', '1280x800', '1920x1080', '390x844', '844x390']
-/**
- * As janelas do Separador de reserva (BPM e click, Voz Guia e Publicar, revisão sep-2 I5): abertas
- * uma por vez por cima do player, no celular em pé e na menor tela do palco.
- */
-const JANELAS_SEPARADOR = ['separador-bpm', 'separador-voz', 'separador-publicar']
+const PAGINAS_SEPARADOR = ['separador-inicio', 'separador-vazio', 'separador-opcoes', 'separador-andamento']
+const PAGINAS_SEPARADOR_SIZES = ['1024x740', '1280x800', '1920x1080', '820x1180', '390x844', '320x568', '844x390']
+/** A janela "Publicar na Nuvem" da Separação, no celular em pé e na menor tela do palco. */
+const JANELAS_SEPARADOR = ['separador-publicar']
 const JANELAS_SEPARADOR_SIZES = ['390x844', '1024x740']
 /**
  * Janelas do começo do app (Parte 3, partes 3 a 5: Biblioteca e Planos): abrem em qualquer tela,

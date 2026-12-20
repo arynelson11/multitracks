@@ -11,9 +11,9 @@ export const TELA_ESTADOS = ['metronomo', 'padsnuvem', 'padsnuvem-editar', 'letr
   // A onda de correção da manutenção: o envio em curso dos pads e a falha do apagar.
   'padsnuvem-salvando', 'padsnuvem-apagando', 'padsnuvem-apagar-falha',
   // Separador (Parte 3, faixa D): vistas soltas, em pages.tsx.
-  'separador-inicio', 'separador-opcoes', 'separador-player',
-  // As janelas do Separador de reserva, uma por vez por cima do player (revisão sep-2 I5).
-  'separador-bpm', 'separador-voz', 'separador-publicar',
+  'separador-inicio', 'separador-vazio', 'separador-opcoes', 'separador-andamento',
+  // A janela "Publicar na Nuvem" da Separação, por cima da lista.
+  'separador-publicar',
   // Biblioteca na Nuvem (Parte 3, partes 3 a 5): a vista solta, em pages.tsx. A lixeira aberta e a
   // lista carregando e vazia entraram na revisão macro (inicio-1 M7).
   'biblioteca', 'biblioteca-editar', 'biblioteca-excluir', 'biblioteca-carregando', 'biblioteca-vazia',
@@ -60,11 +60,10 @@ export const TELA_EXPECT: Record<TelaEstado, { sel: string; text?: string; count
   'padsnuvem-salvando': { sel: '[role="dialog"] li button[aria-busy="true"]', text: 'Salvando...' },
   'padsnuvem-apagando': { sel: '[role="dialog"] li button[aria-busy="true"]', text: 'Apagando...' },
   'padsnuvem-apagar-falha': { sel: '[role="dialog"] li [role="alert"]', text: 'Não deu pra apagar agora. Confira a internet e tente de novo.' },
-  'separador-inicio': { sel: '[data-separator-home] [data-separation-id="v6"]' },
+  'separador-inicio': { sel: '[data-separator-home] [data-separation-id] [data-separation-thumb]', count: 6 },
+  'separador-vazio': { sel: '[data-separator-home] [role="alert"]' },
   'separador-opcoes': { sel: '[data-separator-options] section button', text: 'Vocais, Instrumental2 faixas' },
-  'separador-player': { sel: '[data-separator-player] [data-track-strip]:nth-of-type(8) button[data-touch-exception="ms"]', text: 'M' },
-  'separador-bpm': { sel: '[role="dialog"] button[aria-label="Mover o 1 um tempo pra frente"]' },
-  'separador-voz': { sel: '[role="dialog"] [data-cue-row]' },
+  'separador-andamento': { sel: '[data-separator-progress] [role="progressbar"]' },
   'separador-publicar': { sel: '[role="dialog"] [data-cloud-form] [role="switch"]' },
   // 9 desde a v1.4.27 (a música preparando).
   biblioteca: { sel: '[role="dialog"] [data-library] [data-library-row]', count: 9 },

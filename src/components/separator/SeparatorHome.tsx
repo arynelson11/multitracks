@@ -27,7 +27,7 @@ export interface SeparatorHomeProps {
 
 // O cartão inteiro é o botão. O anel fica por cima da miniatura, que é opaca.
 const CARD =
-  "relative block w-full cursor-pointer overflow-hidden rounded-ps-2xl bg-ps-s1 text-left after:pointer-events-none after:absolute after:inset-0 after:rounded-ps-2xl after:inset-ring after:inset-ring-ps-line after:transition-shadow after:duration-150 after:content-[''] hover:after:inset-ring-ps-line-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ps-or"
+  "relative flex h-full w-full cursor-pointer flex-col overflow-hidden rounded-ps-2xl bg-ps-s1 text-left after:pointer-events-none after:absolute after:inset-0 after:rounded-ps-2xl after:inset-ring after:inset-ring-ps-line after:transition-shadow after:duration-150 after:content-[''] hover:after:inset-ring-ps-line-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ps-or"
 // A lixeira aparece com o mouse por cima, com o foco dentro e armada; no toque, sempre.
 const TRASH =
   'absolute top-2.5 right-2.5 rounded-ps-pill bg-ps-ink-0/85 opacity-0 transition-opacity duration-150 group-hover/card:opacity-100 focus-within:opacity-100 has-[[data-armed=true]]:opacity-100 pointer-coarse:opacity-100'
@@ -44,7 +44,7 @@ function SeparationCard({ sep, onOpen, onDelete }: { sep: SavedSeparation; onOpe
             <span className="block text-ps-md leading-snug font-bold break-words text-ps-bone">{name}</span>{' '}
             {sep.artist && <span className="block text-ps-base leading-snug break-words text-ps-mut">{sep.artist}</span>}{' '}
           </span>
-          <span className="ps-num shrink-0 text-ps-sm leading-relaxed text-ps-mut sm:text-right">
+          <span className="ps-num ml-auto shrink-0 text-right text-ps-sm leading-relaxed text-ps-mut">
             {music && <span className="block">{music}</span>}{' '}
             <span className="block">{trackCount(sep.stems.length)}, {separationDate(sep.createdAt)}</span>
           </span>

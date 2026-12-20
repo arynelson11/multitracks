@@ -8,7 +8,7 @@ nova: usa o Vite, o React e o Tailwind do repo e o Google Chrome da máquina.
 
 ```bash
 source ~/.nvm/nvm.sh && nvm use 24
-node scripts/verify-layout/run.mjs                                    # rodada inteira (520 combinações, abaixo)
+node scripts/verify-layout/run.mjs                                    # rodada inteira (497 combinações, abaixo)
 node scripts/verify-layout/run.mjs --only 1280x800 --estado quebrado  # prova: tem de sair com 1
 node scripts/verify-layout/run.mjs --only 390x844 --estado quebrado   # prova da moldura do celular: tem de sair com 1
 node scripts/verify-layout/run.mjs --estado tom,compasso --only 1024x768
@@ -21,18 +21,17 @@ node scripts/verify-layout/run.mjs --estado tom,compasso --only 1024x768
 | `--jobs N` | quantos Chrome ao mesmo tempo (padrão 3) |
 | `--no-build` | usa a página já montada em `.build/` |
 
-Sem opção, a rodada mede 520 combinações:
+Sem opção, a rodada mede 497 combinações:
 
 | Grupo | Estados | Tamanhos | Combinações |
 |---|---|---|---|
 | Palco e Configurações da T19 (`normal` a `compasso` e `config`) | 11 | os 8 | 88 |
-| Gaveta SEPARAÇÃO do palco (faixa D: `separacao`, `separacao-voz`, `separacao-bpm`, `separacao-publicar`) | 4 | os 8 | 32 |
 | Tela inicial (`inicio` e `inicio-anuncio`) | 2 | os 8, 390x844 e 844x390 | 20 |
 | Telas da faixa C (sem o `download-celular`; com os 5 da manutenção, o `teleprompter-letra` e o `teleprompter-cifra`) | 25 | os 8 | 200 |
 | Telas da faixa C que abrem no celular (sem os três do Modo Ao Vivo do host, que só existe no computador) | 22 | 390x844 | 22 |
 | `download-celular` (só existe no celular) | 1 | 390x844 | 1 |
-| Páginas do Separador (faixa D) | 3 | 5 (`PAGINAS_SEPARADOR_SIZES`) | 15 |
-| Janelas do Separador de reserva | 3 | 390x844 e 1024x740 | 6 |
+| Páginas do Separador (a lista cheia e vazia, as opções e o andamento) | 4 | 7 (`PAGINAS_SEPARADOR_SIZES`) | 28 |
+| Janela de publicar da Separação | 1 | 390x844 e 1024x740 | 2 |
 | Biblioteca e Planos (partes 3 a 5: `biblioteca`, `biblioteca-editar`, `biblioteca-excluir`, `biblioteca-carregando`, `biblioteca-vazia`, `planos`, `planos-oferta`, `planos-troca`) | 8 | 5 (`JANELAS_INICIO_SIZES`) | 40 |
 | Telas da faixa B (login e Configurações, com o `config-holyrics`) | 11 | 5 (`TELAS_B_SIZES`) | 55 |
 | Aviso do palco (v1.4.27: `aviso-nao-abriu`, `AVISOS_PALCO` no `run.mjs`) | 1 | os 8, 390x844 e 844x390 | 10 |
@@ -44,7 +43,7 @@ com a revisão macro delas (a lixeira, a lista carregando e vazia da Biblioteca,
 plano?" com o pé cheio e a tela inicial em 844x390); 429 com a manutenção de 2026-11-27 (`letra-fora`
 e `padsnuvem-falha`); 456 com a onda de correção dela (`padsnuvem-salvando`, `padsnuvem-apagando` e
 `padsnuvem-apagar-falha`); 466 com a v1.4.27 (`aviso-nao-abriu`; a `biblioteca` passou a ter 9 músicas,
-com a preparando e a linha da tela acesa, sem combinação nova); 471 com o `config-holyrics` da v1.4.28, 480 com o `teleprompter-letra` da v1.4.29 e 489 com o `teleprompter-cifra` da v1.4.31 (as duas primeiras não tinham entrado nesta conta); 509 com as faixas juntas por família (T4 de 2026-11-29) e 520 com o aviso da música que não abre (T5), não publicados. A prova da moldura
+com a preparando e a linha da tela acesa, sem combinação nova); 471 com o `config-holyrics` da v1.4.28, 480 com o `teleprompter-letra` da v1.4.29 e 489 com o `teleprompter-cifra` da v1.4.31 (as duas primeiras não tinham entrado nesta conta); 509 com as faixas juntas por família (T4 de 2026-11-29) e 520 com o aviso da música que não abre (T5), não publicados; 497 com a Separação em tela própria (2026-12-20, não publicado: saem a gaveta do palco, o player de reserva e duas janelas dele; a lista ganha o estado vazio, o andamento e dois tamanhos). A prova da moldura
 (`--only 390x844 --estado quebrado`) tem de sair com 1: mostra que a página no
 iframe do celular também acusa falha.
 
@@ -52,18 +51,15 @@ Demais telas da Parte 3 (faixa C): cada uma tem um estado (lista em
 `telasEstados.ts`, telas montadas em `telas.tsx`), medido como o palco, sem a
 regra de estrutura.
 
-Separador (Parte 3, faixa D): pelo mesmo mecanismo, os estados `separador-inicio`
-(a entrada com 6 separações: nomes e artistas longos, uma sem nome, uma com 7
-faixas), `separador-opcoes` (2, 4 e 6 faixas) e `separador-player` (a barra do
-player de reserva e 7 faixas com os nomes mais longos, com uma onda falsa de
-largura fixa no lugar do WaveSurfer), montados em `pages.tsx` com os
-dados de `pageFixtures.ts`, só com props (sem Supabase nem motor). Medem em
-1024x740, 1280x800, 1920x1080, 390x844 e 844x390 (`PAGINAS_SEPARADOR` no `run.mjs`).
-As janelas do Separador de reserva (revisão sep-2 I5) abrem uma por vez por cima do
-player: `separador-bpm` (BPM e click em 12/8, Percussive com Acentos, o 1 movido e o
-erro), `separador-voz` (14 marcações, tocando, com o erro) e `separador-publicar`
-(nome e artista longos, o admin com a visibilidade global, a capa e o erro), em
-390x844 e 1024x740 (`JANELAS_SEPARADOR`).
+Separador: pelo mesmo mecanismo, os estados `separador-inicio` ("Minhas separações" com 6
+cartões: nomes e artistas longos, uma sem nome, uma com 7 faixas, com e sem a miniatura da
+onda), `separador-vazio` (a lista vazia com a frase de erro no topo), `separador-opcoes` (2, 4
+e 6 faixas) e `separador-andamento` (a etapa de frase mais longa), montados em `pages.tsx`
+com os dados de `pageFixtures.ts`, só com props (sem Supabase nem motor). Medem em 1024x740,
+1280x800, 1920x1080, 820x1180, 390x844, 320x568 e 844x390 (`PAGINAS_SEPARADOR` no `run.mjs`).
+O `separador-publicar` é a janela "Publicar na Nuvem" por cima da lista (nome e artista longos, o
+admin com a visibilidade global, a capa e o erro), em 390x844 e 1024x740 (`JANELAS_SEPARADOR`).
+A tela da separação aberta (`src/components/separation/studio/`) ainda não tem estado aqui.
 
 Largura de celular (as faixas B e C e a frente 1b, um jeito só): o Chrome headless não abre
 janela abaixo de 500 px, então qualquer tamanho mais estreito que isso roda na
@@ -115,10 +111,6 @@ parar, R-25); ali a casca rola de lado (Ruling I2-estreito) e a regra vira
 | `livre` | o convite das seções ("Conhecer os planos", no código, sem plano que use desde a Parte 3) e o aviso SEM CLICK LIDO |
 | `selo` | plano Livre parado (os portões de verdade do Livre: seções, e o AUTO travado com o selo LIVRE) com o selo "LIVRE · 3 de 3 músicas este mês" na barra, OFFLINE, HOST ligado e o aviso SAÍDAS (o pior caso da barra; abaixo de 1280 px o selo encurta e o "Playback Studio" sai) |
 | `repertorio` | gaveta REPERTÓRIOS aberta com 6 músicas e Anotações |
-| `separacao` | gaveta SEPARAÇÃO aberta à direita (Parte 3, faixa D), aba FAIXAS com 7 faixas de nome longo, palco parado |
-| `separacao-voz` | a mesma gaveta na aba VOZ GUIA com 14 marcações |
-| `separacao-bpm` | a mesma gaveta na aba BPM E CLICK com o SYNC, em 12/8, Percussive com Acentos, o 1 movido e o erro do click |
-| `separacao-publicar` | a janela "Publicar na Nuvem" da gaveta por cima do palco, no pior caso (nome e artista longos, admin, capa e erro) |
 | `tom` | grade de tons aberta (toque no botão do tom), com "Redefinir detecção de tom" |
 | `semtom` | grade aberta sem tom original: semitons em 3 linhas, com "Definir o tom original" ao lado do 0 |
 | `compasso` | diálogo do compasso aberto no EDITAR |
