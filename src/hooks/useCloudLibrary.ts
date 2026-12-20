@@ -50,6 +50,14 @@ export type CloudDownload = { files: File[], coverUrl: string | null, markers: M
  *  Cancelar devolve nulo, sem frase: foi a pessoa que pediu. */
 export type CloudDownloadRefused = { refused: string };
 
+// O catálogo da plataforma nunca é vazio. Lista vazia é sessão vencida ou falha (o fetchSongs
+// devolve [] no erro): vale a guardada no aparelho, e ninguém grava por cima dela, senão a
+// Biblioteca amanhece vazia na igreja sem internet.
+async function songsFromServer(): Promise<{ songs: CloudSong[]; fresh: boolean }> {
+    const songs = await fetchSongs();
+    return songs.length > 0 ? { songs, fresh: true } : { songs: await getCachedSongsList(), fresh: false };
+}
+
 export function useCloudLibrary() {
     const [songs, setSongs] = useState<CloudSong[]>([]);
     const [searchQuery, setSearchQuery] = useState('');
@@ -93,9 +101,9 @@ export function useCloudLibrary() {
         }
 
         try {
-            const data = await fetchSongs();
+            const { songs: data, fresh } = await songsFromServer();
             setSongs(data);
-            await cacheSongsList(data);
+            if (fresh) await cacheSongsList(data);
         } catch (e) {
             console.error('Failed to load songs from cloud, reading offline cache...', e);
             const cachedData = await getCachedSongsList();
@@ -125,7 +133,7 @@ export function useCloudLibrary() {
                 }
             } else {
                 try {
-                    const data = query ? await searchSongs(searchQuery) : await fetchSongs();
+                    const data = query ? await searchSongs(searchQuery) : (await songsFromServer()).songs;
                     setSongs(data);
                 } catch (e) {
                     console.error('Error searching songs online:', e);

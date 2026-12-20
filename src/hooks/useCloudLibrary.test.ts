@@ -309,3 +309,25 @@ describe('Biblioteca: a lista das faixas que falha (v1.4.27-fix, item 13)', () =
   })
 })
 
+
+describe('Biblioteca: a lista guardada não some quando o servidor responde vazio (2026-12-20)', () => {
+  // O efeito da busca roda 300 ms depois de montar e também pede a lista.
+  const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 400)) })
+
+  it('servidor sem nenhuma música (sessão vencida ou falha): mostra a lista guardada e não grava por cima', async () => {
+    db.fetchSongs.mockResolvedValue([])
+    db.getCachedSongsList.mockResolvedValue([SONG])
+    const { result } = renderHook(() => useCloudLibrary())
+    await settle()
+    expect(result.current.songs).toEqual([SONG])
+    expect(db.cacheSongsList).not.toHaveBeenCalled()
+  })
+
+  it('servidor com músicas: mostra e guarda as dele', async () => {
+    db.getCachedSongsList.mockResolvedValue([{ ...SONG, id: 'velha' }])
+    const { result } = renderHook(() => useCloudLibrary())
+    await settle()
+    expect(result.current.songs).toEqual([SONG])
+    expect(db.cacheSongsList).toHaveBeenCalledWith([SONG])
+  })
+})
