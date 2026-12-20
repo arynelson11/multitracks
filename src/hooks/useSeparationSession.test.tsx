@@ -311,6 +311,22 @@ describe('recém-feita que não gravou', () => {
   })
 })
 
+describe('recém-feita, com o click ainda subindo', () => {
+  it('sair e reabrir pela lista, já com a id gravada, também continua com ele', async () => {
+    const s = await loaded(separation(undefined, { id: null }))
+    await settle(800)
+    await act(async () => { await s.now().click.generate() })
+    s.close()
+    await settle()
+    const again = await loaded({ ...separation(), ...saved() } as SeparationSource)
+    expect(again.now().click.hasClick).toBe(true)
+    cloud.uploads[0].done()
+    await settle()
+    await settle(800)
+    expect(savedUrls()[CLICK_ID]).toBe(cloud.uploads[0].url)
+  })
+})
+
 describe('publicar', () => {
   const sent = () => nuvem.publishToCloud.mock.calls.at(-1)![0] as CloudPublishInput
   const publish = async (s: ReturnType<typeof open>) => { let ok: boolean | undefined; await act(async () => { ok = await s.now().publish() }); return ok }

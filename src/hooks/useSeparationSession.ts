@@ -43,9 +43,9 @@ export function useSeparationSession(source: SeparationSource, i: {
 
   const late = useRef<SeparationSave['late']>(() => {})
   const onLateUpload = useCallback((id: string, key: string, url: string) => late.current(id, key, url), [])
-  const tracks = useSeparationTracks(source, { userId: i.userId, onLateUpload })
-  // A id da separação existe mesmo antes de gravar: o que fica no aparelho e a gravação usam a mesma.
+  // A id da separação existe mesmo antes de gravar: tudo o que é dela usa a mesma.
   const [sepId] = useState(() => source.id ?? newSeparationId())
+  const tracks = useSeparationTracks(source, { userId: i.userId, onLateUpload, sepId })
   const click = useSeparationClick({ sepId, initialBpm: source.bpm, tracks, analyst, autoDetect: i.autoDetect })
   const guide = useSeparationGuide({ initial: source.voiceCues ?? [], bpm: click.bpm, grid: click.grid, tracks, analyst })
   const files = useSeparationFiles({ userId: i.userId, isAdmin: i.isAdmin, songName: meta.songName })

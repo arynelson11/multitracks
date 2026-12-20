@@ -68,10 +68,12 @@ export function useSeparationTracks(source: SeparationSource, i: {
   userId: string | null
   /** Um canal gerado terminou de subir depois que a tela fechou: quem grava a separação põe o endereço novo. */
   onLateUpload(id: string, key: string, url: string): void
+  /** A id que a separação nova vai ter quando for gravada. */
+  sepId?: string
 }): SeparationTracks {
   const [engine] = useState(() => new MixEngine({ memory: memoryClassNow() }))
   const audio = useSyncExternalStore(engine.subscribe, engine.getSnapshot)
-  const sepKey = source.id ?? `nova-${source.createdAt}`
+  const sepKey = source.id ?? i.sepId ?? `nova-${source.createdAt}`
   // O que ainda subia quando a tela anterior desta separação fechou entra como estava, pelo endereço local.
   const [back] = useState(() => (rising.get(sepKey) ?? []).map((r) => ({ stem: generatedStem(r.id, r.key, URL.createObjectURL(r.blob)), state: r.mix() })))
   const [stems, setStems] = useState<SessionStem[]>(() => orderTracks([...source.stems.filter((s) => !back.some((b) => b.stem.id === s.id)).map(toSession), ...back.map((b) => b.stem)]))
