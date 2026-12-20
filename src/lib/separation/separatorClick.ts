@@ -48,7 +48,7 @@ export function bpmReport(grid: BeatGrid, sourceName: string): { bpm: string; in
   return {
     bpm: formatBpm(grid.bpm),
     info: !separatorGridUsable(grid)
-      ? `Pulso pouco claro nessa música (${sourceName}). Confira o BPM no TAP.`
+      ? `Pulso pouco claro nessa música (${sourceName}). Confira o BPM em "Bater o tempo".`
       : `${grid.bpm.toFixed(2)} BPM medido na faixa ${sourceName}.`,
   }
 }

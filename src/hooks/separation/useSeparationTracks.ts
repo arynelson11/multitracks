@@ -5,6 +5,7 @@ import { memoryClassNow } from '../../lib/memoryProfile'
 import { SEPARATOR_CLICK_NAME, VOICE_GUIDE_NAME } from '../../lib/generatedChannels'
 import { uploadToR2 } from '../../lib/r2'
 import { MixEngine, type EngineSnapshot, type MixState } from '../../lib/separation/mixEngine'
+import type { TrackStatus } from '../../lib/separation/trackLoader'
 import { CLICK_ID, GUIDE_ID, isGenerated, loadOrder, orderTracks, trackColor } from '../../lib/separation/tracks'
 import { computeWavePeaks, thumbOf, type WavePeaks } from '../../lib/separation/waveform'
 import type { SavedSeparation, SavedStem } from '../useSeparationLibrary'
@@ -17,7 +18,19 @@ export interface SessionStem extends SavedStem { key: string }
 export type GeneratedId = typeof CLICK_ID | typeof GUIDE_ID
 
 const lastSegment = (url: string): string => url.split(/[?#]/)[0].split('/').pop() || url
-const toSession = (s: SavedStem): SessionStem => ({ ...s, key: isGenerated(s) ? lastSegment(s.url) : s.url })
+/** O servidor põe a hora e as pastas na frente do nome: vale o nome que o canal tinha quando foi gerado. */
+const generatedKey = (url: string): string => /(?:click|voz_guia)_\d+\.wav$/.exec(lastSegment(url))?.[0] ?? lastSegment(url)
+const toSession = (s: SavedStem): SessionStem => ({ ...s, key: isGenerated(s) ? generatedKey(s.url) : s.url })
+
+/** A faixa ainda vem (está na fila ou descendo). */
+export const coming = (s: TrackStatus | undefined): boolean => s === 'esperando' || s === 'carregando'
+/** Já se sabe o tamanho da música (ou nenhuma faixa vem mais pra dizer). */
+export const sized = (s: EngineSnapshot): boolean => s.duration > 0 || !Object.values(s.status).some(coming)
+/** Espera o motor chegar num estado (já resolvido se ele já está nele). */
+export function engineReaches(engine: MixEngine, done: (s: EngineSnapshot) => boolean): Promise<void> {
+  if (done(engine.getSnapshot())) return Promise.resolve()
+  return new Promise((ok) => { const stop = engine.subscribe(() => { if (done(engine.getSnapshot())) { stop(); ok() } }) })
+}
 
 /** O mixer salvo; sem ele, 0 dB no centro. O click e a voz guia novos entram um pouco abaixo. */
 const DEFAULT_MIX: MixState = { volume: 1, pan: 0, muted: false, soloed: false }
@@ -25,6 +38,16 @@ const GENERATED: Record<GeneratedId, { name: string; volume: number }> = {
   [CLICK_ID]: { name: SEPARATOR_CLICK_NAME, volume: 0.8 },
   [GUIDE_ID]: { name: VOICE_GUIDE_NAME, volume: 0.9 },
 }
+const generatedStem = (id: GeneratedId, key: string, url: string): SessionStem => {
+  const { name } = GENERATED[id]
+  return { id, name, url, color: trackColor({ id, name }), key }
+}
+
+/** Os canais gerados que ainda sobem pra nuvem, por separação: quem sai e reabre antes do fim continua com eles. */
+interface Rising { id: GeneratedId; key: string; blob: Blob; mix(): MixState | undefined }
+const rising = new Map<string, readonly Rising[]>()
+/** A tela mais nova de cada separação: é ela que põe o endereço quando o envio termina (a gravação de uma mais velha desfaria a dela). */
+const newest = new Map<string, (id: string, key: string, url: string) => void>()
 
 export interface SeparationTracks {
   engine: MixEngine
@@ -45,16 +68,23 @@ export function useSeparationTracks(source: SeparationSource, i: {
   userId: string | null
   /** Um canal gerado terminou de subir depois que a tela fechou: quem grava a separação põe o endereço novo. */
   onLateUpload(id: string, key: string, url: string): void
+  /** A id que a separação nova vai ter quando for gravada. */
+  sepId?: string
 }): SeparationTracks {
   const [engine] = useState(() => new MixEngine({ memory: memoryClassNow() }))
   const audio = useSyncExternalStore(engine.subscribe, engine.getSnapshot)
-  const [stems, setStems] = useState<SessionStem[]>(() => orderTracks(source.stems.map(toSession)))
-  const [mix, setMixes] = useState<Record<string, MixState>>(() => Object.fromEntries(source.stems.map((s) => [s.id, { ...DEFAULT_MIX, ...s.state }])))
+  const sepKey = source.id ?? i.sepId ?? `nova-${source.createdAt}`
+  // O que ainda subia quando a tela anterior desta separação fechou entra como estava, pelo endereço local.
+  const [back] = useState(() => (rising.get(sepKey) ?? []).map((r) => ({ stem: generatedStem(r.id, r.key, URL.createObjectURL(r.blob)), state: r.mix() })))
+  const [stems, setStems] = useState<SessionStem[]>(() => orderTracks([...source.stems.filter((s) => !back.some((b) => b.stem.id === s.id)).map(toSession), ...back.map((b) => b.stem)]))
+  const [mix, setMixes] = useState<Record<string, MixState>>(() => Object.fromEntries(
+    [...source.stems, ...back.map((b) => ({ id: b.stem.id, state: b.state }))].map((s) => [s.id, { ...DEFAULT_MIX, ...s.state }]),
+  ))
   const [master, setMaster] = useState(1)
   const [waves, setWaves] = useState<Record<string, { key: string; peaks: WavePeaks }>>({})
 
-  const live = useRef({ stems, onLateUpload: i.onLateUpload, open: true })
-  useEffect(() => { live.current = { ...live.current, stems, onLateUpload: i.onLateUpload } })
+  const live = useRef({ stems, mix, onLateUpload: i.onLateUpload, open: true })
+  useEffect(() => { live.current = { ...live.current, stems, mix, onLateUpload: i.onLateUpload } })
 
   useEffect(() => { engine.setTracks(loadOrder(stems).map((s) => ({ id: s.id, key: s.key, url: s.url, generated: isGenerated(s) }))) }, [engine, stems])
   useEffect(() => { engine.setMix(mix, master) }, [engine, mix, master])
@@ -75,9 +105,10 @@ export function useSeparationTracks(source: SeparationSource, i: {
   }, [stems, audio.status, waves])
   const jobId = job?.id ?? null
   const jobKey = job?.key ?? null
+  const buffer = jobId === null ? null : engine.bufferOf(jobId)
   useEffect(() => {
-    const buffer = jobId === null ? null : engine.bufferOf(jobId)
-    if (jobId === null || jobKey === null || !buffer) return
+    // O click trocado nesta volta ainda tinha aqui o áudio de antes: a onda dele espera o novo chegar.
+    if (jobId === null || jobKey === null || !buffer || engine.bufferOf(jobId) !== buffer) return
     const ctrl = new AbortController()
     void computeWavePeaks(buffer, { signal: ctrl.signal }).then((peaks) => {
       if (!peaks) return
@@ -86,7 +117,7 @@ export function useSeparationTracks(source: SeparationSource, i: {
       setStems((list) => (list.some((s) => s.id === jobId && s.key === jobKey && !s.thumb) ? list.map((s) => (s.id === jobId ? { ...s, thumb: thumbOf(peaks) } : s)) : list))
     })
     return () => ctrl.abort()
-  }, [engine, jobId, jobKey])
+  }, [engine, jobId, jobKey, buffer])
   const peaks = useMemo(() => Object.fromEntries(Object.entries(waves).map(([id, w]) => [id, w.peaks])), [waves])
 
   const setMix = useCallback((id: string, patch: Partial<MixState>) => {
@@ -96,22 +127,41 @@ export function useSeparationTracks(source: SeparationSource, i: {
     setMixes((m) => Object.fromEntries(Object.entries(m).map(([id, s]) => [id, { ...s, [what]: false }])))
   }, [])
 
+  /** O canal terminou de subir: troca de endereço sem carregar de novo; com a tela fechada, vai direto pra gravação. */
+  const arrive = useCallback((id: string, key: string, remote: string) => {
+    if (!live.current.open) {
+      if (!rising.has(sepKey)) newest.delete(sepKey)
+      live.current.onLateUpload(id, key, remote)
+      return
+    }
+    const local = live.current.stems.find((s) => s.id === id && s.key === key)?.url
+    setStems((list) => list.map((s) => (s.id === id && s.key === key ? { ...s, url: remote } : s)))
+    if (local?.startsWith('blob:')) setTimeout(() => URL.revokeObjectURL(local), 10_000)
+  }, [sepKey])
+  useEffect(() => {
+    newest.set(sepKey, arrive)
+    return () => { if (newest.get(sepKey) === arrive && !rising.has(sepKey)) newest.delete(sepKey) }
+  }, [sepKey, arrive])
+
   const folder = `${i.userId || 'anon'}/${source.id || 'tmp'}`
   const putGenerated = useCallback((id: GeneratedId, blob: Blob, fileName: string) => {
-    const { name, volume } = GENERATED[id]
+    // Ficou pronto depois de a tela fechar: não há onde entrar, e nada sobe à toa.
+    if (!live.current.open) return
     const url = URL.createObjectURL(blob)
     const old = live.current.stems.find((s) => s.id === id)?.url
     if (old?.startsWith('blob:')) setTimeout(() => URL.revokeObjectURL(old), 5000)
-    setStems((list) => orderTracks([...list.filter((s) => s.id !== id), { id, name, url, color: trackColor({ id, name }), key: fileName }]))
-    setMixes((m) => ({ ...m, [id]: m[id] ?? { ...DEFAULT_MIX, volume } }))
+    setStems((list) => orderTracks([...list.filter((s) => s.id !== id), generatedStem(id, fileName, url)]))
+    setMixes((m) => ({ ...m, [id]: m[id] ?? { ...DEFAULT_MIX, volume: GENERATED[id].volume } }))
+    rising.set(sepKey, [...(rising.get(sepKey) ?? []).filter((r) => r.id !== id), { id, key: fileName, blob, mix: () => live.current.mix[id] }])
     void uploadToR2('stems', `${folder}/${fileName}`, new File([blob], fileName, { type: 'audio/wav' })).then((up) => {
+      const left = (rising.get(sepKey) ?? []).filter((r) => r.key !== fileName)
+      if (left.length > 0) rising.set(sepKey, left)
+      else rising.delete(sepKey)
       if (up.error || !up.url) { console.warn('[Separação] o canal não subiu, fica só nesta sessão:', up.error); return }
-      const remote = up.url
-      if (!live.current.open) { live.current.onLateUpload(id, fileName, remote); return }
-      setStems((list) => list.map((s) => (s.id === id && s.key === fileName ? { ...s, url: remote } : s)))
-      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+      const deliver = newest.get(sepKey) ?? arrive
+      deliver(id, fileName, up.url)
     })
-  }, [folder])
+  }, [folder, sepKey, arrive])
 
   return { engine, audio, stems, mix, master, peaks, setMix, clearMix, setMaster, putGenerated }
 }

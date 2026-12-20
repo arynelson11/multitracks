@@ -118,7 +118,7 @@ describe('separatorClick', () => {
     const good = bpmReport(grid(), 'Bateria')
     expect(good).toEqual({ bpm: '119.9', info: '119.87 BPM medido na faixa Bateria.' })
     const bad = bpmReport(grid({ confidence: 0 }), 'Baixo')
-    expect(bad.info).toBe('Pulso pouco claro nessa música (Baixo). Confira o BPM no TAP.')
+    expect(bad.info).toBe('Pulso pouco claro nessa música (Baixo). Confira o BPM em "Bater o tempo".')
     expect(good.info + bad.info).not.toContain(TRAVESSAO)
   })
 

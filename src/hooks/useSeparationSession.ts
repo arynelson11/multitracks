@@ -9,7 +9,7 @@ import type { SavedSeparation } from './useSeparationLibrary'
 import { useSeparationClick, type SeparationClick } from './separation/useSeparationClick'
 import { useSeparationFiles, type SeparationFiles } from './separation/useSeparationFiles'
 import { useSeparationGuide, type SeparationGuide } from './separation/useSeparationGuide'
-import { useSeparationSave, type SaveSeparation, type SeparationData, type SeparationSave } from './separation/useSeparationSave'
+import { newSeparationId, useSeparationSave, type SaveSeparation, type SeparationData, type SeparationSave } from './separation/useSeparationSave'
 import { useSeparationTracks, type SeparationSource, type SeparationTracks } from './separation/useSeparationTracks'
 
 export type { SeparationSource } from './separation/useSeparationTracks'
@@ -43,9 +43,9 @@ export function useSeparationSession(source: SeparationSource, i: {
 
   const late = useRef<SeparationSave['late']>(() => {})
   const onLateUpload = useCallback((id: string, key: string, url: string) => late.current(id, key, url), [])
-  const tracks = useSeparationTracks(source, { userId: i.userId, onLateUpload })
-  // A chave do que fica no aparelho: a id da separação, que existe mesmo antes de gravar.
-  const [sepId] = useState(() => source.id ?? `nova-${source.createdAt}`)
+  // A id da separação existe mesmo antes de gravar: tudo o que é dela usa a mesma.
+  const [sepId] = useState(() => source.id ?? newSeparationId())
+  const tracks = useSeparationTracks(source, { userId: i.userId, onLateUpload, sepId })
   const click = useSeparationClick({ sepId, initialBpm: source.bpm, tracks, analyst, autoDetect: i.autoDetect })
   const guide = useSeparationGuide({ initial: source.voiceCues ?? [], bpm: click.bpm, grid: click.grid, tracks, analyst })
   const files = useSeparationFiles({ userId: i.userId, isAdmin: i.isAdmin, songName: meta.songName })
@@ -54,7 +54,7 @@ export function useSeparationSession(source: SeparationSource, i: {
   const { cues } = guide
   const { bpm } = click
   const data = useMemo<SeparationData>(() => ({ ...meta, bpm, stems, mix, cues: cues as SeparationData['cues'] }), [meta, bpm, stems, mix, cues])
-  const save = useSeparationSave(source, data, i.saveSeparation)
+  const save = useSeparationSave(source, data, i.saveSeparation, sepId)
   useEffect(() => { late.current = save.late })
 
   const { createdAt } = source

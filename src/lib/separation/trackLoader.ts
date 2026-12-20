@@ -74,10 +74,18 @@ export class TrackLoader {
   add(track: LoaderTrack): void {
     this.drop(track.id)
     this.wanted.set(track.id, track)
-    this.queue.push(track)
+    // O canal gerado aqui já está no aparelho: não espera as faixas que ainda vão descer da internet.
+    if (track.url.startsWith('blob:')) this.queue.unshift(track)
+    else this.queue.push(track)
     this.o.onStatus(track.id, 'esperando')
     this.report()
     void this.next()
+  }
+
+  /** O mesmo áudio mudou de endereço (o canal que subiu pra nuvem): se ainda está na fila, desce do novo. */
+  moved(track: LoaderTrack): void {
+    const waiting = this.wanted.get(track.id)
+    if (waiting?.key === track.key) waiting.url = track.url
   }
 
   remove(id: string): void {
@@ -121,7 +129,7 @@ export class TrackLoader {
       const res = await (this.o.fetchImpl ?? fetch)(track.url, { signal: ctrl.signal })
       if (!res.ok) throw new Error(`HTTP ${res.status} ao baixar a faixa`)
       const file = await readBody(res, (f) => { this.part = f * DOWNLOAD_SHARE; if (current()) this.report() })
-      const buffer = current() ? await this.decode(file) : null
+      const buffer = current() ? await this.decode(file, current) : null
       if (buffer && current()) {
         this.settled.add(track.id)
         this.o.onStatus(track.id, 'pronta')
@@ -140,12 +148,14 @@ export class TrackLoader {
     void this.next()
   }
 
-  private async decode(file: Blob): Promise<AudioBuffer> {
+  private async decode(file: Blob, current: () => boolean): Promise<AudioBuffer> {
     const ctx = this.o.context()
     if (this.rate !== null) return this.decodeAt(this.rate, file)
     // A duração só se sabe abrindo: a primeira abre na taxa do aparelho e, se a música não couber
     // assim, é aberta de novo na taxa que cabe (o arquivo continua no Blob).
     const first = await ctx.decodeAudioData(await file.arrayBuffer())
+    // Ninguém mais espera esta faixa: a taxa fica por decidir, com as faixas que houver.
+    if (!current()) return first
     const sides = [...this.wanted.values()].reduce((n, t) => n + (t.generated ? 1 : 2), 0)
     const rate = decodeRate({ seconds: first.duration, sides, contextRate: ctx.sampleRate, memory: this.o.memory, fileBytes: file.size })
     this.rate = rate

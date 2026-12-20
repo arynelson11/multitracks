@@ -34,6 +34,8 @@ export async function copySamples(buffer: Source, mono: boolean, yieldIfDue = ma
 export function createAnalyst(o: { mono: boolean }): Analyst {
   let worker: Worker | null = null
   let next = 1
+  /** Quantas vezes fechou: o pedido que ainda copiava o áudio nessa hora não abre outro Worker. */
+  let closed = 0
   const calls = new Map<number, { ok(r: SeparationResponse): void; no(e: Error): void }>()
   const drop = (why: Error) => {
     worker?.terminate()
@@ -41,6 +43,12 @@ export function createAnalyst(o: { mono: boolean }): Analyst {
     const waiting = [...calls.values()]
     calls.clear()
     for (const c of waiting) c.no(why)
+  }
+  const samples = async (buffer: Source): Promise<Float32Array[]> => {
+    const before = closed
+    const channels = await copySamples(buffer, o.mono)
+    if (before !== closed) throw new Error('a tela fechou')
+    return channels
   }
   const ask = async (task: SeparationTask): Promise<SeparationResponse> => {
     const id = next++
@@ -62,15 +70,15 @@ export function createAnalyst(o: { mono: boolean }): Analyst {
   }
   return {
     async grid(buffer, opts) {
-      const r = await ask({ kind: 'grade', channels: await copySamples(buffer, o.mono), sampleRate: buffer.sampleRate, ...opts })
+      const r = await ask({ kind: 'grade', channels: await samples(buffer), sampleRate: buffer.sampleRate, ...opts })
       if (r.kind !== 'grade') throw new Error(r.kind === 'erro' ? r.message : 'resposta trocada')
       return r.grid
     },
     async cues(buffer, bpm) {
-      const r = await ask({ kind: 'secoes', channels: await copySamples(buffer, o.mono), sampleRate: buffer.sampleRate, bpm })
+      const r = await ask({ kind: 'secoes', channels: await samples(buffer), sampleRate: buffer.sampleRate, bpm })
       if (r.kind !== 'secoes') throw new Error(r.kind === 'erro' ? r.message : 'resposta trocada')
       return r.cues
     },
-    dispose: () => drop(new Error('a tela fechou')),
+    dispose: () => { closed += 1; drop(new Error('a tela fechou')) },
   }
 }
