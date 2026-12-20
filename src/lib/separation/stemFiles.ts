@@ -1,6 +1,5 @@
 // Baixar uma faixa da separação, fora da tela (Parte 3): o formato escolhido (WAV ou MP3, guardado
-// no aparelho), o nome do arquivo e o download. Usado pelo Separador de reserva e pelo painel
-// SEPARAÇÃO do palco. Erro lança; quem chama mostra a frase na tela.
+// no aparelho), o nome do arquivo e o download. Erro lança; quem chama mostra a frase na tela.
 import { audioBlobToMp3Blob, audioBlobToWavBlob } from '../audioExport'
 
 export type DownloadFormat = 'wav' | 'mp3'

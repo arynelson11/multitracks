@@ -1,8 +1,8 @@
-// Abrir a separação no palco (Parte 3): o que o Separador entrega ao App e as contas da entrega.
-// O nome, o BPM e o tom que o palco recebe, as faixas que abrem (só as remotas), o mixer salvo de
-// cada uma e o download das faixas, tudo ou nada (uma falha derruba o conjunto: nada entra pela
-// metade no repertório). Cada faixa é gravada no aparelho enquanto desce (Ruling SEP-memoria,
-// manutenção 2026-11-27) e só a id dela segue pro App. Tudo puro; o fetch e o aparelho entram por
+// Levar a separação pro Multitracks (plano de 2026-12-20): as contas puras que a ligação usa
+// (useStageLink). O nome, o BPM e o tom que o palco recebe, as faixas que vão (as da nuvem e as locais),
+// o mixer de cada uma, o download tudo ou nada (uma falha derruba o conjunto: nada entra pela metade no
+// repertório) e a frase de cada falha. Cada faixa é gravada no aparelho enquanto desce (Ruling
+// SEP-memoria, manutenção 2026-11-27) e só a id dela segue pro palco. O fetch e o aparelho entram por
 // parâmetro.
 import type { SendError } from '../../components/separation/studio/contracts'
 import type { SavedSeparation, SavedStem } from '../../hooks/useSeparationLibrary'
@@ -19,16 +19,7 @@ export interface StemStore {
   discard(ids: readonly string[]): Promise<void>
 }
 
-/** O que o Separador entrega ao App. `stems` nulo: a separação já está no repertório, só pular. */
-export interface StageSeparationOpen { sep: SavedSeparation; stems: StoredStem[] | null; justSeparated: boolean }
-
 export interface StageSeparationMeta { name: string; artist?: string; bpm?: number; originalKey?: string; separation: SeparationLink }
-
-export const OPEN_ERROR_TEXT = 'Não deu pra baixar as faixas da separação. Confira a internet e tente de novo.'
-/** O servidor respondeu que uma faixa não existe mais (4xx, sep-2 I3): a internet não é o problema. */
-export const OPEN_MISSING_TEXT = 'Uma das faixas dessa separação não está mais na nuvem. Abra aqui no Separador pra usar as outras.'
-/** Disco cheio ao gravar a faixa no aparelho (revisão do item 4, M2): o Separador de reserva não grava, então abre. */
-export const OPEN_QUOTA_TEXT = 'Não tem espaço no aparelho pra abrir essa separação no palco. Libere espaço ou abra aqui no Separador.'
 
 /** O servidor respondeu com erro ao baixar uma faixa (o status vai junto, sep-2 I3). */
 export class SeparationFetchError extends Error {
@@ -37,12 +28,6 @@ export class SeparationFetchError extends Error {
     super(`HTTP ${status}`)
     this.status = status
   }
-}
-
-/** A frase do erro ao abrir no palco: disco cheio, faixa que não existe mais (4xx) ou falta de internet (o resto). */
-export function openErrorText(e: unknown): string {
-  if ((e as { name?: unknown } | null)?.name === 'QuotaExceededError') return OPEN_QUOTA_TEXT
-  return e instanceof SeparationFetchError && e.status >= 400 && e.status < 500 ? OPEN_MISSING_TEXT : OPEN_ERROR_TEXT
 }
 
 /** A frase de cada motivo de a música não ter ido pro Multitracks (a janela mostra com Tentar de novo). */
@@ -89,11 +74,6 @@ export function separationStageMeta(sep: SavedSeparation): StageSeparationMeta {
     originalKey,
     separation: { id: sep.id, createdAt: sep.createdAt },
   }
-}
-
-/** As faixas que abrem no palco: só as com URL http(s) (a local, blob:, não sobrevive), na ordem. */
-export function stemsToOpen(sep: SavedSeparation): SavedStem[] {
-  return sep.stems.filter((s) => /^https?:\/\//.test(s.url))
 }
 
 const isLocal = (url: string): boolean => url.startsWith('blob:')
@@ -149,37 +129,7 @@ export async function fetchSeparationStems(
   }
 }
 
-/** O que aconteceu com a separação que desceu pro aparelho, pra decidir se as faixas ficam. */
-export type StoredStemsOutcome = 'esperando' | 'entrou' | 'ja-no-repertorio' | 'nao-entrou' | 'substituida'
-
-/**
- * As ids das faixas gravadas que saem do aparelho (revisão do item 4, M4). Ficam só enquanto a
- * separação espera o motor e quando a música entrou no repertório. Saem quando ela já estava no
- * repertório (pular), quando não entrou (o motor recusou, nada decodificou ou o carregamento quebrou,
- * e aí o motor já desfez o registro provisório) e quando outra separação chegou antes de ela carregar.
- */
-export function storedStemsToDrop(stems: readonly StoredStem[], outcome: StoredStemsOutcome): string[] {
-  return outcome === 'esperando' || outcome === 'entrou' ? [] : stems.map((s) => s.id)
-}
-
 /** Posição da música que veio desta separação no repertório; -1 sem. */
 export function findSeparationSong(playlist: readonly { separation?: { id: string } }[], sepId: string): number {
   return playlist.findIndex((s) => s.separation?.id === sepId)
 }
-
-/**
- * A separação que chegou com as faixas (sep-1 C1): espera o motor pronto e o repertório salvo
- * restaurado; se o repertório restaurado já tem essa separação, só pula pra ela (sem carregar de
- * novo, P7); senão, carrega.
- */
-export function pendingSeparationStep(
-  sepId: string,
-  engine: { isReady: boolean; isRestoring: boolean },
-  playlist: readonly { separation?: { id: string } }[],
-): 'esperar' | 'pular' | 'carregar' {
-  if (!engine.isReady || engine.isRestoring) return 'esperar'
-  return findSeparationSong(playlist, sepId) >= 0 ? 'pular' : 'carregar'
-}
-
-/** O palco não conseguiu abrir nenhuma faixa da separação (sep-1 M3). */
-export const STAGE_LOAD_ERROR_TEXT = 'Não deu pra abrir as faixas dessa separação no palco. Tente de novo em Minhas separações.'

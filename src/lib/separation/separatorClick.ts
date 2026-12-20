@@ -1,7 +1,7 @@
 // Contas do click e do BPM do Separador, fora da tela (Parte 3): de qual faixa medir a grade, a
 // frase do resultado, o plano do click (BPM, primeiro tempo e o "1"), a geração com prazo e os
 // botões de BPM (TAP, +1, -1, 2x e metade). Tudo puro; o estado e o cache da grade ficam com quem
-// chama. Usado pelo Separador de reserva e pelo painel SEPARAÇÃO do palco.
+// chama (a sessão da tela da Separação).
 import { generateManualClickTrackFromSample } from '../AudioAnalyzer'
 import { separatorGridUsable } from '../autoClick'
 import { detectBeatGrid, formatBpm, type BeatGrid } from '../beatGrid'

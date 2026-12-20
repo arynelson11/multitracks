@@ -586,7 +586,7 @@ const withGeneratedClickMuted = (song: SavedSong): SavedSong =>
 const isGeneratedClick = (ch: ChannelIdentity): boolean => ch.name === GENERATED_CLICK_NAME && resolveChannelRole(ch) === 'click';
 /**
  * Click gerado pelo app que nunca vai pro PA (Ruling X1-critical): o "Click gerado" e, numa música
- * que veio de uma separação, o "Metrônomo" do painel SEPARAÇÃO (Ruling SEP-metronomo-X1). O
+ * que veio de uma separação, o "Metrônomo" da Separação (Ruling SEP-metronomo-X1). O
  * "Metrônomo" de uma música comum é um arquivo do usuário e fica como ele deixou.
  */
 const isAppClickIn = (song: { separation?: unknown }, ch: ChannelIdentity): boolean =>
@@ -815,8 +815,8 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         if (perStem) return perStem;
         return legacyMap?.get(channelId);
     };
-    // A separação que abre no palco desce faixa por faixa direto pras chaves por faixa do repertório
-    // (Ruling SEP-memoria, manutenção 2026-11-27): o Separador grava cada uma aqui enquanto baixa, o
+    // A separação levada pro Multitracks desce faixa por faixa direto pras chaves por faixa do repertório
+    // (Ruling SEP-memoria, manutenção 2026-11-27): a ligação (useStageLink) grava cada uma enquanto baixa, o
     // loadFiles lê de lá (storedStems) e a que não vai entrar sai. A restauração tira o que sobrar
     // de uma sessão que caiu no meio (src/lib/stagedStems.ts).
     const putStagedStem = (file: File) => putStaged(DB_KEY_FILES, fileKey, file);
@@ -3627,7 +3627,7 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         return song;
     };
 
-    // Troca atômica do canal gerado pelo app (Parte 3, painel SEPARAÇÃO): tira da música `songId` todo
+    // Troca atômica do canal gerado pelo app (ATUALIZAR NO MULTITRACKS): tira da música `songId` todo
     // canal cujo nome original (`name`, nunca o customName) está em `names` (ou passa no casador) e
     // põe o novo, numa gravação só (nem os dois, nem nenhum). O novo é preparado antes: se o arquivo
     // não decodifica, nada muda. Tocando, o novo entra pelo addLiveVoice. Click novo é lido de novo
@@ -3701,7 +3701,7 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         return newChannel;
     };
 
-    // Devolve o canal criado (o painel SEPARAÇÃO usa), ou null.
+    // Devolve o canal criado, ou null.
     const addChannelToActiveSong = async (file: File): Promise<Channel | null> => {
         const active = playlist[activeSongIndex];
         if (!audioCtxRef.current || !masterGainRef.current || !graphRef.current || !routeCutsRef.current || !active) return null;
@@ -4015,7 +4015,7 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         // E a saída ou o palco podem ter mudado nesse meio tempo: sem rota própria, nada entra.
         const latest = playlistRef.current.find((s) => s.id === songId);
         if (!latest || !wantsGeneratedClick(latest) || !mayGenerateClick()) return 'feita';
-        // O painel SEPARAÇÃO pode pôr o click dele enquanto este grava (sep-1 I2): conferido de novo
+        // A Separação pode pôr o click dela enquanto este grava (sep-1 I2): conferido de novo
         // na hora de entrar, nunca os dois.
         const added = await appendChannelToSong(songId, new File([blob], `${GENERATED_CLICK_NAME}.wav`, { type: 'audio/wav' }), wantsGeneratedClick);
         if (!added) return 'feita';

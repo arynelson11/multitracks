@@ -2,8 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { SavedSeparation } from '../../hooks/useSeparationLibrary'
 import { TOO_BIG_NOTE } from '../familyCopy'
 import {
-  OPEN_ERROR_TEXT, OPEN_MISSING_TEXT, OPEN_QUOTA_TEXT, STAGE_LOAD_ERROR_TEXT, SeparationFetchError, fetchSeparationStems, openErrorText, type StemStore, findSeparationSong, pendingSeparationStep, separationChannelStates, separationStageMeta, stemsToOpen, storedStemsToDrop,
-  SEND_ERROR_TEXT, sendError, sendErrorOf, stemsToSend,
+  SEND_ERROR_TEXT, SeparationFetchError, fetchSeparationStems, findSeparationSong, sendError, sendErrorOf, separationChannelStates, separationStageMeta, stemsToSend, type StemStore,
 } from './stageHandoff'
 
 const TRAVESSAO = String.fromCharCode(0x2014)
@@ -17,6 +16,9 @@ const sep = (over: Partial<SavedSeparation> = {}): SavedSeparation => ({
   ],
   ...over,
 })
+
+/** Só as da nuvem (Vocais e Bateria). */
+const remotas = () => sep().stems.filter((s) => s.url.startsWith('http'))
 
 const okResponse = (body: string, type = 'audio/wav') => ({ ok: true, status: 200, blob: async () => new Blob([body], { type }) }) as unknown as Response
 
@@ -34,12 +36,8 @@ describe('stageHandoff', () => {
     expect(separationStageMeta(sep({ songKey: 'H' })).originalKey).toBeUndefined()
   })
 
-  it('stemsToOpen pula a faixa local (blob:) e mantém a ordem', () => {
-    expect(stemsToOpen(sep()).map((s) => s.id)).toEqual(['vocals', 'drums'])
-  })
-
   it('separationChannelStates leva o mixer salvo e deixa vazio o que não tem', () => {
-    expect(separationChannelStates(stemsToOpen(sep()))).toEqual([{ muted: false, soloed: true, volume: 0.7, pan: 0.2 }, undefined])
+    expect(separationChannelStates(stemsToSend(sep()))).toEqual([{ muted: false, soloed: true, volume: 0.7, pan: 0.2 }, undefined, undefined])
   })
 
   // Manutenção (2026-11-27, Ruling SEP-memoria): cada faixa é gravada no aparelho enquanto desce
@@ -69,7 +67,7 @@ describe('stageHandoff', () => {
       return okResponse(url, url.includes('d.wav') ? '' : 'audio/wav')
     }) as unknown as typeof fetch
     const progress: string[] = []
-    const stems = [...stemsToOpen(sep()), { id: 'x', name: '', url: 'https://r2/x.wav', color: '#fff' }]
+    const stems = [...remotas(), { id: 'x', name: '', url: 'https://r2/x.wav', color: '#fff' }]
     const stored = await fetchSeparationStems(stems, { store, fetchImpl, onProgress: (d, t) => progress.push(`${d}/${t}`) })
     expect(maxInFlight).toBe(1)
     // A faixa n só é pedida depois de as n-1 de antes estarem gravadas no aparelho.
@@ -85,11 +83,11 @@ describe('stageHandoff', () => {
     const store = fakeStore()
     let n = 0
     const fetchImpl = vi.fn(async () => (++n === 2 ? ({ ok: false, status: 404, blob: async () => new Blob() } as unknown as Response) : okResponse('a'))) as unknown as typeof fetch
-    await expect(fetchSeparationStems(stemsToOpen(sep()), { store, fetchImpl })).rejects.toThrow()
+    await expect(fetchSeparationStems(remotas(), { store, fetchImpl })).rejects.toThrow()
     expect(store.discard).toHaveBeenCalledWith(['id1'])
     expect(store.disk.size).toBe(0)
     const offline = vi.fn(async () => { throw new TypeError('Failed to fetch') }) as unknown as typeof fetch
-    await expect(fetchSeparationStems(stemsToOpen(sep()), { store, fetchImpl: offline })).rejects.toThrow()
+    await expect(fetchSeparationStems(remotas(), { store, fetchImpl: offline })).rejects.toThrow()
     expect(store.disk.size).toBe(0)
   })
 
@@ -99,7 +97,7 @@ describe('stageHandoff', () => {
     put.mockImplementationOnce(async (file: File) => { store.disk.set('id1', file); return 'id1' })
     put.mockImplementationOnce(async () => { throw new DOMException('cheio', 'QuotaExceededError') })
     const fetchImpl = vi.fn(async () => okResponse('a')) as unknown as typeof fetch
-    await expect(fetchSeparationStems(stemsToOpen(sep()), { store, fetchImpl })).rejects.toThrow()
+    await expect(fetchSeparationStems(remotas(), { store, fetchImpl })).rejects.toThrow()
     expect(store.discard).toHaveBeenCalledWith(['id1'])
     expect(store.disk.size).toBe(0)
   })
@@ -110,7 +108,7 @@ describe('stageHandoff', () => {
     // O Voltar chega enquanto a 2ª faixa desce: a 1ª já estava gravada no aparelho e sai.
     let n = 0
     const fetchImpl = vi.fn(async () => { if (++n === 2) ctrl.abort(); return okResponse('a') }) as unknown as typeof fetch
-    await expect(fetchSeparationStems(stemsToOpen(sep()), { store, fetchImpl, signal: ctrl.signal })).rejects.toThrow()
+    await expect(fetchSeparationStems(remotas(), { store, fetchImpl, signal: ctrl.signal })).rejects.toThrow()
     expect(fetchImpl).toHaveBeenCalledTimes(2)
     expect(store.put).toHaveBeenCalledTimes(1)
     expect(store.discard).toHaveBeenCalledWith(['id1'])
@@ -120,7 +118,7 @@ describe('stageHandoff', () => {
     const lastStore = fakeStore()
     const put = lastStore.put as ReturnType<typeof vi.fn>
     put.mockImplementation(async (file: File) => { const id = `id${lastStore.disk.size + 1}`; lastStore.disk.set(id, file); if (lastStore.disk.size === 2) late.abort(); return id })
-    await expect(fetchSeparationStems(stemsToOpen(sep()), { store: lastStore, fetchImpl: vi.fn(async () => okResponse('a')) as unknown as typeof fetch, signal: late.signal })).rejects.toThrow()
+    await expect(fetchSeparationStems(remotas(), { store: lastStore, fetchImpl: vi.fn(async () => okResponse('a')) as unknown as typeof fetch, signal: late.signal })).rejects.toThrow()
     expect(lastStore.disk.size).toBe(0)
   })
 
@@ -130,58 +128,10 @@ describe('stageHandoff', () => {
     expect(store.put).not.toHaveBeenCalled()
   })
 
-  // Revisão do item 4 (M4): quais faixas gravadas saem do aparelho, dado o que aconteceu com a separação.
-  it('storedStemsToDrop: só a que entrou (ou ainda espera) fica', () => {
-    const stems = [{ id: 'a', name: 'Vocais.wav' }, { id: 'b', name: 'Bateria.wav' }]
-    expect(storedStemsToDrop(stems, 'esperando')).toEqual([])
-    expect(storedStemsToDrop(stems, 'entrou')).toEqual([])
-    expect(storedStemsToDrop(stems, 'ja-no-repertorio')).toEqual(['a', 'b'])
-    expect(storedStemsToDrop(stems, 'nao-entrou')).toEqual(['a', 'b'])
-    expect(storedStemsToDrop(stems, 'substituida')).toEqual(['a', 'b'])
-    expect(storedStemsToDrop([], 'nao-entrou')).toEqual([])
-  })
-
   it('findSeparationSong acha a separação no repertório', () => {
     expect(findSeparationSong([{}, { separation: { id: 's1' } }], 's1')).toBe(1)
     expect(findSeparationSong([], 's1')).toBe(-1)
     expect(findSeparationSong([{ separation: { id: 's2' } }], 's1')).toBe(-1)
-  })
-
-  // sep-1 C1: a separação que chega com as faixas espera o motor e a restauração do repertório; a
-  // que o repertório restaurado já tem só pula (nada de baixar e carregar de novo, P7).
-  it('pendingSeparationStep espera o motor e a restauração, pula a que já está no repertório e senão carrega', () => {
-    const restored = [{ separation: { id: 'velha' } }, { separation: { id: 'sep_1' } }]
-    expect(pendingSeparationStep('sep_1', { isReady: false, isRestoring: false }, [])).toBe('esperar')
-    expect(pendingSeparationStep('sep_1', { isReady: true, isRestoring: true }, [])).toBe('esperar')
-    expect(pendingSeparationStep('sep_1', { isReady: true, isRestoring: false }, restored)).toBe('pular')
-    expect(pendingSeparationStep('nova', { isReady: true, isRestoring: false }, restored)).toBe('carregar')
-    expect(pendingSeparationStep('nova', { isReady: true, isRestoring: false }, [])).toBe('carregar')
-  })
-
-  // Revisão do item 4 (M2): disco cheio ao gravar a faixa no aparelho não culpa a internet.
-  it('openErrorText: disco cheio (QuotaExceededError) tem a frase do espaço', async () => {
-    const store = fakeStore()
-    const put = store.put as ReturnType<typeof vi.fn>
-    put.mockImplementationOnce(async () => { throw new DOMException('cheio', 'QuotaExceededError') })
-    const err = await fetchSeparationStems(stemsToOpen(sep()), { store, fetchImpl: vi.fn(async () => okResponse('a')) as unknown as typeof fetch }).catch((e: unknown) => e)
-    expect(openErrorText(err)).toBe(OPEN_QUOTA_TEXT)
-    expect(OPEN_QUOTA_TEXT).toBe('Não tem espaço no aparelho pra abrir essa separação no palco. Libere espaço ou abra aqui no Separador.')
-    // Erro com o mesmo nome que não é DOMException (o Safari antigo) também.
-    expect(openErrorText({ name: 'QuotaExceededError' })).toBe(OPEN_QUOTA_TEXT)
-    expect(openErrorText(new DOMException('x', 'AbortError'))).toBe(OPEN_ERROR_TEXT)
-  })
-
-  // sep-2 I3: faixa que o servidor diz que não existe (4xx) não culpa a internet.
-  it('openErrorText: 4xx é a faixa que sumiu; 5xx, rede e o resto são a internet', async () => {
-    const gone = vi.fn(async () => ({ ok: false, status: 404, blob: async () => new Blob() }) as unknown as Response) as unknown as typeof fetch
-    const err = await fetchSeparationStems(stemsToOpen(sep()), { store: fakeStore(), fetchImpl: gone }).catch((e: unknown) => e)
-    expect(err).toBeInstanceOf(SeparationFetchError)
-    expect((err as SeparationFetchError).status).toBe(404)
-    expect(openErrorText(err)).toBe(OPEN_MISSING_TEXT)
-    expect(openErrorText(new SeparationFetchError(403))).toBe(OPEN_MISSING_TEXT)
-    expect(openErrorText(new SeparationFetchError(500))).toBe(OPEN_ERROR_TEXT)
-    expect(openErrorText(new TypeError('Failed to fetch'))).toBe(OPEN_ERROR_TEXT)
-    expect(OPEN_MISSING_TEXT).not.toContain(TRAVESSAO)
   })
 
   // LEVAR PRO MULTITRACKS (2026-12-20): o click e a voz guia recém-gerados tocam pelo endereço local e
@@ -222,11 +172,5 @@ describe('stageHandoff', () => {
     expect(SEND_ERROR_TEXT.internet).toMatch(/internet/)
     expect(SEND_ERROR_TEXT['sem-espaco']).toMatch(/espaço/)
     expect(SEND_ERROR_TEXT['grande-demais']).toBe(TOO_BIG_NOTE)
-  })
-
-  it('OPEN_ERROR_TEXT sem travessão', () => {
-    expect(STAGE_LOAD_ERROR_TEXT).not.toContain(TRAVESSAO)
-    expect(OPEN_ERROR_TEXT).not.toContain(TRAVESSAO)
-    expect(OPEN_ERROR_TEXT).toBe('Não deu pra baixar as faixas da separação. Confira a internet e tente de novo.')
   })
 })

@@ -70,7 +70,7 @@ export interface Song {
     // (manual vence automático, Ruling X1-critical). Só `true`; ausente quer dizer nunca apagou.
     clickRemoved?: true;
     // A música veio de uma separação do Separador (Parte 3): a conta do Livre usa a mesma chave
-    // do Separador e o painel SEPARAÇÃO lê as ferramentas dela. Vale só na conta (não vai pro .zip).
+    // do Separador, e a tela da Separação sabe que ela já foi levada. Vale só na conta (não vai pro .zip).
     separation?: SeparationLink;
     // Faixas juntas por família no celular e no iPad (plano de 2026-11-29): só de execução, nunca
     // gravado. Ausente quer dizer faixa por faixa, como sempre (o computador nunca tem).

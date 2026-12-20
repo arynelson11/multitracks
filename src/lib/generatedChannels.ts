@@ -1,6 +1,6 @@
 // Nomes dos canais que o app gera (Parte 3): o click do motor, o do Separador e a voz guia.
-// Uma fonte só pros três lugares que precisam reconhecer canal gerado (o motor, a separação e o
-// painel SEPARAÇÃO do palco): a troca atômica tira pelo nome original (`name`, nunca o customName).
+// Uma fonte só pros lugares que precisam reconhecer canal gerado (o motor, a Separação e a ligação dela
+// com o Multitracks): a troca atômica tira pelo nome original (`name`, nunca o customName).
 
 /** O click que o motor gera sozinho quando a música não tem click. */
 export const GENERATED_CLICK_NAME = 'Click gerado'

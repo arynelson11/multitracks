@@ -1,5 +1,5 @@
 // Faixas gravadas no aparelho antes de entrarem no repertório (manutenção 2026-11-27, Ruling
-// SEP-memoria). A separação que abre no palco desce faixa por faixa direto pras chaves por faixa do
+// SEP-memoria). A separação levada pro Multitracks desce faixa por faixa direto pras chaves por faixa do
 // repertório (as mesmas do loadFiles), então nunca ficam todas as faixas cruas na memória juntas.
 // Quem gravou fica anotado numa lista (a sessão, isto é, esta abertura do app, e a hora): se o app
 // cair entre o download e a música entrar, a restauração seguinte tira o que nenhuma música usa.
