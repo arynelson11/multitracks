@@ -73,10 +73,15 @@ export function useStageLink(i: StageLinkInput): StageLink {
   const idsKey = (up ? i.playlist.flatMap((s) => (s.separation ? [s.separation.id] : [])) : savedIds).join('\n')
   const ids = useMemo(() => new Set(idsKey.split('\n')), [idsKey])
 
+  // O pedido de abrir no palco que espera a música e a parada da VS.
+  const [arrival, setArrival] = useState<{ sepId: string } | null>(null)
+
   // ── Levar ──
   const send = useCallback(async (sep: SavedSeparation, { signal, onProgress, onLoading }: SendOptions): Promise<SendResult> => {
     const inStage = () => live.current.up && findSeparationSong(live.current.playlist, sep.id) >= 0
     if (inStage()) return { ok: true }
+    // Um "abrir" de antes que não achou a música não pode puxar ela pra atual quando ela entrar agora.
+    setArrival((a) => (a?.sepId === sep.id ? null : a))
     const tracks = stemsToSend(sep)
     const discard = (list: readonly string[]) => live.current.discardStagedStems(list)
     let stored: StoredStem[]
@@ -117,7 +122,6 @@ export function useStageLink(i: StageLinkInput): StageLink {
 
   // ── Abrir no palco ──
   // A música vira a atual com a VS parada; tocando ou na pré-contagem, espera a parada (P8).
-  const [arrival, setArrival] = useState<{ sepId: string } | null>(null)
   const arrived = useRef<{ sepId: string } | null>(null)
   const open = useCallback((sepId: string) => {
     live.current.showStage()

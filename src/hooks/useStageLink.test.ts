@@ -290,6 +290,16 @@ describe('abrir no Multitracks', () => {
     expect(p.props.jumpToSong).toHaveBeenCalledWith(1)
   })
 
+  it('um pedido que não achou a música não vale mais quando ela é levada de novo: levar nunca troca a atual', async () => {
+    // O repertório salvo dizia que ela estava lá, mas ela não voltou dele.
+    const p = palco()
+    act(() => { p.link().open('sep_1') })
+    expect(p.props.jumpToSong).not.toHaveBeenCalled()
+    await act(async () => { await p.link().send(sep(), ctl().o) })
+    p.set({ playlist: [song('a'), song('b', 'sep_1')] })
+    expect(p.props.jumpToSong).not.toHaveBeenCalled()
+  })
+
   it('com o motor desligado, espera o repertório voltar', () => {
     const p = palco({ isReady: false, playlist: [] })
     act(() => { p.link().open('sep_1') })
