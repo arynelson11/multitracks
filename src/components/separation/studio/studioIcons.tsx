@@ -1,4 +1,4 @@
-import { AudioLines, Drum, Guitar, Megaphone, MicVocal, Piano } from 'lucide-react'
+import { AudioLines, Drum, Guitar, ListMusic, Megaphone, MicVocal, Piano } from 'lucide-react'
 import type { TrackKind } from '../../../lib/separation/tracks'
 import { cx } from '../../ui'
 import { Icon } from '../../stage/icons'
@@ -31,4 +31,9 @@ export function TrackIcon({ kind, className }: { kind: TrackKind; className?: st
   if (kind === 'baixo') return <BassClef className={cls} />
   const Drawing = LUCIDE[kind]
   return <Drawing aria-hidden="true" className={cls} />
+}
+
+/** LEVAR PRO MULTITRACKS: a música na lista. */
+export function SendIcon({ className }: { className?: string }) {
+  return <ListMusic aria-hidden="true" className={className} />
 }
