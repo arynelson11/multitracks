@@ -9,7 +9,7 @@ nova: usa o Vite, o React e o Tailwind do repo e o Google Chrome da máquina.
 
 ```bash
 source ~/.nvm/nvm.sh && nvm use 24
-node scripts/verify-layout/run.mjs                                    # rodada inteira (669 combinações, abaixo)
+node scripts/verify-layout/run.mjs                                    # rodada inteira (726 combinações, abaixo)
 node scripts/verify-layout/run.mjs --only 1280x800 --estado quebrado  # prova: tem de sair com 1
 node scripts/verify-layout/run.mjs --only 390x844 --estado quebrado   # prova da moldura do celular: tem de sair com 1
 node scripts/verify-layout/run.mjs --estado tom,compasso --only 1024x768
@@ -22,7 +22,7 @@ node scripts/verify-layout/run.mjs --estado tom,compasso --only 1024x768
 | `--jobs N` | quantos Chrome ao mesmo tempo (padrão 3) |
 | `--no-build` | usa a página já montada em `.build/` |
 
-Sem opção, a rodada mede 669 combinações:
+Sem opção, a rodada mede 726 combinações:
 
 | Grupo | Estados | Tamanhos | Combinações |
 |---|---|---|---|
@@ -31,8 +31,8 @@ Sem opção, a rodada mede 669 combinações:
 | Telas da faixa C (sem o `download-celular`; com os 5 da manutenção, o `teleprompter-letra` e o `teleprompter-cifra`) | 25 | os 8 | 200 |
 | Telas da faixa C que abrem no celular (sem os três do Modo Ao Vivo do host, que só existe no computador) | 22 | 390x844 | 22 |
 | `download-celular` (só existe no celular) | 1 | 390x844 | 1 |
-| Tela da Separação (2026-12-20: `separacao-*`, a tabela está abaixo) | 13 | 13 (`SEPARACAO_SIZES`: os 8, 820x1180, 390x844, 360x640, 320x568 e 844x390; o `separacao-tom` sem o 844x390) | 168 |
-| A lista da Separação com as miniaturas (`separador-inicio`) | 1 | os mesmos 13 | 13 |
+| Tela da Separação (2026-12-20: `separacao-*`, a tabela está abaixo) | 13 | 17 (`SEPARACAO_SIZES`: os 8, 1180x820, 1366x768, 768x1024, 820x1180, 390x844, 360x640, 320x568, 844x390 e 667x375) | 221 |
+| A lista da Separação com as miniaturas (`separador-inicio`) | 1 | os mesmos 17 | 17 |
 | Em volta dela: a lista vazia, as opções e o andamento | 3 | 7 (`PAGINAS_SEPARADOR_SIZES`) | 21 |
 | Biblioteca e Planos (partes 3 a 5: `biblioteca`, `biblioteca-editar`, `biblioteca-excluir`, `biblioteca-carregando`, `biblioteca-vazia`, `planos`, `planos-oferta`, `planos-troca`) | 8 | 5 (`JANELAS_INICIO_SIZES`) | 40 |
 | Telas da faixa B (login e Configurações, com o `config-holyrics`) | 11 | 5 (`TELAS_B_SIZES`) | 55 |
@@ -47,7 +47,7 @@ e `padsnuvem-falha`); 456 com a onda de correção dela (`padsnuvem-salvando`, `
 `padsnuvem-apagar-falha`); 466 com a v1.4.27 (`aviso-nao-abriu`; a `biblioteca` passou a ter 9 músicas,
 com a preparando e a linha da tela acesa, sem combinação nova); 471 com o `config-holyrics` da v1.4.28, 480 com o `teleprompter-letra` da v1.4.29 e 489 com o `teleprompter-cifra` da v1.4.31 (as duas primeiras não tinham entrado nesta conta); 509 com as faixas juntas por família (T4 de 2026-11-29) e 520 com o aviso da música que não abre (T5), não publicados; 497 com a Separação em tela própria (2026-12-20, não publicado: saem a gaveta do palco, o player de reserva e duas janelas dele; a lista ganha o estado vazio, o andamento e dois tamanhos); 669 com a tela da Separação aberta, em 13 estados e 13
 tamanhos (mesma data: a lista com as miniaturas passa a medir nos mesmos, e a janela de publicar solta sai, porque agora
-abre pelo caminho de verdade, no `separacao-nuvem`). A prova da moldura
+abre pelo caminho de verdade, no `separacao-nuvem`); 726 com mais quatro tamanhos nela (mesma data, quando todo controle passou a ficar à vista em qualquer tela). A prova da moldura
 (`--only 390x844 --estado quebrado`) tem de sair com 1: mostra que a página no
 iframe do celular também acusa falha.
 
@@ -60,7 +60,7 @@ separações" com 6 cartões: nomes e artistas longos, uma sem nome, uma com 7 f
 miniatura da onda), `separador-vazio` (a lista vazia com a frase de erro no topo),
 `separador-opcoes` (2, 4 e 6 faixas) e `separador-andamento` (a etapa de frase mais longa),
 montados em `pages.tsx` com os dados de `pageFixtures.ts`, só com props (sem Supabase nem motor).
-A lista cheia mede nos 13 tamanhos da tela da Separação; as outras três em 1024x740, 1280x800,
+A lista cheia mede nos 17 tamanhos da tela da Separação; as outras três em 1024x740, 1280x800,
 1920x1080, 820x1180, 390x844, 320x568 e 844x390 (`PAGINAS_SEPARADOR` no `run.mjs`).
 
 Largura de celular (as faixas B e C e a frente 1b, um jeito só): o Chrome headless não abre
@@ -102,7 +102,9 @@ A `SeparationStudio` de verdade, com os botões de verdade: só a sessão é de 
 com os dados de `separacao.ts`, como a de `src/test/separationSession.ts`, mais as ondas. O pior caso
 é nome e artista compridos, os nomes e a cor antigos gravados na separação (a tela tem de mostrar os de
 hoje) e as seções de nome mais comprido do catálogo. Os painéis, as janelas e o balão abrem pelo toque
-no botão da tela, o que estiver à vista (em cima ou na barra do celular).
+no botão da tela. Em todos os estados, cada controle da mesa tem de estar à vista, uma vez e inteiro na
+largura da janela (a lista `ALWAYS` de `separacao.ts`; pedido do dono, 2026-12-20): o tamanho em que um
+some é reprovado.
 
 | Estado | O que mostra |
 |---|---|
@@ -116,7 +118,7 @@ no botão da tela, o que estiver à vista (em cima ou na barra do celular).
 | `separacao-bpm` | o painel BPM E CLICK com o click já feito, a frase do pulso pouco claro, a de erro e o 1/16 desligado no Saw |
 | `separacao-baixar` | o painel BAIXAR com 8 faixas, uma baixando, e a frase de erro |
 | `separacao-nuvem` | a janela Salvar na nuvem aberta pelo painel, como admin, com a capa, a visibilidade global e a frase de erro |
-| `separacao-tom` | o balão das 12 notas preso ao botão TOM (deitado, em 844x390, o botão não existe) |
+| `separacao-tom` | o balão das 12 notas preso ao botão TOM |
 | `separacao-levar` | a janela de levar perguntando, com as 8 tiras e o aviso da voz guia por atualizar |
 | `separacao-atualizar` | a mesma janela com a música já no repertório: o click e a voz guia mudaram, com os dois botões compridos no pé |
 

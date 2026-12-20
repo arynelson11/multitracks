@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Verificador de texto cortado e de alvos de toque do palco novo (T20), no Chrome headless.
 // Uso: node scripts/verify-layout/run.mjs [--only 1280x800[,1440x900]] [--estado normal[,tom]] [--jobs 3] [--no-build]
-//   sem --estado: 669 combinações, cada estado nos tamanhos dele (`sizesFor`, embaixo); a tabela por
+//   sem --estado: 726 combinações, cada estado nos tamanhos dele (`sizesFor`, embaixo); a tabela por
 //   grupo fica no README;
 //   --estado quebrado: só a prova (um botão de largura fixa com texto longo), que tem de falhar
 //   (com --only 390x844, a prova da moldura do celular).

@@ -111,7 +111,9 @@ export function useSeparationGuide(i: { initial: readonly VoiceCue[]; bpm: strin
       const buffer = source ? engine.bufferOf(source.id) : null
       if (!buffer) throw new Error(source ? VOICE_COPY.waitTracks : 'Sem faixas para analisar')
       const found = await analyst.cues(buffer, bpm)
-      setCues(found.map((c) => ({ ...c, time: (isSectionCue(c) ? snapToBar : snapToBeat)(c.time, grid, duration) })).sort(byTime))
+      const placed = found.map((c) => ({ ...c, time: (isSectionCue(c) ? snapToBar : snapToBeat)(c.time, grid, duration) }))
+      // Troca as seções e a contagem; as dinâmicas que a pessoa marcou não são dela, e ficam.
+      setCues((now) => [...now.filter((c) => c.file.startsWith('Dynamic Cues/')), ...placed].sort(byTime))
     } catch (e) {
       console.error('[Voz guia] a detecção falhou', e)
       setMessage(VOICE_COPY.detectError(e instanceof Error ? e.message : String(e)))

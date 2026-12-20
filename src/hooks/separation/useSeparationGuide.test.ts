@@ -140,6 +140,15 @@ describe('detectar', () => {
     expect(s.guide()).toMatchObject({ busy: null, message: null, pending: true })
   })
 
+  it('as dinâmicas marcadas à mão ficam: detectar troca só as seções e a contagem', async () => {
+    const soft = { id: 'd', time: 5.25, label: 'Suave', file: 'Dynamic Cues/Suave.wav' }
+    const s = await loaded(marked([cue('velha', 1), soft, cue('conta', 2, '1')]))
+    act(() => { void s.guide().detect() })
+    analyst.searches[0].ok([cue('n1', 0, 'Intro'), cue('n2', 8.3, 'Refrão')])
+    await settle()
+    expect(s.list()).toEqual([['Intro', 0], ['Suave', 5.25], ['Refrão', 8.25]])
+  })
+
   it('a faixa que ainda não chegou e a conta que quebra dizem o motivo, e as marcações ficam', async () => {
     const vocals = gate()
     device.held.set(stemUrl('vocals'), vocals)
