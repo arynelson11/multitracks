@@ -3638,9 +3638,7 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
     // pré-contagem, a troca espera a parada. O canal novo herda volume, mudo, solo e pan do canal do
     // mesmo papel que sai e, com a ordem arrastada à mão, o lugar dele (sep-1 I4 e M6). O click do
     // app sem rota própria pro Click entra mudo (Ruling SEP-metronomo-X1).
-    // `onWaiting`: o canal novo está pronto e só a troca espera a parada (quem pediu não precisa ficar
-    // olhando até o fim da música).
-    const replaceAppChannel = async (songId: string, names: readonly string[] | ((name: string) => boolean), file: File, opts?: { onWaiting?(): void }): Promise<Channel | null> => {
+    const replaceAppChannel = async (songId: string, names: readonly string[] | ((name: string) => boolean), file: File): Promise<Channel | null> => {
         if (!playlistRef.current.some((s) => s.id === songId)) return null;
         const prepared = await prepareChannel(file);
         if (!prepared) return null;
@@ -3648,10 +3646,7 @@ export function useAudioEngine(userId?: string, opts?: { autoClick?: boolean; se
         const wanted = (name: string) => (listed ? listed.has(name) : (names as (name: string) => boolean)(name));
         const isClick = resolveChannelRole(prepared) === 'click';
         // Daqui até a gravação não há await: a VS parada agora continua parada na troca.
-        if (engineBusy()) {
-            opts?.onWaiting?.();
-            await whenVsQuiet();
-        }
+        if (engineBusy()) await whenVsQuiet();
         let newChannel: Channel = prepared;
         let gone: Channel[] = [];
         let grew = false;
