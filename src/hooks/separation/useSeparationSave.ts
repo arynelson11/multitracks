@@ -74,7 +74,10 @@ export function useSeparationSave(source: SeparationSource, data: SeparationData
   const late = useCallback((stemId: string, key: string, url: string) => {
     const d = live.current.data
     if (!d.stems.some((s) => s.id === stemId && s.key === key)) return
-    void write({ ...d, stems: d.stems.map((s) => (s.id === stemId ? { ...s, url } : s)) })
+    const next = { ...d, stems: d.stems.map((s) => (s.id === stemId ? { ...s, url } : s)) }
+    // Fica valendo: se o outro canal também terminar de subir depois, a gravação dele leva os dois.
+    live.current = { ...live.current, data: next }
+    void write(next)
   }, [write])
 
   return {
