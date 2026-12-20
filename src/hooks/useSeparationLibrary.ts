@@ -84,10 +84,7 @@ function separationToRow(sep: SavedSeparation, userId: string) {
 
 // ─── Hook ──────────────────────────────────────────────────────────────────
 
-// `loadList: false` (Parte 3, o App): só ler e gravar uma separação pelo id, sem buscar a lista
-// inteira ao abrir o app (o palco lê a separação da música atual quando precisa).
-export function useSeparationLibrary(opts: { loadList?: boolean } = {}) {
-  const loadList = opts.loadList ?? true;
+export function useSeparationLibrary() {
   const { user, userPlan, isAdmin } = useAuth();
   const userId = user?.id ?? null;
   // Biblioteca em nuvem é recurso pago. O Livre usa só o local (IndexedDB).
@@ -170,8 +167,8 @@ export function useSeparationLibrary(opts: { loadList?: boolean } = {}) {
   }, [useCloud, userId, loadFromCloud, loadFromLocal, migrateLocalToCloud]);
 
   useEffect(() => {
-    if (loadList) refreshLibrary();
-  }, [refreshLibrary, loadList]);
+    refreshLibrary();
+  }, [refreshLibrary]);
 
   // A data da separação nunca muda ao gravar de novo: no Livre ela decide se a separação é do mês
   // (abre de graça) ou de um mês anterior (conta nas 3). Quem grava passa a data que tem
@@ -252,44 +249,11 @@ export function useSeparationLibrary(opts: { loadList?: boolean } = {}) {
     }
   }, [useCloud, userId]);
 
-  const getSeparation = useCallback(async (id: string): Promise<SavedSeparation | null> => {
-    if (useCloud && userId && supabase) {
-      const client = supabase;
-      const fetchOne = () => client
-        .from('user_separations')
-        .select('*')
-        .eq('id', id)
-        .eq('user_id', userId)
-        .maybeSingle();
-      let { data, error } = await fetchOne();
-      // Não achou na nuvem: quem acabou de virar pago ainda tem as separações só no aparelho, e a
-      // migração só rodava com a lista (o palco lê sem ela). Migra uma vez e lê de novo (sep-1 M7).
-      if (!error && !data && migrationRanFor.current !== userId) {
-        await migrateLocalToCloud(userId);
-        migrationRanFor.current = userId;
-        ({ data, error } = await fetchOne());
-      }
-      if (error) {
-        console.error('[SepLib] Cloud get failed:', error.message);
-        return null;
-      }
-      return data ? rowToSeparation(data as SeparationRow) : null;
-    }
-    try {
-      const existing: SavedSeparation[] = (await get(INDEX_KEY)) || [];
-      return existing.find(s => s.id === id) || null;
-    } catch (e) {
-      console.error('[SepLib] Local get failed:', e);
-      return null;
-    }
-  }, [useCloud, userId, migrateLocalToCloud]);
-
   return {
     separations,
     isLoading,
     saveSeparation,
     deleteSeparation,
-    getSeparation,
     refreshLibrary,
   };
 }

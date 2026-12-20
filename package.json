@@ -41,7 +41,6 @@
     "tailwindcss": "^4.2.0",
     "tone": "^15.1.22",
     "utf-8-validate": "^6.0.6",
-    "wavesurfer.js": "^7.12.5",
     "ws": "^8.21.0"
   },
   "devDependencies": {
