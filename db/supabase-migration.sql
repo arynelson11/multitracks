@@ -38,6 +38,7 @@ BEGIN
 END $$;
 
 -- 4. Policies de leitura: catálogo é público (anon e authenticated leem tudo)
+--    SUPERADO em 2026-12-20 por db/supabase_biblioteca_leitura.sql. Não rodar este trecho de novo: ele reabre a leitura.
 CREATE POLICY songs_public_read
     ON public.songs FOR SELECT
     TO anon, authenticated

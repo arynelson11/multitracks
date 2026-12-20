@@ -34,6 +34,7 @@ CREATE INDEX idx_songs_name ON songs(name);
 ALTER TABLE songs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE stems ENABLE ROW LEVEL SECURITY;
 
+-- Leitura SUPERADA por db/supabase_biblioteca_leitura.sql (2026-12-20): rodar ele depois deste arquivo.
 CREATE POLICY songs_public_read ON songs FOR SELECT
     TO anon, authenticated USING (true);
 CREATE POLICY stems_public_read ON stems FOR SELECT
