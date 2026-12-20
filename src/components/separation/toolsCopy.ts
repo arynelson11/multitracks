@@ -131,3 +131,125 @@ export const PANEL_COPY = {
   cloud: 'Salvar na nuvem',
   mine: 'Minhas separações',
 } as const
+
+// ───────── Tela da Separação (plano de 2026-12-20): as palavras do protótipo aprovado pelo dono ─────────
+
+/** O decimal na tela leva vírgula ("68.01 BPM" vira "68,01 BPM"); o resto do texto não muda. */
+export const withComma = (text: string): string => text.replace(/(\d)\.(\d)/g, '$1,$2')
+
+export const TOOL_PANEL_COPY = { close: 'Fechar', closeTitle: 'Fechar (Esc)' } as const
+
+export const DOWNLOAD_COPY = {
+  title: 'Baixar as faixas',
+  format: 'Formato',
+  download: 'BAIXAR',
+  downloading: 'BAIXANDO',
+  downloadLabel: (name: string, format: string) => `Baixar ${name} em ${format.toUpperCase()}`,
+  downloadingLabel: (name: string) => `Baixando ${name}`,
+  locked: 'Download disponível nos planos pagos',
+  note: 'Cada arquivo sai inteiro, como foi separado. O volume, o mudo e o solo desta tela não mudam o arquivo.',
+  cloudNote: 'Para abrir em qualquer aparelho, guarde a música com todas as faixas na sua Biblioteca.',
+  cloud: 'SALVAR NA NUVEM',
+  cloudLocked: 'Salvar na nuvem disponível nos planos pagos',
+  cloudTitle: 'Salvar na nuvem',
+} as const
+
+export const GUIDE_COPY = {
+  title: 'Voz guia',
+  detect: 'DETECTAR AS SEÇÕES',
+  detecting: 'ANALISANDO A MÚSICA',
+  hint: 'Ou toque a música e clique no nome da parte na hora em que ela entra. A marcação cai no tempo da agulha.',
+  kind: 'Tipo de marcação',
+  sections: 'SEÇÕES',
+  dynamics: 'DINÂMICAS',
+  showAll: (n: number) => `Mostrar todas (${n})`,
+  showCommon: 'Mostrar só as mais usadas',
+  list: (n: number) => `Marcações (${n})`,
+  clear: 'Limpar todas',
+  none: 'Nenhuma ainda.',
+  goTo: (label: string) => `Ir para ${label}`,
+  time: (label: string) => `Tempo de ${label}`,
+  timeTitle: 'Digite o tempo, como 1:05',
+  remove: (label: string) => `Tirar ${label}`,
+  pending: 'Você mudou as marcações. Atualize para ouvir.',
+  create: 'CRIAR A FAIXA DE VOZ GUIA',
+  creating: 'CRIANDO A VOZ GUIA',
+  update: 'ATUALIZAR A VOZ GUIA',
+  updating: 'ATUALIZANDO A VOZ GUIA',
+  locked: 'Voz guia disponível nos planos pagos',
+} as const
+
+export const CLICK_COPY = {
+  title: 'BPM e click',
+  tap: 'Bater o tempo',
+  detect: 'DETECTAR O BPM DA MÚSICA',
+  detecting: 'ANALISANDO A MÚSICA',
+  tempoNote: (tempo: string) => `${tempo}. O BPM é medido na bateria da música.`,
+  unknown: 'O BPM desta música ainda não foi medido. Detecte, bata o tempo ou digite o número.',
+  needBpm: 'Diga o BPM antes de criar o click: detecte, bata o tempo ou digite o número.',
+  accent: 'Acento no tempo 1',
+  moveOne: 'Mover o “1”',
+  moveOneBack: 'Um tempo para trás',
+  moveOneForward: 'Um tempo para a frente',
+  fine: 'Ajuste fino',
+  note: 'O click nasce alinhado à bateria da música. Use o ajuste fino só se precisar.',
+  create: 'CRIAR A FAIXA DE CLICK',
+  creating: 'CRIANDO O CLICK',
+  redo: 'REFAZER O CLICK',
+  redoing: 'REFAZENDO O CLICK',
+} as const
+
+export const KEY_COPY = { title: 'Tom da música' } as const
+
+/** O que mudou aqui desde que a música foi levada. `known` falso: não se sabe o que está lá. */
+export interface ChangedChannels { click: boolean; guide: boolean; known: boolean }
+
+const listed = (items: readonly string[]): string => (items.length > 1 ? `${items.slice(0, -1).join(', ')} e ${items[items.length - 1]}` : (items[0] ?? ''))
+const quoted = (name: string): string | null => (name.trim() ? `“${name.trim()}”` : null)
+
+/** A frase do que vai, com o que existe: "As 6 faixas, o click e a voz guia entram...". */
+export function goingText(tracks: number, has: { click: boolean; guide: boolean }): string {
+  const items = [tracks === 1 ? 'A faixa' : `As ${tracks} faixas`, ...(has.click ? ['o click'] : []), ...(has.guide ? ['a voz guia'] : [])]
+  const verb = tracks === 1 && items.length === 1 ? 'entra' : 'entram'
+  return `${listed(items)} ${verb} no repertório que está aberto no Multitracks, com o volume, o pan e o mudo como estão aqui.`
+}
+
+export const SEND_COPY = {
+  ask: (name: string) => `Levar ${quoted(name) ?? 'esta música'} pro Multitracks?`,
+  stays: 'A separação continua guardada nesta área.',
+  no: 'AGORA NÃO',
+  yes: 'LEVAR',
+  pendingGuide: 'Você mudou as marcações, e a faixa de voz guia ainda está como antes.',
+  waitClick: 'O click ainda está sendo feito. Já já dá pra levar.',
+  waitGuide: 'A voz guia ainda está sendo feita. Já já dá pra levar.',
+  saving: 'Guardando a separação',
+  taking: (done: number, total: number) => `Levando as faixas: ${done} de ${total}`,
+  takingLabel: 'Levando as faixas',
+  opening: 'Colocando no repertório',
+  cancel: 'CANCELAR',
+  cancelling: 'CANCELANDO',
+  failedTitle: 'Ainda não foi pro Multitracks',
+  failed: 'Não deu pra levar agora. Confira a internet e tente de novo.',
+  saveError: 'Não deu pra guardar a separação, e ela precisa estar guardada pra ir. Confira a internet e tente de novo.',
+  retry: 'TENTAR DE NOVO',
+  close: 'FECHAR',
+  done: 'Pronto, está no repertório',
+  doneText: (name: string) => `${quoted(name) ?? 'Esta música'} já pode ser tocada no Multitracks. O que você mudar aqui depois não mexe no que está lá.`,
+  stay: 'CONTINUAR AQUI',
+  open: 'ABRIR O MULTITRACKS',
+  already: 'Esta música já está no repertório',
+  alreadyText: (name: string) => `${quoted(name) ?? 'Ela'} já pode ser tocada no Multitracks. O que você mudar aqui não mexe no que está lá.`,
+  changed: ({ click, guide, known }: ChangedChannels): string => {
+    const both = click && guide
+    const what = listed([...(click ? ['o click'] : []), ...(guide ? ['a voz guia'] : [])])
+    if (!known) return `Se quiser, ${what} daqui ${both ? 'podem ir pro lugar dos que estão' : `pode ir pro lugar ${click ? 'do' : 'da'} que está`} no Multitracks, sem mexer no volume nem no resto.`
+    const start = what.charAt(0).toUpperCase() + what.slice(1)
+    return `${start} ${both ? 'mudaram' : 'mudou'} aqui depois que ela foi levada. Atualizar troca só ${both ? 'os dois' : click ? 'ele' : 'ela'} no Multitracks, sem mexer no volume nem no resto.`
+  },
+  update: 'ATUALIZAR NO MULTITRACKS',
+  updating: 'Atualizando no Multitracks',
+  updateFailedTitle: 'O Multitracks não foi atualizado',
+  updateError: 'Não deu pra atualizar agora. Confira a internet e tente de novo.',
+  updated: 'Pronto, o Multitracks está atualizado',
+  updatedText: ({ click, guide }: ChangedChannels) => `A música do repertório já está com ${listed([...(click ? ['o click'] : []), ...(guide ? ['a voz guia'] : [])])} daqui.`,
+} as const

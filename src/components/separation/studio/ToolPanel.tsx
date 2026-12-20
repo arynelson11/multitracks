@@ -1,6 +1,11 @@
 import type { ToolPanelProps } from './contracts'
+import { ClickPanel } from './panels/ClickPanel'
+import { DownloadPanel } from './panels/DownloadPanel'
+import { GuidePanel } from './panels/GuidePanel'
 
-/** Lugar do painel das ferramentas, trocado pela peça de verdade no passo 6 do plano. */
+/** O painel das ferramentas (VOZ GUIA, BPM E CLICK, BAIXAR). Quem monta a tela diz onde ele fica e o tamanho. */
 export function ToolPanel(p: ToolPanelProps) {
-  return <aside data-tool-panel={p.tool} />
+  if (p.tool === 'guia') return <GuidePanel {...p} />
+  if (p.tool === 'bpm') return <ClickPanel {...p} />
+  return <DownloadPanel {...p} />
 }
