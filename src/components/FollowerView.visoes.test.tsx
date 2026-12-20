@@ -445,6 +445,7 @@ describe('topo, rodapé e o que é só de quem controla', () => {
     const { sendCommand } = mount({ ...CONTROLA, activePad: 'D' })
     fireEvent.click(screen.getByTitle('Mixer'))
     const mixer = screen.getByRole('dialog', { name: 'Mixer' })
+    expect(within(mixer).getByRole('slider', { name: 'Volume de Bateria' })).toBeTruthy()
     fireEvent.click(within(mixer).getByRole('button', { name: 'Mudo em Bateria' }))
     expect(sendCommand).toHaveBeenLastCalledWith('toggle-mute', { id: 'c1' })
     fireEvent.click(within(mixer).getByRole('button', { name: 'Solo em Baixo' }))
@@ -460,7 +461,7 @@ describe('topo, rodapé e o que é só de quem controla', () => {
     // O pad no tom em que a música toca (E com +2) é marcado, como no painel do palco.
     fireEvent.click(within(pads).getByRole('button', { name: 'Pad F#, tom da música' }))
     expect(sendCommand).toHaveBeenLastCalledWith('play-pad', { id: 'F#' })
-    fireEvent.change(within(pads).getByRole('slider'), { target: { value: '0.4' } })
+    fireEvent.change(within(pads).getByRole('slider', { name: 'Volume dos pads' }), { target: { value: '0.4' } })
     expect(sendCommand).toHaveBeenLastCalledWith('set-pad-volume', { value: 0.4 })
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByRole('dialog')).toBeNull()

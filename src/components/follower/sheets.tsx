@@ -14,7 +14,7 @@ const DRAFT_MS = 700
  * Volume que o dedo está mexendo. Quem manda é o computador (o valor volta no estado dele, com o atraso
  * da rede); enquanto isso o controle segue o dedo, em vez de voltar pro valor antigo a cada movimento.
  */
-function RemoteSlider({ label, value, max, text, zero = false, onSend }: { label: string; value: number; max: number; text(v: number): string; zero?: boolean; onSend(v: number): void }) {
+function RemoteSlider({ label, name, value, max, text, zero = false, onSend }: { label: string; name: string; value: number; max: number; text(v: number): string; zero?: boolean; onSend(v: number): void }) {
   const [draft, setDraft] = useState<number | null>(null)
   useEffect(() => {
     if (draft === null) return
@@ -32,7 +32,7 @@ function RemoteSlider({ label, value, max, text, zero = false, onSend }: { label
         {/* Marca de 0 dB (metade do curso: o topo é +6 dB, o dobro do ganho), como no fader do palco. */}
         {zero && <span aria-hidden="true" className="pointer-events-none absolute top-1/2 left-1/2 h-4 w-px -translate-1/2 bg-ps-line-3" />}
         <Slider
-          label={`Volume ${label}`} hideLabel min={0} max={max} step={0.01} value={shown} valueText={text(shown)}
+          label={name} hideLabel min={0} max={max} step={0.01} value={shown} valueText={text(shown)}
           onChange={(v) => { setDraft(v); onSend(v) }} className="relative"
         />
       </div>
@@ -53,7 +53,7 @@ export function MixerSheet({ channels, sendCommand, onClose }: { channels: Follo
         {channels.map((ch) => (
           <li key={ch.id} className="flex items-center gap-2 rounded-ps-lg bg-ps-s1 py-2 pr-2 pl-3 inset-ring inset-ring-ps-line">
             <div className={cx('min-w-0 flex-1', ch.muted && 'opacity-55')}>
-              <RemoteSlider label={ch.name} value={ch.volume} max={FADER_MAX_GAIN} text={dbText} zero onSend={(value) => sendCommand('set-volume', { id: ch.id, value })} />
+              <RemoteSlider label={ch.name} name={`Volume de ${ch.name}`} value={ch.volume} max={FADER_MAX_GAIN} text={dbText} zero onSend={(value) => sendCommand('set-volume', { id: ch.id, value })} />
             </div>
             <button type="button" aria-label={`Mudo em ${ch.name}`} aria-pressed={ch.muted} onClick={() => sendCommand('toggle-mute', { id: ch.id })} className={cx(MS, ch.muted ? M_ON : MS_OFF)}>M</button>
             <button type="button" aria-label={`Solo em ${ch.name}`} aria-pressed={ch.soloed} onClick={() => sendCommand('toggle-solo', { id: ch.id })} className={cx(MS, ch.soloed ? S_ON : MS_OFF)}>S</button>
@@ -74,7 +74,7 @@ export function PadsSheet({ state, sendCommand, onClose }: { state: Pick<Followe
   return (
     <FollowerSheet
       title="Pads" onClose={onClose}
-      footer={<RemoteSlider label="Volume dos pads" value={state.padVolume} max={1} text={(v) => `${Math.round(v * 100)}%`} onSend={(value) => sendCommand('set-pad-volume', { value })} />}
+      footer={<RemoteSlider label="Volume dos pads" name="Volume dos pads" value={state.padVolume} max={1} text={(v) => `${Math.round(v * 100)}%`} onSend={(value) => sendCommand('set-pad-volume', { value })} />}
     >
       <div className="grid grid-cols-3 gap-2.5 short:h-full short:auto-rows-fr short:grid-cols-6">
         {KEY_NAMES.map((note, i) => {
