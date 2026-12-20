@@ -34,7 +34,7 @@ describe('régua: a agulha', () => {
     pointer(ruler, 'move', { clientX: 412, clientY: 25 })
     expect(p.onSeek).toHaveBeenLastCalledWith(41.2)
     pointer(ruler, 'up', { clientX: 412, clientY: 25 })
-    expect(p.onHold.mock.calls).toEqual([[true], [false]])
+    expect(vi.mocked(p.onHold).mock.calls).toEqual([[true], [false]])
   })
 
   it('tocando, só vai quando solta; e o gesto cancelado não vai', () => {
