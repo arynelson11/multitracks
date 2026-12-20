@@ -247,6 +247,18 @@ describe('mexer tocando não para a música', () => {
     expect(start(novo).offset).toBeCloseTo(start(novo).when - start(drums).when, 5)
   })
 
+  it('na troca do click, o áudio da faixa é sempre o dela: nulo até o novo chegar, com o velho ainda tocando', async () => {
+    const t = await loaded(['drums', 'click'])
+    await t.engine.play()
+    const velho = t.engine.bufferOf('click')
+    t.engine.setTracks([track('drums'), track('click', { key: 'novo', url: 'https://r2/click', generated: true })])
+    expect(t.engine.bufferOf('click')).toBeNull()
+    expect(t.live()).toHaveLength(2)
+    await flush(15)
+    expect(t.engine.bufferOf('click')).not.toBeNull()
+    expect(t.engine.bufferOf('click')).not.toBe(velho)
+  })
+
   it('o mesmo áudio em outro endereço (subiu pra nuvem) não baixa de novo', async () => {
     const t = await loaded(['drums', 'click'])
     const pedidos = vi.mocked(t.fetchImpl).mock.calls.length

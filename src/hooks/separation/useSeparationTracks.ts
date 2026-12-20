@@ -75,9 +75,10 @@ export function useSeparationTracks(source: SeparationSource, i: {
   }, [stems, audio.status, waves])
   const jobId = job?.id ?? null
   const jobKey = job?.key ?? null
+  const buffer = jobId === null ? null : engine.bufferOf(jobId)
   useEffect(() => {
-    const buffer = jobId === null ? null : engine.bufferOf(jobId)
-    if (jobId === null || jobKey === null || !buffer) return
+    // O click trocado nesta volta ainda tinha aqui o áudio de antes: a onda dele espera o novo chegar.
+    if (jobId === null || jobKey === null || !buffer || engine.bufferOf(jobId) !== buffer) return
     const ctrl = new AbortController()
     void computeWavePeaks(buffer, { signal: ctrl.signal }).then((peaks) => {
       if (!peaks) return
@@ -86,7 +87,7 @@ export function useSeparationTracks(source: SeparationSource, i: {
       setStems((list) => (list.some((s) => s.id === jobId && s.key === jobKey && !s.thumb) ? list.map((s) => (s.id === jobId ? { ...s, thumb: thumbOf(peaks) } : s)) : list))
     })
     return () => ctrl.abort()
-  }, [engine, jobId, jobKey])
+  }, [engine, jobId, jobKey, buffer])
   const peaks = useMemo(() => Object.fromEntries(Object.entries(waves).map(([id, w]) => [id, w.peaks])), [waves])
 
   const setMix = useCallback((id: string, patch: Partial<MixState>) => {
@@ -98,6 +99,8 @@ export function useSeparationTracks(source: SeparationSource, i: {
 
   const folder = `${i.userId || 'anon'}/${source.id || 'tmp'}`
   const putGenerated = useCallback((id: GeneratedId, blob: Blob, fileName: string) => {
+    // Ficou pronto depois de a tela fechar: não há onde entrar, e nada sobe à toa.
+    if (!live.current.open) return
     const { name, volume } = GENERATED[id]
     const url = URL.createObjectURL(blob)
     const old = live.current.stems.find((s) => s.id === id)?.url

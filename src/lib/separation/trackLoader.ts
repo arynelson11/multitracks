@@ -74,10 +74,18 @@ export class TrackLoader {
   add(track: LoaderTrack): void {
     this.drop(track.id)
     this.wanted.set(track.id, track)
-    this.queue.push(track)
+    // O canal gerado aqui já está no aparelho: não espera as faixas que ainda vão descer da internet.
+    if (track.url.startsWith('blob:')) this.queue.unshift(track)
+    else this.queue.push(track)
     this.o.onStatus(track.id, 'esperando')
     this.report()
     void this.next()
+  }
+
+  /** O mesmo áudio mudou de endereço (o canal que subiu pra nuvem): se ainda está na fila, desce do novo. */
+  moved(track: LoaderTrack): void {
+    const waiting = this.wanted.get(track.id)
+    if (waiting?.key === track.key) waiting.url = track.url
   }
 
   remove(id: string): void {

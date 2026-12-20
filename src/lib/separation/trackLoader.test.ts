@@ -102,6 +102,25 @@ describe('TrackLoader', () => {
     expect(t.ready.map((r) => [r[0], r[1]])).toEqual([['click', 'novo']])
   })
 
+  it('o canal gerado no aparelho passa na frente do que ainda vai descer; mudou de endereço na fila, desce do novo', async () => {
+    let soltar!: () => void
+    const preso = new Promise<void>((r) => { soltar = r })
+    const order: string[] = []
+    const fetchImpl = vi.fn(async (url: string) => { order.push(url); if (url.includes('drums')) await preso; return new Response(new Uint8Array(4)) }) as unknown as typeof fetch
+    const t = setup({ fetchImpl })
+    t.loader.add(track('drums'))
+    t.loader.add(track('bass'))
+    t.loader.add(track('click', { key: 'c1', url: 'blob:c1' }))
+    t.loader.add(track('guia', { key: 'g1', url: 'blob:g1' }))
+    t.loader.moved(track('click', { key: 'c1', url: 'https://r2/c1.wav' }))
+    // Outro áudio não é mudança de endereço.
+    t.loader.moved(track('guia', { key: 'g0', url: 'https://r2/g0.wav' }))
+    soltar()
+    await flush(20)
+    expect(order).toEqual(['https://r2/drums.mp3', 'blob:g1', 'https://r2/c1.wav', 'https://r2/bass.mp3'])
+    expect(t.ready.map((r) => r[0])).toEqual(['drums', 'guia', 'click', 'bass'])
+  })
+
   it('clear cancela o que está no ar e esvazia a fila, sem avisar falha', async () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {})
     const fetchImpl = vi.fn((_: string, o?: RequestInit) => new Promise((_ok, no) => { o?.signal?.addEventListener('abort', () => no(new DOMException('x', 'AbortError'))) })) as unknown as typeof fetch

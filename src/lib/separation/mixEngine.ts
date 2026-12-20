@@ -66,6 +66,8 @@ interface TrackNodes { gain: GainNode; pan: StereoPannerNode; meter: AnalyserNod
 interface LiveTrack {
   track: EngineTrack
   buffer: AudioBuffer | null
+  /** De qual áudio é o `buffer`: na troca do click, o de antes toca até o novo chegar. */
+  bufferKey: string | null
   /** O mesmo áudio com silêncio no fim, só pra faixa mais curta que o ciclo. */
   padded: AudioBuffer | null
   nodes: TrackNodes | null
@@ -128,8 +130,9 @@ export class MixEngine {
       const live = this.tracks.get(track.id)
       const same = live?.track.key === track.key
       if (live) live.track = track
-      else this.tracks.set(track.id, { track, buffer: null, padded: null, nodes: null, source: null })
-      if (!same) this.loader.add(track)
+      else this.tracks.set(track.id, { track, buffer: null, bufferKey: null, padded: null, nodes: null, source: null })
+      if (same) this.loader.moved(track)
+      else this.loader.add(track)
     }
   }
 
@@ -153,6 +156,7 @@ export class MixEngine {
     const live = this.tracks.get(id)
     if (!live || live.track.key !== key) return
     live.buffer = buffer
+    live.bufferKey = key
     live.padded = null
     this.wire(live)
     this.applyMix(live, true)
@@ -178,7 +182,11 @@ export class MixEngine {
     return max > 0 ? max : this.tracks.size > 0 ? this.snapshot.duration : 0
   }
 
-  bufferOf(id: string): AudioBuffer | null { return this.tracks.get(id)?.buffer ?? null }
+  /** O áudio da faixa; nulo enquanto o dela não chegou (também na troca, com o de antes ainda tocando). */
+  bufferOf(id: string): AudioBuffer | null {
+    const live = this.tracks.get(id)
+    return live && live.bufferKey === live.track.key ? live.buffer : null
+  }
   nodesFor(id: string): TrackNodes | null { return this.tracks.get(id)?.nodes ?? null }
 
   // ───────── Mixer ─────────
