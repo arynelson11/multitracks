@@ -93,7 +93,7 @@ const TOUR_STEPS: TourStep[] = [
   { target: 'tom', title: 'Tom', body: 'Transponha a música pro tom que a banda canta, em segundos, sem mudar a velocidade.' },
   { target: 'precontagem', title: 'Pré-contagem', body: 'Liga uma contagem de clicks antes da música começar, pra a banda entrar junto no tempo.' },
   { target: 'editar', title: 'Editar', body: 'Entre no modo de edição pra reordenar faixas e ajustar a sua mesa do jeito que preferir.' },
-  { target: 'host', title: 'Modo Ao Vivo (Host)', body: 'A banda conecta pelo celular (QR Code) e acompanha música, tom, parte e letra. Quem você liberar também repete e volta seções pelo próprio celular. Você decide quem controla.' },
+  { target: 'host', title: 'Modo Ao Vivo (Host)', body: 'A banda conecta pelo celular (QR Code) e acompanha música, tom, parte, letra, repertório e anotações. Quem você liberar também repete e volta seções pelo próprio celular. Você decide quem controla.' },
   { target: 'inicio', title: 'Início', body: 'Volta pra tela inicial, onde você troca de modo e acessa a Separação de Faixas (transforma qualquer música em faixas separadas).' },
   { target: 'config', title: 'Config', body: 'Ajustes do app, saída de áudio e buses. É aqui também que você reabre este tutorial quando quiser.' },
   { title: 'Tudo pronto!', body: 'Agora é com você. Bom domingo e bom louvor! 🎶' },
