@@ -184,6 +184,12 @@ export type WsMessage =
         armed?: LiveArmed | null;
         countBeat?: number | null;
         countTotal?: number | null;
+        // Opcionais (celular da banda, 2026-12-20), pra todos os conectados: as Anotações do painel
+        // REPERTÓRIOS, só leitura e com teto (src/lib/liveNotes.ts), e o tom em que cada música do
+        // `setlist` toca, na mesma ordem (nulo sem tom). O `setlist` segue só com os nomes: é o que
+        // o celular da versão anterior lê.
+        notes?: string;
+        setlistKeys?: (string | null)[];
       }
     }
   | { type: 'COMMAND'; action: string; index?: number; id?: string; value?: number }

@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type React from 'react'
 import { useTwoTapConfirm } from '../../hooks/useTwoTapConfirm'
 import { formatBpm } from '../../lib/beatGrid'
+import { NOTES_SHARED_NOTE } from '../../lib/liveNotes'
 import { cx } from '../ui'
 import { Icon } from './icons'
 import { useExclusiveArm, usePanelDismiss } from './panelDismiss'
@@ -290,8 +291,11 @@ function RepertoireDrawer({
 
       <div data-tour="anotacoes" className="flex shrink-0 flex-col gap-1.5">
         <label htmlFor={notesId} className="ps-label pl-1">Anotações</label>
+        {/* Privacidade (2026-12-20): elas eram só do aparelho e agora aparecem nos celulares da banda. */}
+        <p id={`${notesId}-banda`} className="pl-1 text-ps-sm leading-snug text-ps-mut">{NOTES_SHARED_NOTE}</p>
         <textarea
           id={notesId}
+          aria-describedby={`${notesId}-banda`}
           value={notes}
           onChange={(e) => onNotesChange(e.target.value)}
           placeholder={'Ex.: 1. Abertura (Tom: C)\n2. Medley rápido (Tom: G)'}

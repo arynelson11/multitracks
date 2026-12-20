@@ -54,7 +54,8 @@ import { RenewalNoticeBanner } from './components/RenewalNoticeBanner'
 import { AUDIO_FILE_ACCEPT } from './lib/uploadContentType'
 import { useDesktopUpdate } from './hooks/useDesktopUpdate'
 import { CURRENT_VERSION } from './lib/changelog'
-import { KEY_NAMES } from './lib/keyNames'
+import { KEY_NAMES, transposeKeyName } from './lib/keyNames'
+import { cutLiveNotes, NOTES_SHARED_NOTE } from './lib/liveNotes'
 import { StageShell as StageShellView } from './components/stage/StageShell'
 import type { StageShellActions } from './components/stage/StageShell'
 import type { PadPanelProps } from './components/stage/PadPanel'
@@ -80,7 +81,7 @@ const TOUR_STEPS: TourStep[] = [
   { target: 'biblioteca', title: 'Biblioteca', body: 'Baixe músicas prontas da nuvem. Depois de baixadas, elas tocam offline no palco, sem internet.' },
   { target: 'metronomo', title: 'Metrônomo', body: 'Click no tempo da música pra banda tocar junto.' },
   { target: 'setlist-area', title: 'Suas músicas', body: 'Aqui ficam as músicas do repertório atual, depois de baixar da nuvem ou importar do computador. Toque numa pra carregar.' },
-  { target: 'anotacoes', title: 'Anotações', body: 'Deixe lembretes do culto: ordem das músicas, tons, transições. Fica salvo no seu dispositivo.' },
+  { target: 'anotacoes', title: 'Anotações', body: `Deixe lembretes do culto: ordem das músicas, tons, transições. Fica salvo no seu dispositivo. ${NOTES_SHARED_NOTE}` },
   { target: 'modos', title: 'Auto, Parar e Fade', body: 'Escolha o que acontece no fim da música: AUTO segue pra próxima, PARAR encerra, FADE baixa o volume nos últimos segundos.' },
   { target: 'play', title: 'Tocar', body: 'O play inicia a música. Use os botões ao lado pra ir pra anterior ou próxima.' },
   { target: 'secoes', title: 'Seções da música', body: 'Marque as partes da música (Intro, Verso, Refrão...). Cada parte vira um bloco colorido na régua. Toque num bloco pra pular direto pra aquela parte.' },
@@ -136,7 +137,7 @@ const NEW_STAGE_SECTION_STEPS: TourStep[] = [
 ]
 const FIRST_SECTION_STEP = TOUR_STEPS.find((step) => step.target === 'secoes')
 const TOUR_STEPS_NEW_STAGE: TourStep[] = TOUR_STEPS.flatMap((step): TourStep[] => {
-  if (step.target === 'setlist-area') return [{ target: 'repertorios', title: 'Suas músicas e Anotações', body: 'A lista do repertório e as Anotações ficam no painel REPERTÓRIOS.' }]
+  if (step.target === 'setlist-area') return [{ target: 'repertorios', title: 'Suas músicas e Anotações', body: `A lista do repertório e as Anotações ficam no painel REPERTÓRIOS. ${NOTES_SHARED_NOTE}` }]
   if (step.target === 'anotacoes') return []
   if (step.target === 'secoes') return step === FIRST_SECTION_STEP ? NEW_STAGE_SECTION_STEPS : []
   if (step.target === 'editar') return [{ ...step, body: 'No EDITAR você marca e ajusta as seções e escolhe o compasso da música.' }]
@@ -1111,6 +1112,13 @@ export default function App() {
   const liveCountTotal = useNewStage && transitionView?.committed && transitionView.countTotal > 0 ? transitionView.countTotal : null
   const liveCountBeat = liveCountTotal !== null && transitionView ? countState(transitionView, heardNow()).currentLabel : null
 
+  // O repertório e as Anotações que todo celular da banda mostra (2026-12-20): os nomes, o tom em que
+  // cada música toca e o texto, com teto. Memorizados: o App renderiza a cada quadro tocando, e o
+  // estado sai várias vezes por segundo pela rede local e pela nuvem.
+  const liveSetlist = useMemo(() => playlist.map((s) => s.name), [playlist])
+  const liveSetlistKeys = useMemo(() => playlist.map((s) => transposeKeyName(s.originalKey ?? null, s.pitch ?? 0)), [playlist])
+  const liveNotes = useMemo(() => cutLiveNotes(repertoireNotes), [repertoireNotes])
+
   const { isFollowerMode, isConnected, followerState, sendCommand } = useLiveSync({
     isPlaying,
     currentTime,
@@ -1123,7 +1131,9 @@ export default function App() {
     chords: playlist[activeSongIndex]?.chords ?? null,
     controlEnabled: false,
     approvedIps,
-    setlist: playlist.map((s) => s.name),
+    setlist: liveSetlist,
+    setlistKeys: liveSetlistKeys,
+    notes: liveNotes,
     activeIndex: activeSongIndex,
     // O celular da banda vê o mesmo nome organizado do mixer.
     channels: channels.map((c) => ({ id: c.id, name: channelLabels.get(c.id)?.label ?? c.name, volume: c.volume, muted: c.muted, soloed: c.soloed })),
@@ -2349,7 +2359,10 @@ export default function App() {
             placeholder="Ex: 1. Abertura (Tom: C)&#10;2. Medley Rápido (Tom: G)..."
             value={repertoireNotes}
             onChange={(e) => setRepertoireNotes(e.target.value)}
+            aria-describedby="anotacoes-banda"
           />
+          {/* Privacidade (2026-12-20): nas telas sem Modo Ao Vivo e sem altura (celular) a frase não ocupa a linha. */}
+          <p id="anotacoes-banda" className="mt-1.5 text-[10px] leading-tight text-text-muted compact:hidden short:hidden">{NOTES_SHARED_NOTE}</p>
         </div>
 
         {/* Right: Repertoire Horizontal Scroll */}

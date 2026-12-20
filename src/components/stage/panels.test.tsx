@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, createEvent, fireEvent, render, screen, within } from '@testing-library/react'
 import { TWO_TAP_MIN_GAP_MS, TWO_TAP_WINDOW_MS } from '../../hooks/useTwoTapConfirm'
 import type { StageView } from '../../lib/stageContracts'
+import { NOTES_SHARED_NOTE } from '../../lib/liveNotes'
 import { PadPanel } from './PadPanel'
 import type { PadPanelProps } from './PadPanel'
 import { RepertoirePanel } from './RepertoirePanel'
@@ -351,6 +352,9 @@ describe('painel REPERTÓRIOS', () => {
     expect(tour('anotacoes')!.contains(notes)).toBe(true)
     fireEvent.change(notes, { target: { value: '1. Abertura (Tom: C)' } })
     expect(p.onNotesChange).toHaveBeenCalledWith('1. Abertura (Tom: C)')
+    // Privacidade (2026-12-20): quem escreve sabe que os celulares da banda também mostram.
+    expect(tour('anotacoes')!.textContent).toContain(NOTES_SHARED_NOTE)
+    expect(document.getElementById(notes.getAttribute('aria-describedby')!)!.textContent).toBe(NOTES_SHARED_NOTE)
   })
 
   // v1.4.32: renomear só existia no menu FAIXAS e só pra música aberta; o dono não achou.

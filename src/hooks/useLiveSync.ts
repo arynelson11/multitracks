@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import type { LiveArmed, Marker, WsMessage } from '../types';
+import { keyIndex } from '../lib/keyNames';
+import { cutLiveNotes } from '../lib/liveNotes';
 import { supabase } from '../lib/supabase';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 
@@ -32,6 +34,10 @@ export interface FollowerState {
   armed: LiveArmed | null;
   countBeat: number | null;
   countTotal: number | null;
+  // As Anotações do painel REPERTÓRIOS e o tom em que cada música do `setlist` toca (mesma ordem):
+  // todo celular conectado lê, com ou sem controle. Vazios quando o host não manda (versão anterior).
+  notes: string;
+  setlistKeys: (string | null)[];
 }
 
 type HostStatePayload = Extract<WsMessage, { type: 'HOST_STATE' }>['payload'];
@@ -64,6 +70,8 @@ export const INITIAL_STATE: FollowerState = {
   armed: null,
   countBeat: null,
   countTotal: null,
+  notes: '',
+  setlistKeys: [],
 };
 
 export function buildPayload(state: FollowerState): HostStatePayload {
@@ -92,6 +100,8 @@ export function buildPayload(state: FollowerState): HostStatePayload {
     armed: state.armed,
     countBeat: state.countBeat,
     countTotal: state.countTotal,
+    notes: cutLiveNotes(state.notes),
+    setlistKeys: state.setlistKeys,
   };
 }
 
@@ -108,15 +118,34 @@ function readCount(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+function readList<T>(value: T[] | undefined): T[] {
+  return Array.isArray(value) ? value : [];
+}
+
+/** Item que não é texto vira nome vazio: a posição das outras músicas é o índice que o comando manda. */
+function readNames(value: unknown): string[] {
+  return Array.isArray(value) ? value.map((v) => (typeof v === 'string' ? v : '')) : [];
+}
+
+/** O tom de cada música; o que não é um tom de verdade vira nulo, sem mudar a posição dos outros. */
+function readKeys(value: unknown): (string | null)[] {
+  return Array.isArray(value) ? value.map((v) => (typeof v === 'string' && keyIndex(v) !== null ? v : null)) : [];
+}
+
 // Leitura do HOST_STATE no celular, igual nos dois caminhos (rede local e nuvem).
-// Host da versão anterior não manda o pulo armado nem a contagem: viram null.
-// Valor malformado também vira null, pra tela nunca quebrar no meio do culto.
+// Host da versão anterior não manda o pulo armado nem a contagem (viram null) nem as Anotações e os
+// tons do repertório (viram vazio). Valor malformado também, pra tela nunca quebrar no meio do culto.
 export function readHostState(payload: HostStatePayload, controlEnabled: boolean): FollowerState {
   return {
     ...payload,
     armed: readArmed(payload.armed),
     countBeat: readCount(payload.countBeat),
     countTotal: readCount(payload.countTotal),
+    notes: typeof payload.notes === 'string' ? cutLiveNotes(payload.notes) : '',
+    setlist: readNames(payload.setlist),
+    setlistKeys: readKeys(payload.setlistKeys),
+    sections: readList(payload.sections),
+    channels: readList(payload.channels),
     controlEnabled,
   };
 }

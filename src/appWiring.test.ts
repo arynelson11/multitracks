@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { NOTES_SHARED_NOTE } from './lib/liveNotes'
 
 const read = (p: string) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8')
 const app = read('./App.tsx')
@@ -636,5 +637,40 @@ describe('Livre e a música guardada sem abrir (revisão M6)', () => {
   it('o noteSongOpened só com a música atual que não está guardada', () => {
     expect(app).toMatch(/if \(activeSong && !activeSong\.held\) noteSongOpened\(stageSongKey\(activeSong\), stageSongOpenOpts\(activeSong, new Date\(\)\)\)/)
     expect(app).not.toMatch(/if \(activeSong\) noteSongOpened\(/)
+  })
+})
+
+// Celular da banda (2026-12-20): as Anotações e o repertório vão pra todo celular conectado.
+describe('celular da banda: Anotações e repertório pra todos', () => {
+  const call = app.slice(app.indexOf('useLiveSync({'), app.indexOf('}, remoteSessionCode)'))
+
+  it('o HOST_STATE leva as Anotações e o tom de cada música, memorizados (o App renderiza a cada quadro tocando)', () => {
+    expect(app).toMatch(/const liveNotes = useMemo\(\(\) => cutLiveNotes\(repertoireNotes\), \[repertoireNotes\]\)/)
+    expect(app).toMatch(/const liveSetlist = useMemo\(\(\) => playlist\.map\(\(s\) => s\.name\), \[playlist\]\)/)
+    // O tom é o que o palco toca: o original mais o TOM da música.
+    expect(app).toMatch(/const liveSetlistKeys = useMemo\(\(\) => playlist\.map\(\(s\) => transposeKeyName\(s\.originalKey \?\? null, s\.pitch \?\? 0\)\), \[playlist\]\)/)
+    expect(call).toMatch(/setlist: liveSetlist,/)
+    expect(call).toMatch(/setlistKeys: liveSetlistKeys,/)
+    expect(call).toMatch(/notes: liveNotes,/)
+    // Nenhuma lista montada na hora pros campos novos.
+    expect(call).not.toMatch(/setlist(Keys)?: playlist\.map/)
+  })
+
+  it('quem escreve as Anotações no palco antigo lê que a banda também vê', () => {
+    const at = app.indexOf('data-tour="anotacoes"')
+    expect(at).toBeGreaterThan(-1)
+    const field = app.slice(at, app.indexOf('Right: Repertoire Horizontal Scroll', at))
+    expect(field).toMatch(/value=\{repertoireNotes\}/)
+    expect(field).toMatch(/\{NOTES_SHARED_NOTE\}/)
+  })
+
+  it('a dica do tour avisa junto do "Fica salvo no seu dispositivo", nos dois palcos', () => {
+    expect(app).toMatch(/Fica salvo no seu dispositivo\. \$\{NOTES_SHARED_NOTE\}`/)
+    expect(app).toMatch(/A lista do repertório e as Anotações ficam no painel REPERTÓRIOS\. \$\{NOTES_SHARED_NOTE\}`/)
+  })
+
+  it('a frase diz quem vê e onde, sem travessão', () => {
+    expect(NOTES_SHARED_NOTE).toBe('No Modo Ao Vivo, quem está conectado no celular também vê.')
+    expect(NOTES_SHARED_NOTE).not.toContain(TRAVESSAO)
   })
 })

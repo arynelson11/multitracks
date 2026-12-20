@@ -95,7 +95,7 @@ describe('protocolo do pulo armado e da contagem', () => {
 
   it('buildPayload manda null (não some do JSON) quando o líder não tem pulo armado', () => {
     // O líder sempre informa os três campos (Ruling T24-1): sem pulo, null.
-    const wire = JSON.parse(JSON.stringify(buildPayload({ ...oldHostPayload(), armed: null, countBeat: null, countTotal: null })))
+    const wire = JSON.parse(JSON.stringify(buildPayload({ ...INITIAL_STATE, ...oldHostPayload(), armed: null, countBeat: null, countTotal: null })))
     expect(wire.armed).toBeNull()
     expect(wire.countBeat).toBeNull()
     expect(wire.countTotal).toBeNull()
@@ -103,7 +103,7 @@ describe('protocolo do pulo armado e da contagem', () => {
 
   it('celular da versão anterior: o payload novo mantém todo campo antigo com o mesmo valor', () => {
     const antigo = oldHostPayload()
-    const novo = buildPayload({ ...antigo, armed: ARMED, countBeat: 1, countTotal: 4 })
+    const novo = buildPayload({ ...INITIAL_STATE, ...antigo, armed: ARMED, countBeat: 1, countTotal: 4, notes: 'Ceia no fim', setlistKeys: ['G'] })
     for (const [campo, valor] of Object.entries(antigo)) {
       expect(novo[campo as keyof typeof novo], campo).toEqual(valor)
     }
