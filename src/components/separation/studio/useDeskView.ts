@@ -15,8 +15,6 @@ const LANE_FLOOR_PHONE = 104
 const PHONE_PPS = 20
 /** Diferença de rolagem que é da pessoa, e não arredondamento do navegador. */
 const HAND_PX = 2
-/** No celular em pé não há o botão SEGUIR: depois de rolar com o dedo, a tela espera isto e volta pra agulha. */
-const HAND_PAUSE_MS = 3000
 
 export interface DeskView {
   /** Largura e altura à vista da linha do tempo (sem o cabeçalho, a régua e as seções). */
@@ -82,13 +80,12 @@ export function useDeskView({ duration, lanes, now, playing }: DeskViewInput): D
   const floor = phone ? LANE_FLOOR_PHONE : LANE_FLOOR
   const lane = laneChosen === null ? autoLaneHeight(height, lanes, floor) : laneHeightFromZoom(laneChosen, floor)
 
-  const live = useRef({ now, playing, width, height, head, zoom, pps, lane, duration, follow, phone })
-  useLayoutEffect(() => { live.current = { now, playing, width, height, head, zoom, pps, lane, duration, follow, phone } })
+  const live = useRef({ now, playing, width, height, head, zoom, pps, lane, duration, follow })
+  useLayoutEffect(() => { live.current = { now, playing, width, height, head, zoom, pps, lane, duration, follow } })
   /** A escala e a rolagem que estão na tela agora. */
   const shown = useRef({ pps: 0, left: 0 })
   const anchor = useRef<{ t: number; x: number } | null>(null)
   const holding = useRef(false)
-  const handUntil = useRef(0)
 
   const put = useCallback((left: number) => {
     const el = scroller.current
@@ -163,7 +160,7 @@ export function useDeskView({ duration, lanes, now, playing }: DeskViewInput): D
     return clamp((clientX - el.getBoundingClientRect().left - v.head + el.scrollLeft) / v.pps, 0, v.duration)
   }, [])
   const turn = useCallback((t: number, isPlaying: boolean) => {
-    if (isPlaying && live.current.follow && !holding.current && performance.now() >= handUntil.current) bring(t)
+    if (isPlaying && live.current.follow && !holding.current) bring(t)
     return scroller.current?.scrollLeft ?? 0
   }, [bring])
   const onScroll = useCallback(() => {
@@ -171,9 +168,7 @@ export function useDeskView({ duration, lanes, now, playing }: DeskViewInput): D
     if (!el) return
     const byHand = Math.abs(el.scrollLeft - shown.current.left) > HAND_PX
     shown.current.left = el.scrollLeft
-    if (!byHand || !live.current.playing()) return
-    if (live.current.phone) handUntil.current = performance.now() + HAND_PAUSE_MS
-    else setFollow(false)
+    if (byHand && live.current.playing()) setFollow(false)
   }, [])
 
   const view: DeskView = {

@@ -115,11 +115,27 @@ describe('transporte e teclado', () => {
 
   it('começo, fim e compasso a compasso', () => {
     open()
-    key('End'); expect(engine().seek).toHaveBeenLastCalledWith(59.95)
+    key('End'); expect(engine().seek).toHaveBeenLastCalledWith(60)
     key('Home'); expect(engine().seek).toHaveBeenLastCalledWith(0)
     key('ArrowRight'); expect(engine().seek).toHaveBeenLastCalledWith(4)
     key('ArrowRight'); expect(engine().seek).toHaveBeenLastCalledWith(8)
     key('ArrowLeft'); expect(engine().seek).toHaveBeenLastCalledWith(4)
+  })
+
+  it('COMEÇO e FIM têm botão em cima e no pé do celular; o FIM para no final (tocando, a música não volta sozinha pro começo); sem áudio ainda, ele espera', () => {
+    const { again } = open()
+    const ends = () => screen.getAllByRole('button', { name: 'Ir para o fim (End)' }) as HTMLButtonElement[]
+    expect(ends()).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: 'Voltar ao começo (Enter)' })).toHaveLength(2)
+    for (const b of ends()) {
+      engine().seek(10)
+      vi.mocked(engine().pause).mockClear()
+      fireEvent.click(b)
+      expect(engine().pause).toHaveBeenCalledTimes(1)
+      expect(engine().seek).toHaveBeenLastCalledWith(60)
+    }
+    again(fakeSession({ audio: { duration: 0, progress: 0 } }))
+    expect(ends().every((b) => b.disabled)).toBe(true)
   })
 
   it('as setas escolhem a faixa, e M e S valem pra escolhida', () => {
@@ -142,6 +158,48 @@ describe('transporte e teclado', () => {
     expect(key('Escape')).toBe(false)
     expect(toolOpen()).toBeNull()
     expect(key('Escape')).toBe(true)
+  })
+})
+
+describe('tudo à vista', () => {
+  // Um de cada por tamanho de tela (a conferência de layout prova qual aparece em cada um).
+  it('o MASTER tem um lugar em cada desenho da tela, com o nome e o valor, e todos mudam o volume geral', () => {
+    session = fakeSession()
+    session.tracks.master = 0.5
+    const { container } = open()
+    const masters = [...container.querySelectorAll<HTMLElement>('[data-studio-master]')]
+    expect(masters.map((m) => m.dataset.studioMaster)).toEqual(['barra', 'linha', 'baixo'])
+    for (const m of masters) {
+      expect(m.textContent).toContain('MASTER')
+      expect(m.querySelector('[data-master-value]')!.textContent).toBe('−6,0')
+      vi.mocked(session.tracks.setMaster).mockClear()
+      fireEvent.keyDown(m.querySelector('[role="slider"][aria-label="Volume master"]')!, { key: 'ArrowUp' })
+      expect(session.tracks.setMaster).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it('os zooms ficam na linha de cima e, no celular em pé, junto do MASTER', () => {
+    open()
+    expect(screen.getAllByRole('slider', { name: 'Zoom na largura' })).toHaveLength(2)
+    expect(screen.getAllByRole('slider', { name: 'Altura das faixas' })).toHaveLength(2)
+  })
+})
+
+describe('as dinâmicas na linha do tempo', () => {
+  const soft = { id: 'd1', time: 10, label: 'Suave', file: 'Dynamic Cues/Portugese - Softly.wav' }
+  const count = { id: 'n1', time: 18, label: '1', file: 'Song Sections/Portugese - 1.wav' }
+
+  it('a linha só existe quando há dinâmica ou contagem; tocar vai pra lá, e arrastar muda o tempo', () => {
+    session = fakeSession({ cues: SECTIONS })
+    const { container, again } = open()
+    expect(container.querySelector('[data-studio-dynamics]')).toBeNull()
+    again(fakeSession({ cues: [...SECTIONS, soft, count] }))
+    expect([...container.querySelectorAll('[data-dynamic]')].map((e) => e.getAttribute('aria-label'))).toEqual(['Ir para Suave', 'Ir para 1'])
+    expect(screen.getByText('Dinâmicas')).toBeTruthy()
+    const flag = button('Ir para Suave')
+    fireEvent.click(flag)
+    expect(engine().seek).toHaveBeenLastCalledWith(10)
+    expect(session.guide.move).not.toHaveBeenCalled()
   })
 })
 

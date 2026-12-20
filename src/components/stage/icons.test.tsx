@@ -9,9 +9,9 @@ afterEach(cleanup)
 const svgOf = (container: HTMLElement) => container.querySelector('svg')!
 
 describe('ícones do palco', () => {
-  it('lista fechada de 26 nomes, sem repetir', () => {
+  it('lista fechada de 27 nomes, sem repetir', () => {
     expect(ICON_NAMES).toEqual([
-      'mark', 'pause', 'start', 'prev', 'next', 'loop', 'metro', 'sliders', 'count', 'chl', 'chr', 'chd', 'x', 'inf',
+      'mark', 'pause', 'start', 'end', 'prev', 'next', 'loop', 'metro', 'sliders', 'count', 'chl', 'chr', 'chd', 'x', 'inf',
       'pad', 'lyrics', 'edit', 'cloud', 'home', 'out', 'rev', 'trash', 'grip', 'plus', 'minus', 'check',
     ])
     expect(new Set(ICON_NAMES).size).toBe(ICON_NAMES.length)

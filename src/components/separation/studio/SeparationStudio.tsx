@@ -11,6 +11,7 @@ import { useDeskKeys, type DeskKeyAction } from './deskKeys'
 import { useFontsReady } from './fit'
 import { KeyPicker } from './KeyPicker'
 import { LensRow } from './LensRow'
+import { Master } from './Master'
 import { MobileNav } from './MobileNav'
 import { SendDialog } from './SendDialog'
 import { StudioBar } from './StudioBar'
@@ -27,16 +28,16 @@ export function SeparationStudio(p: SeparationStudioProps) {
   return <Desk {...p} session={session} />
 }
 
-// As medidas da área das faixas: o cabeçalho, a régua e a linha das seções, por tamanho de tela.
+// As medidas da área das faixas: o cabeçalho, a régua, a linha das seções e a das dinâmicas, por tamanho de tela.
 const ROOT =
   'flex h-dvh w-full min-w-0 flex-col overflow-hidden bg-ps-ink font-ps-sans text-ps-base text-ps-bone select-none ' +
-  '[--head:276px] [--ruler:38px] [--sections:32px] max-[1220px]:[--head:250px] max-[900px]:[--head:212px] compact:[--head:104px] compact:[--ruler:34px] short:[--ruler:32px] short:[--sections:26px]'
+  '[--dyn:30px] [--head:276px] [--ruler:38px] [--sections:32px] max-[1220px]:[--head:250px] max-[900px]:[--head:236px] compact:[--head:140px] compact:[--ruler:32px] short:[--dyn:26px] short:[--ruler:32px] short:[--sections:26px]'
 // O painel das ferramentas: ao lado no computador, por cima das faixas abaixo de 900 px, e no celular em
-// pé subindo de baixo (a barra do transporte continua à mão). A peça de dentro estica pra encher o lugar.
+// pé subindo de baixo, até a linha das seções (o MASTER e o transporte continuam à mão). A peça de dentro estica pra encher o lugar.
 const SLOT =
   'grid w-[348px] shrink-0 overflow-hidden border-l border-ps-ink-0 bg-ps-raised transition-[opacity,translate] duration-200 starting:translate-x-3.5 starting:opacity-0 motion-reduce:transition-none ' +
   'max-[900px]:absolute max-[900px]:inset-y-0 max-[900px]:right-0 max-[900px]:z-10 max-[900px]:w-[min(360px,88%)] max-[900px]:shadow-ps-pop ' +
-  'compact:inset-x-0 compact:top-auto compact:h-[min(76%,560px)] compact:w-full compact:rounded-t-[18px] compact:border-0 compact:starting:translate-x-0 compact:starting:translate-y-8'
+  'compact:inset-x-0 compact:top-auto compact:h-[max(calc(100%-64px),min(100%,300px))] compact:w-full compact:rounded-t-[18px] compact:border-0 compact:starting:translate-x-0 compact:starting:translate-y-8'
 
 /** Um erro que veio de fora aparece até a pessoa ver; o próximo, mesmo igual, aparece de novo. */
 function useUnseen(text: string | null): [string | null, () => void] {
@@ -86,8 +87,8 @@ function Desk({ session, plan, isAdmin, stage, ad, onBlocked, onBack, onPlayingC
   const closeTool = () => {
     const inside = document.activeElement?.closest('[data-studio-tool]')
     setTool(null)
-    // Quem fechou pelo teclado volta pro botão que abriu (o que está à vista: em cima ou na barra do celular).
-    if (inside) [...document.querySelectorAll<HTMLElement>(`[data-tool-button="${tool}"]`)].find((b) => b.getClientRects().length > 0)?.focus()
+    // Quem fechou pelo teclado volta pro botão que abriu.
+    if (inside) document.querySelector<HTMLElement>(`[data-tool-button="${tool}"]`)?.focus()
   }
 
   const transport = useDeskTransport({
@@ -100,6 +101,10 @@ function Desk({ session, plan, isAdmin, stage, ad, onBlocked, onBack, onPlayingC
     if (!plan.download) onBlocked('download')
     else if (stem) void files.download(stem)
   })
+
+  const master = (place: 'linha' | 'baixo', className: string) => (
+    <Master place={place} gain={tracks.master} readLevel={() => engine.masterLevel()} frame={frame} onChange={tracks.setMaster} className={className} />
+  )
 
   const playing = audio.playing
   useEffect(() => { onPlayingChange(playing) }, [playing, onPlayingChange])
@@ -143,7 +148,7 @@ function Desk({ session, plan, isAdmin, stage, ad, onBlocked, onBack, onPlayingC
         session={session} transport={transport} spans={spans} frame={frame} keyOpen={keyOpen} sent={stage ? stage.has(session.save.id) : null}
         onBack={() => { engine.pause(); onBack() }} onBpm={() => openTool('bpm')} onKey={openKeys} onSend={() => setSending(true)}
       />
-      <LensRow view={view} tool={tool} locked={locked} onTool={openTool} />
+      <LensRow view={view} tool={tool} locked={locked} onTool={openTool} master={master('linha', 'hidden flex-[0_1_200px] short:flex')} />
       <div className="relative flex min-h-0 flex-1">
         <TrackArea
           session={session} view={view} scroller={scroller} corner={corner} transport={transport} spans={spans} selected={selected} frame={frame} fonts={fonts}
@@ -155,7 +160,7 @@ function Desk({ session, plan, isAdmin, stage, ad, onBlocked, onBack, onPlayingC
           </div>
         )}
       </div>
-      {ad && <div data-studio-ad="" className="shrink-0 border-t border-ps-ink-0">{ad}</div>}
+      {ad && <div data-studio-ad="" className="shrink-0 border-t border-ps-ink-0 compact:*:gap-1.5 compact:*:py-2.5">{ad}</div>}
       <footer data-studio-keys="" aria-hidden="true" className="flex min-h-8 items-center overflow-hidden border-t border-ps-ink-0 bg-ps-ink-0 px-4 py-1 text-[11.5px] whitespace-nowrap text-ps-mut max-[1220px]:hidden short:hidden [@media(hover:none)]:hidden">
         {DESK_KEYS.map((k) => (
           <span key={k.does} className="mr-3.5 inline-flex items-center gap-1.5">
@@ -164,10 +169,10 @@ function Desk({ session, plan, isAdmin, stage, ad, onBlocked, onBack, onPlayingC
           </span>
         ))}
       </footer>
-      <MobileNav transport={transport} audio={audio} clickBusy={click.busy === 'click'} tool={tool} locked={locked} onTool={openTool} />
+      <MobileNav transport={transport} audio={audio} clickBusy={click.busy === 'click'} view={view} master={master('baixo', 'flex flex-[1.5_1_0]')} />
       <KeyPicker open={keyOpen} anchorRef={keyAnchor} value={session.meta.songKey} onPick={(songKey) => session.setMeta({ songKey })} onClose={() => setKeyOpen(false)} />
       {stage && <SendDialog open={sending} session={session} stage={stage} onClose={() => setSending(false)} />}
-      <Toast open={toast !== null} tone={toast?.tone} onClose={() => toast?.hide()} duration={3200} className="top-auto! bottom-14 compact:bottom-[104px]">{toast?.text}</Toast>
+      <Toast open={toast !== null} tone={toast?.tone} onClose={() => toast?.hide()} duration={3200} className="top-auto! bottom-14 compact:bottom-[calc(124px+env(safe-area-inset-bottom))]">{toast?.text}</Toast>
     </section>
   )
 }

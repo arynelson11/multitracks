@@ -27,8 +27,6 @@ export interface DeskTransport {
 /** Sem seções: quantos compassos repete o primeiro LOOP; sem grade, quantos segundos. */
 const LOOP_BARS = 4
 const LOOP_SECONDS = 10
-/** Perto do fim, pra dar pra ouvir o final (é o End). */
-const END_LEAD = 0.05
 
 /** O trecho do primeiro LOOP: a seção que está tocando; sem ela, 4 compassos a partir deste. */
 function firstCycle(t: number, spans: readonly SectionSpan[], grid: TimelineGrid | null, duration: number): Cycle | null {
@@ -68,7 +66,8 @@ export function useDeskTransport(i: {
     playing: audio.playing, cycle, loopOn, clickOn,
     toggle: useStable(() => { if (audio.playing || audio.waiting) engine.pause(); else void engine.play() }),
     toStart: useStable(() => jump(loopOn && cycle ? cycle.start : 0)),
-    toEnd: useStable(() => jump(Math.max(0, audio.duration - END_LEAD))),
+    // Para no final: tocando até lá, a música terminaria na hora e voltaria pro começo. O próximo Play recomeça.
+    toEnd: useStable(() => { engine.pause(); jump(audio.duration) }),
     step: useStable((dir: 1 | -1) => jump(stepBar(engine.now(), dir, grid, audio.duration))),
     seek: useStable((t: number) => engine.seek(t)),
     toggleLoop: useStable(() => {

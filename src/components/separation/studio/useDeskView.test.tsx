@@ -107,17 +107,16 @@ describe('a vista da mesa', () => {
     expect(view.follow).toBe(false)
   })
 
-  it('no celular em pé, sem o botão SEGUIR, rolar com o dedo só espera um pouco e a tela volta pra agulha', () => {
-    Object.assign(box, { area: 390, head: 104 })
+  it('no celular em pé também: rolar com o dedo tocando desliga o SEGUIR, e ligar de novo volta pra agulha', () => {
+    Object.assign(box, { area: 390, head: 140 })
     vi.stubGlobal('innerWidth', 390)
-    const clock = vi.spyOn(performance, 'now').mockReturnValue(10_000)
     render(<Host />)
     needle = { t: 2, playing: true }
     act(() => scrollTo(900))
-    expect(view.follow).toBe(true)
+    expect(view.follow).toBe(false)
     expect(view.turn(2, true)).toBe(900)
-    clock.mockReturnValue(13_001)
-    expect(view.turn(2, true)).toBeCloseTo(2 * view.pps - 286 * 0.06)
+    act(() => view.toggleFollow())
+    expect(view.turn(2, true)).toBeCloseTo(2 * view.pps - 250 * 0.06)
   })
 
   it('parado, rolar de lado não mexe no SEGUIR; pedir um tempo fora da tela traz ele', () => {

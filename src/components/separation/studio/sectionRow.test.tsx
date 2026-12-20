@@ -71,7 +71,13 @@ describe('arrastar o começo de uma seção', () => {
     expect(p.onMove).not.toHaveBeenCalled()
   })
 
-  it('a que começa junto com a música não tem por onde puxar', () => {
-    expect(setup().block('v').querySelector('[data-section-grip]')).toBeNull()
+  it('a que começa junto com a música também se arrasta, pelo risco dentro do bloco dela', () => {
+    const { p, grip } = setup()
+    expect(grip('v').dataset.atZero).toBe('')
+    expect(grip('p').dataset.atZero).toBeUndefined()
+    pointer(grip('v'), 'down', { clientX: 2 })
+    pointer(grip('v'), 'move', { clientX: 41 })
+    pointer(grip('v'), 'up', { clientX: 41 })
+    expect(p.onMove).toHaveBeenCalledExactlyOnceWith('v', 4)
   })
 })

@@ -5,8 +5,8 @@ import { Lock } from 'lucide-react'
 import { Icon } from '../../../stage/icons'
 import { Button, Segmented, cx, type SegmentedProps } from '../../../ui'
 
-export function Note({ children, ...rest }: ComponentProps<'p'>) {
-  return <p {...rest} className="text-pretty text-ps-mut">{children}</p>
+export function Note({ children, className, ...rest }: ComponentProps<'p'>) {
+  return <p {...rest} className={cx('text-pretty text-ps-mut', className)}>{children}</p>
 }
 
 /** Rótulo de um lado, controle do outro. */

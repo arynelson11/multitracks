@@ -38,7 +38,9 @@ const FACE =
   'group-hover/go:bg-[color-mix(in_oklab,var(--s)_36%,var(--color-ps-ink-0))] group-focus-visible/go:outline-2 group-focus-visible/go:outline-ps-or ' +
   'group-data-[now=true]/sec:bg-(--s) group-data-[now=true]/sec:text-ps-ink group-data-[now=true]/sec:inset-ring-transparent'
 const GRIP =
-  'absolute -top-0.5 -bottom-0.5 -left-[5px] z-[1] w-3.5 cursor-ew-resize touch-none after:absolute after:inset-y-[9px] after:left-2 after:w-0.5 after:rounded-full after:bg-[color-mix(in_oklab,var(--s)_70%,var(--color-ps-arm))] after:opacity-55 after:content-[""] group-data-[now=true]/sec:after:bg-ps-ink pointer-coarse:-left-[18px] pointer-coarse:w-9 pointer-coarse:after:left-[21px]'
+  'absolute -top-0.5 -bottom-0.5 z-[1] w-3.5 cursor-ew-resize touch-none after:absolute after:inset-y-[9px] after:w-0.5 after:rounded-full after:bg-[color-mix(in_oklab,var(--s)_70%,var(--color-ps-arm))] after:opacity-55 after:content-[""] group-data-[now=true]/sec:after:bg-ps-ink pointer-coarse:w-9'
+// No meio da borda com a vizinha; na que começa no zero, dentro do bloco (pra fora é o cabeçalho das faixas).
+const GRIP_AT = { edge: '-left-[5px] after:left-2 pointer-coarse:-left-[18px] pointer-coarse:after:left-[21px]', zero: 'left-0 after:left-[3px]' } as const
 
 /**
  * A linha das seções: as marcações da voz guia que dão nome a uma parte. Tocar vai pro começo da parte;
@@ -98,12 +100,10 @@ export function SectionRow(p: SectionRowProps) {
                 {pad !== undefined && <span className="sticky left-(--head)" style={{ paddingInline: pad }}>{s.label}</span>}
               </span>
             </button>
-            {s.start > 0 && (
-              <i
-                data-section-grip="" aria-hidden="true" title={DESK_COPY.moveSection(s.label)} className={cx(GRIP)}
-                onPointerDown={onDown(s.id)} onPointerMove={onMove} onPointerUp={(e) => finish(e, true)} onPointerCancel={(e) => finish(e, false)}
-              />
-            )}
+            <i
+              data-section-grip="" data-at-zero={s.start > 0 ? undefined : ''} aria-hidden="true" title={DESK_COPY.moveSection(s.label)} className={cx(GRIP, s.start > 0 ? GRIP_AT.edge : GRIP_AT.zero)}
+              onPointerDown={onDown(s.id)} onPointerMove={onMove} onPointerUp={(e) => finish(e, true)} onPointerCancel={(e) => finish(e, false)}
+            />
           </div>
         )
       })}

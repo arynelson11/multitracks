@@ -81,13 +81,12 @@ const PAGINAS_SEPARADOR = ['separador-vazio', 'separador-opcoes', 'separador-and
 const PAGINAS_SEPARADOR_SIZES = ['1024x740', '1280x800', '1920x1080', '820x1180', '390x844', '320x568', '844x390']
 /**
  * A tela da Separação (2026-12-20), a mesma lista de separacao.ts: abre em qualquer tela, então mede nos
- * 8 tamanhos, no iPad em pé, nos celulares em pé (390x844, 360x640 e 320x568) e no deitado. A lista com
- * as miniaturas (`separador-inicio`) vai junto nos mesmos tamanhos.
+ * 8 tamanhos, num notebook (1366x768), nos iPads deitado e em pé, nos celulares em pé (390x844, 360x640 e
+ * 320x568) e nos deitados (844x390 e 667x375). Em todos, cada controle da mesa tem de estar à vista (`ALWAYS`,
+ * em separacao.ts). A lista com as miniaturas (`separador-inicio`) vai junto nos mesmos tamanhos.
  */
 const SEPARACAO = ['separacao-seis', 'separacao-oito', 'separacao-abrindo', 'separacao-falhou', 'separacao-sem-bpm', 'separacao-livre', 'separacao-guia', 'separacao-bpm', 'separacao-baixar', 'separacao-nuvem', 'separacao-tom', 'separacao-levar', 'separacao-atualizar']
-const SEPARACAO_SIZES = [...SIZES, '820x1180', '390x844', '360x640', '320x568', '844x390']
-/** Deitado o botão TOM não existe (o visor fica com a posição, o tempo e o BPM): o balão não abre lá. */
-const SEPARACAO_SEM = { 'separacao-tom': ['844x390'] }
+const SEPARACAO_SIZES = [...SIZES, '1180x820', '1366x768', '768x1024', '820x1180', '390x844', '360x640', '320x568', '844x390', '667x375']
 /**
  * Janelas do começo do app (Parte 3, partes 3 a 5: Biblioteca e Planos): abrem em qualquer tela,
  * nos dois palcos e no celular, então medem em 1024x740, 1280x800, 1920x1080, 390x844 e 844x390
@@ -239,7 +238,7 @@ const frame = await calibrate(port)
 const sizesFor = (estado) => {
   if (onlySizes) return sizes
   if (ESTADOS_B.includes(estado)) return TELAS_B_SIZES
-  if (SEPARACAO.includes(estado) || estado === 'separador-inicio') return SEPARACAO_SIZES.filter((s) => !SEPARACAO_SEM[estado]?.includes(s))
+  if (SEPARACAO.includes(estado) || estado === 'separador-inicio') return SEPARACAO_SIZES
   if (PAGINAS_SEPARADOR.includes(estado)) return PAGINAS_SEPARADOR_SIZES
   if (JANELAS_INICIO.includes(estado)) return JANELAS_INICIO_SIZES
   if (TELAS_C_SO_CELULAR.includes(estado)) return [CELULAR]

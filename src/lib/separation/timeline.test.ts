@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   autoLaneHeight, barBeatAt, barSeconds, barStart, beatSeconds, clockText, cycleFromDrag, followScroll, isSectionCue, laneHeightFromZoom,
-  laneZoomOf, MAX_PX_PER_SECOND, moveCycle, moveSectionStart, positionText, pxPerSecond, resizeCycle, rulerMarks, scrollForAnchor,
+  laneZoomOf, MAX_PX_PER_SECOND, moveCue, moveCycle, moveSectionStart, positionText, pxPerSecond, resizeCycle, rulerMarks, scrollForAnchor,
   sectionAt, sectionSpans, snapToBar, snapToBeat, stepBar, timelineGrid, timelineWidth, zoomOfPxPerSecond, type TimelineGrid,
 } from './timeline'
 
@@ -330,6 +330,14 @@ describe('seções a partir das marcações', () => {
     expect(moveSectionStart(s, s[1].id, -5, G, DUR)).toBeCloseTo(0 + beat, 6)
     expect(moveSectionStart(s, s[1].id, 50, G, DUR)).toBeCloseTo(30 - beat, 6)
     expect(moveSectionStart(s, 'nao-existe', 5, G, DUR)).toBeNull()
+  })
+
+  it('uma dinâmica arrastada cola no tempo e anda livre pela música, até um tempo antes do fim', () => {
+    const beat = beatSeconds(G)
+    expect(moveCue(20.1, G, DUR)).toBeCloseTo(snapToBeat(20.1, G, DUR), 6)
+    expect(moveCue(-3, G, DUR)).toBe(0)
+    expect(moveCue(DUR + 9, G, DUR)).toBeCloseTo(DUR - beat, 6)
+    expect(moveCue(99, null, 60)).toBe(59.5)
   })
 })
 

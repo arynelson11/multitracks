@@ -9,6 +9,10 @@ import { PanelFrame } from './PanelFrame'
 import { Note, Row, WideButton } from './parts'
 import { TrackIcon } from '../studioIcons'
 
+// Na tela baixa a frase da nuvem desce pro corpo: no pé ela tirava o lugar da lista.
+const LOW_HIDDEN = '[@media(max-height:600px)]:hidden'
+const LOW_ONLY = 'hidden [@media(max-height:600px)]:block'
+
 /** BAIXAR: cada faixa em WAV ou MP3 e, no pé, a música inteira na Biblioteca. */
 export function DownloadPanel({ tool, session, plan, isAdmin, onBlocked, onClose }: ToolPanelProps) {
   const { files, tracks } = session
@@ -17,7 +21,7 @@ export function DownloadPanel({ tool, session, plan, isAdmin, onBlocked, onClose
     <PanelFrame
       tool={tool} title={DOWNLOAD_COPY.title} onClose={onClose}
       foot={<>
-        <Note>{DOWNLOAD_COPY.cloudNote}</Note>
+        <Note className={LOW_HIDDEN}>{DOWNLOAD_COPY.cloudNote}</Note>
         <WideButton
           icon={<CloudUpload className="size-[17px]" />} locked={plan.cloud ? null : DOWNLOAD_COPY.cloudLocked}
           onClick={() => (plan.cloud ? setCloudOpen(true) : onBlocked('cloud'))}
@@ -55,6 +59,7 @@ export function DownloadPanel({ tool, session, plan, isAdmin, onBlocked, onClose
         })}
       </ul>
       <Note>{DOWNLOAD_COPY.note}</Note>
+      <Note className={LOW_ONLY}>{DOWNLOAD_COPY.cloudNote}</Note>
       <CloudDialog open={cloudOpen} session={session} showBpm={plan.bpmDetection} isAdmin={isAdmin} onClose={() => setCloudOpen(false)} />
     </PanelFrame>
   )

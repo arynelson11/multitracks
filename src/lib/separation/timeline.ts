@@ -241,6 +241,11 @@ export function moveSectionStart(spans: readonly SectionSpan[], id: string, t: n
   return Math.max(lo, Math.min(spans[i].end - minSpan(g), snapToBeat(t, g, duration)))
 }
 
+/** O tempo novo de uma dinâmica arrastada: gruda no tempo e passa das outras, sem chegar no fim da música. */
+export function moveCue(t: number, g: TimelineGrid | null, duration: number): number {
+  return Math.min(Math.max(0, duration - minSpan(g)), snapToBeat(t, g, duration))
+}
+
 // ───────── Relógio ─────────
 
 /** "0:04,8": minutos, segundos e o décimo com vírgula. Trunca: o tempo mostrado nunca está na frente. */

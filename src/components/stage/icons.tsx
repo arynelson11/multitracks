@@ -10,6 +10,7 @@ const DRAWINGS: Record<IconName, { viewBox: string; body: ReactNode }> = {
   mark: { viewBox: '10 10 44 44', body: <g fill="currentColor" stroke="none"><path d="M14 12L29.2 20H14z" /><path d="M14 24H36.8L48.2 30H14z" /><path d="M14 34H48.2L36.8 40H14z" /><path d="M14 44H29.2L14 52z" /></g> },
   pause: { viewBox: '0 0 24 24', body: <g fill="currentColor" stroke="none"><rect x="6" y="5" width="4.2" height="14" rx="1.2" /><rect x="13.8" y="5" width="4.2" height="14" rx="1.2" /></g> },
   start: { viewBox: '0 0 24 24', body: <><path d="M5 5v14" /><path d="M19 12H9.5" /><path d="M13.5 7.5 9 12l4.5 4.5" /></> },
+  end: { viewBox: '0 0 24 24', body: <><path d="M19 5v14" /><path d="M5 12h9.5" /><path d="M10.5 7.5 15 12l-4.5 4.5" /></> },
   prev: { viewBox: '0 0 24 24', body: <><path d="M5.5 5.5v13" /><path d="M18.5 5.5 9.5 12l9 6.5z" fill="currentColor" /></> },
   next: { viewBox: '0 0 24 24', body: <><path d="M18.5 5.5v13" /><path d="M5.5 5.5l9 6.5-9 6.5z" fill="currentColor" /></> },
   loop: { viewBox: '0 0 24 24', body: <><path d="M17 2.5l3 3-3 3" /><path d="M4 11v-1a4.5 4.5 0 0 1 4.5-4.5H20" /><path d="M7 21.5l-3-3 3-3" /><path d="M20 13v1a4.5 4.5 0 0 1-4.5 4.5H4" /></> },

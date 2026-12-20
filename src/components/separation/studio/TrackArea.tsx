@@ -1,12 +1,13 @@
-import { memo, useRef } from 'react'
+import { memo, useMemo, useRef } from 'react'
 import type { CSSProperties, RefObject } from 'react'
 import type { SeparationSession } from '../../../hooks/useSeparationSession'
 import { silenced, type MixState } from '../../../lib/separation/mixEngine'
-import type { SectionSpan } from '../../../lib/separation/timeline'
+import { isSectionCue, type SectionSpan } from '../../../lib/separation/timeline'
 import { GUIDE_ID, isGenerated, trackColor, trackKind, trackLabel } from '../../../lib/separation/tracks'
 import { Icon } from '../../stage/icons'
 import { cx } from '../../ui'
 import { usePainter, type DeskFrame } from './deskFrame'
+import { DynamicsRow } from './DynamicsRow'
 import { Ruler } from './Ruler'
 import { SectionRow } from './SectionRow'
 import { DESK_COPY } from './studioCopy'
@@ -62,7 +63,7 @@ function Needle({ frame, pps, head }: { frame: DeskFrame; pps: number; head?: bo
   const line = 'pointer-events-none absolute bottom-0 z-[2] w-0 will-change-transform before:absolute before:inset-y-0 before:-left-[0.75px] before:w-[1.5px] before:bg-ps-arm before:shadow-[0_0_0_0.5px_color-mix(in_srgb,var(--color-ps-ink-0)_55%,transparent)] before:content-[""]'
   return head
     ? <div ref={el} aria-hidden="true" data-studio-needle="head" className={cx(line, 'top-0 left-0 before:top-[26px] after:absolute after:top-[13px] after:-left-[7px] after:h-[15px] after:w-3.5 after:rounded-[2px] after:bg-ps-arm after:[clip-path:polygon(0_0,100%_0,100%_55%,50%_100%,0_55%)] after:content-[""]')} />
-    : <div ref={el} aria-hidden="true" data-studio-needle="line" className={cx(line, 'top-[calc(var(--ruler)+var(--sections))] left-(--head)')} />
+    : <div ref={el} aria-hidden="true" data-studio-needle="line" className={cx(line, 'top-[calc(var(--ruler)+var(--sections)+var(--dyn))] left-(--head)')} />
 }
 
 function ClearButton({ letter, label, on, onPress }: { letter: string; label: string; on: string | null; onPress(): void }) {
@@ -87,6 +88,8 @@ export function TrackArea({ session, view, scroller, corner, transport, spans, s
   const readLevel = useStable((id: string) => engine.level(id))
   const onPick = useStable((id: string, t: number) => { onSelect(id); transport.seek(t) })
   const onRetry = useStable((id: string) => engine.retry(id))
+  // Sem nenhuma dinâmica (nem contagem), a linha delas não existe e o lugar fica pras faixas.
+  const dynamics = useMemo(() => guide.cues.filter((c) => !isSectionCue(c) && c.time < duration), [guide.cues, duration])
 
   // O andamento geral conta as faixas resolvidas e a que está no ar: a diferença é o andamento dela.
   const settled = stems.filter((s) => status[s.id] === 'pronta' || status[s.id] === 'falhou').length
@@ -95,14 +98,15 @@ export function TrackArea({ session, view, scroller, corner, transport, spans, s
   return (
     <div
       ref={scroller} role="region" aria-label={DESK_COPY.tracks} tabIndex={-1} data-studio-scroll="" data-scroll-reach="" onScroll={view.onScroll}
+      style={dynamics.length === 0 ? { '--dyn': '0px' } as CSSProperties : undefined}
       className="min-w-0 flex-1 touch-pan-x touch-pan-y overflow-auto overscroll-contain bg-ps-ink-0 [scrollbar-color:var(--color-ps-s3)_transparent] [scrollbar-width:thin] focus:outline-none"
     >
       <div className="relative min-h-full" style={{ width: `calc(var(--head) + ${view.sheet}px)` }}>
         <div className="sticky top-0 z-[5] flex">
           <div ref={corner} data-corner="" className="sticky left-0 z-[3] w-(--head) shrink-0 bg-ps-s1 shadow-[inset_-1px_0_var(--color-ps-ink-0)]">
             <div className="relative z-[1] flex h-(--ruler) items-center justify-between border-b border-ps-ink-0 pr-3 pl-4 compact:pr-1.5 compact:pl-3">
-              <span data-track-count="" className="ps-label compact:tracking-[0.06em]">{DESK_COPY.count(stems.length)}</span>
-              <span className="flex gap-1 compact:hidden">
+              <span data-track-count="" className="ps-label compact:tracking-[0.02em]">{DESK_COPY.count(stems.length)}</span>
+              <span className="flex gap-1 compact:gap-0">
                 <ClearButton letter="M" label={DESK_COPY.clearMute} on={stems.some((s) => mix[s.id]?.muted) ? 'bg-ps-mute text-ps-ink' : null} onPress={() => tracks.clearMix('muted')} />
                 <ClearButton letter="S" label={DESK_COPY.clearSolo} on={stems.some((s) => mix[s.id]?.soloed) ? 'bg-ps-solo text-ps-ink' : null} onPress={() => tracks.clearMix('soloed')} />
               </span>
@@ -113,6 +117,11 @@ export function TrackArea({ session, view, scroller, corner, transport, spans, s
                 <span className="absolute bottom-[3px] grid h-[26px] w-8 place-items-center rounded-[7px] group-hover/add:bg-ps-s3 group-hover/add:text-ps-bone short:bottom-0"><Icon name="plus" className="size-[15px]" /></span>
               </button>
             </div>
+            {dynamics.length > 0 && (
+              <div className="flex h-(--dyn) items-center border-b border-ps-ink-0 pl-4 compact:pl-3">
+                <span className="ps-label compact:tracking-[0.06em]">{DESK_COPY.dynamics}</span>
+              </div>
+            )}
           </div>
           <div className="relative flex-1">
             <Ruler
@@ -120,6 +129,7 @@ export function TrackArea({ session, view, scroller, corner, transport, spans, s
               timeAt={view.timeAt} onCycle={transport.setCycle} onToggleLoop={transport.toggleLoop} onSeek={transport.seek} onHold={view.hold}
             />
             <SectionRow spans={spans} grid={click.grid} duration={duration} pps={pps} frame={frame} fonts={fonts} timeAt={view.timeAt} onGo={transport.goSection} onMove={guide.move} onHold={view.hold} />
+            {dynamics.length > 0 && <DynamicsRow cues={dynamics} grid={click.grid} duration={duration} pps={pps} fonts={fonts} timeAt={view.timeAt} onGo={transport.seek} onMove={guide.move} onHold={view.hold} />}
             <Needle head frame={frame} pps={pps} />
           </div>
         </div>

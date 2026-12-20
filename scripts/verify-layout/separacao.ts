@@ -188,6 +188,56 @@ const BANDS = ['[data-studio-bar]', '[data-studio-lens]', '[data-studio-scroll]'
 const px = (v: number): string => `${Math.round(v * 10) / 10}px`
 
 /**
+ * Tudo à vista em qualquer tela (pedido do dono, 2026-12-20: "quero tudo aparente"): cada controle da mesa
+ * aparece uma vez em cada tamanho, inteiro na largura da janela. `each`: um por faixa.
+ */
+const ALWAYS: ReadonlyArray<{ what: string; sel: string; each?: true }> = [
+  { what: 'o começo', sel: `button[aria-label="${DESK_COPY.startTitle}"]` },
+  { what: 'o Play', sel: '[data-studio-play]' },
+  { what: 'o fim', sel: `button[aria-label="${DESK_COPY.endTitle}"]` },
+  { what: 'o LOOP', sel: 'button[aria-label="Loop"]' },
+  { what: 'o CLICK', sel: 'button[aria-label="Click"]' },
+  { what: 'a posição', sel: '[data-display-position]' },
+  { what: 'o tempo', sel: '[data-display-time]' },
+  { what: 'o BPM', sel: '[data-display-bpm]' },
+  { what: 'o compasso', sel: '[data-display-meter]' },
+  { what: 'o TOM', sel: '[data-key-button]' },
+  { what: 'o master', sel: '[data-studio-master] [role="slider"]' },
+  { what: 'o valor do master', sel: '[data-master-value]' },
+  { what: 'o estado da gravação', sel: '[data-save-state]' },
+  { what: 'o botão de levar', sel: '[data-send-button]' },
+  { what: 'o zoom na largura', sel: `input[aria-label="${DESK_COPY.zoom}"]` },
+  { what: 'a altura das faixas', sel: `input[aria-label="${DESK_COPY.height}"]` },
+  { what: 'o CABER', sel: '[data-lens-fit]' },
+  { what: 'o SEGUIR', sel: '[data-lens-follow]' },
+  { what: 'a voz guia', sel: '[data-tool-button="guia"]' },
+  { what: 'o BPM e click', sel: '[data-tool-button="bpm"]' },
+  { what: 'o baixar', sel: '[data-tool-button="baixar"]' },
+  { what: 'o tirar mudo de todas', sel: `button[aria-label="${DESK_COPY.clearMute}"]` },
+  { what: 'o tirar solo de todas', sel: `button[aria-label="${DESK_COPY.clearSolo}"]` },
+  { what: 'o marcar seções', sel: `button[aria-label="${DESK_COPY.addSection}"]` },
+  { what: 'o mudo', sel: `[data-track-header] button[title="${DESK_COPY.muteTitle}"]`, each: true },
+  { what: 'o solo', sel: `[data-track-header] button[title="${DESK_COPY.soloTitle}"]`, each: true },
+  { what: 'o volume', sel: `[data-track-header] [role="slider"][title="${DESK_COPY.volumeTitle}"]`, each: true },
+  { what: 'o valor do volume', sel: '[data-track-value]', each: true },
+  { what: 'o pan', sel: `[data-track-header] [role="slider"][title="${DESK_COPY.panTitle}"]`, each: true },
+  { what: 'o baixar da faixa', sel: '[data-track-download]', each: true },
+]
+
+function missingControls(): Failure[] {
+  const lanes = document.querySelectorAll('[data-studio-track]').length
+  const desk = '[data-separation-studio]'
+  return ALWAYS.flatMap(({ what, sel, each }): Failure[] => {
+    const seen = [...document.querySelectorAll(sel)].filter((el) => {
+      const r = el.getBoundingClientRect()
+      return shown(el) && getComputedStyle(el).visibility !== 'hidden' && r.width > 0 && r.left >= -0.5 && r.right <= window.innerWidth + 0.5
+    }).length
+    const want = each ? lanes : 1
+    return seen === want ? [] : [{ kind: 'estrutura', selector: desk, text: '', detail: `${what}: ${seen} à vista, esperado ${want}` }]
+  })
+}
+
+/**
  * O que as regras do texto não veem: as partes na ordem, sem uma em cima da outra e sem passar do fim da
  * janela; uma faixa inteira à vista embaixo da régua; o cabeçalho de cada faixa dentro da faixa dele; e o
  * painel, as janelas e o balão inteiros na tela, com o corpo do painel rolando num espaço que serve.
@@ -196,6 +246,7 @@ export function separacaoStructure(): Failure[] {
   const out: Failure[] = []
   const add = (el: Element, detail: string) => out.push({ kind: 'estrutura', selector: describe(el), text: '', detail })
   const { innerWidth: w, innerHeight: h } = window
+  out.push(...missingControls())
 
   let bottom = 0
   for (const el of BANDS.flatMap((sel) => [...document.querySelectorAll(sel)].filter(shown))) {
