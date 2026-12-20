@@ -7,12 +7,13 @@ import { useEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { EngineBusy } from '../../lib/livreRules'
+import { readSepPrefs, writeSepPrefs } from '../../lib/separation/sepPrefs'
 import type { BlockedFeature, SeparationStudioProps, StageLink } from '../separation/studio/contracts'
 import type { TourStep } from '../GuidedTour'
 import { savedSeparation } from './separatorTestKit'
 
 const h = vi.hoisted(() => ({
-  lib: { separations: [] as unknown[], saveSeparation: vi.fn<(d: unknown) => Promise<string | null>>(async () => 'sep_new'), deleteSeparation: vi.fn(), isLoading: false },
+  lib: { separations: [] as unknown[], saveSeparation: vi.fn<(d: unknown) => Promise<string | null>>(async () => 'sep_new'), deleteSeparation: vi.fn<(id: string) => Promise<boolean>>(async () => true), isLoading: false },
   livre: { isLivre: false, canOpen: true, canOpenSong: vi.fn(), requestLimit: vi.fn(), noteSongOpened: vi.fn(), limit: null as string | null, closeLimit: vi.fn(), busy: null as unknown },
   quota: vi.fn(async () => ({ usage: null as null | { used: number; resetsAt: string }, limit: 50 })),
   studio: null as unknown,
@@ -73,6 +74,8 @@ let hosted = 0
 beforeEach(() => {
   h.lib.saveSeparation.mockReset()
   h.lib.saveSeparation.mockResolvedValue('sep_new')
+  h.lib.deleteSeparation.mockReset()
+  h.lib.deleteSeparation.mockResolvedValue(true)
   h.lib.separations = []
   h.livre.isLivre = false
   h.livre.canOpen = true
@@ -157,7 +160,9 @@ describe('a separação abre na tela dela, nunca no palco', () => {
       await separaUma()
       expect(studio().source).toMatchObject({ id: null, songName: 'Louvor Novo' })
       // Ela grava pela mesma biblioteca.
-      expect(studio().saveSeparation).toBe(h.lib.saveSeparation)
+      h.lib.saveSeparation.mockReset()
+      h.lib.saveSeparation.mockResolvedValue('sep_x')
+      await expect(studio().saveSeparation({ ...savedSeparation(), id: 'sep_x' })).resolves.toBe('sep_x')
       unmount()
       vi.useRealTimers()
     }
@@ -395,6 +400,45 @@ describe('a entrada, o andamento e os erros', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Voltar' }))
     expect(naLista()).toBeTruthy()
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('excluir leva junto o que ela guardava no aparelho; se não excluiu, a frase aparece e nada se perde', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 5 })
+    h.lib.separations = [savedSeparation()]
+    mount()
+    const exclui = async () => {
+      writeSepPrefs('sep_1', { meter: '6/8' })
+      fireEvent.click(screen.getByRole('button', { name: 'Excluir Grande é o Senhor' }))
+      await tempo(400)
+      fireEvent.click(screen.getByRole('button', { name: 'Toque de novo para excluir Grande é o Senhor' }))
+      await tempo(10)
+    }
+    h.lib.deleteSeparation.mockResolvedValue(false)
+    await exclui()
+    expect(h.lib.deleteSeparation).toHaveBeenCalledWith('sep_1')
+    expect(screen.getByRole('alert').textContent).toBe('Não deu pra excluir agora. Confira a internet e tente de novo.')
+    expect(readSepPrefs('sep_1').meter).toBe('6/8')
+    h.lib.deleteSeparation.mockResolvedValue(true)
+    await exclui()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(readSepPrefs('sep_1').meter).toBe('4/4')
+  })
+
+  it('a excluída não volta: o click que termina de subir depois (a tela dela já fechou) não grava de novo', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 5 })
+    h.lib.separations = [savedSeparation(), savedSeparation({ id: 'sep_2', songName: 'Outra' })]
+    mount()
+    abre()
+    const gravar = studio().saveSeparation
+    act(() => { studio().onBack() })
+    fireEvent.click(screen.getByRole('button', { name: 'Excluir Grande é o Senhor' }))
+    await tempo(400)
+    fireEvent.click(screen.getByRole('button', { name: 'Toque de novo para excluir Grande é o Senhor' }))
+    await tempo(10)
+    await expect(gravar(savedSeparation())).resolves.toBeNull()
+    expect(h.lib.saveSeparation).not.toHaveBeenCalled()
+    await gravar(savedSeparation({ id: 'sep_2' }))
+    expect(h.lib.saveSeparation).toHaveBeenCalledTimes(1)
   })
 
   it('as opções são as do plano; admin nunca tem a trava do Livre', () => {

@@ -17,6 +17,7 @@ export const HOME_COPY = {
   emptyBody: 'Faça sua primeira separação e ela aparecerá aqui automaticamente.',
   loading: 'Carregando as separações',
   notAudio: 'Esse arquivo não é de áudio.',
+  deleteError: 'Não deu pra excluir agora. Confira a internet e tente de novo.',
 } as const
 
 /** "1 salva", "N salvas" (hoje era "N salva(s)"). */
@@ -126,14 +127,4 @@ export function panText(pan: number): string {
 /** Rolar no pan anda 0,1 por passo, de -1 a 1, com uma casa (a regra de hoje). */
 export function panFromWheel(pan: number, deltaY: number): number {
   return Math.round(Math.max(-1, Math.min(1, pan + (deltaY > 0 ? -0.1 : 0.1))) * 10) / 10
-}
-
-/**
- * Altura mínima da faixa do player pra nada cortar (nome que quebra linha e alvos de 44 px):
- * celular em pé (até 639 px de largura) 150, tela baixa (até 560 px de altura) 112, o resto 132.
- */
-export function laneFloor(width: number, height: number): number {
-  if (width < 640) return 150
-  if (height <= 560) return 112
-  return 132
 }

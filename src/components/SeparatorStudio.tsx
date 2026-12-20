@@ -2,7 +2,8 @@
 // andamento e a tela dela (SeparationStudio), com as regras do plano por fora: a cota do mês, a tela de
 // limite do Livre, os Planos, o anúncio do fim e o tour. A música separada abre sempre na tela dela, em
 // qualquer tamanho e nos dois palcos; pro Multitracks ela só vai quando a pessoa manda (`stage`, do App).
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
+import type { SaveSeparation } from '../hooks/separation/useSeparationSave';
 import { useLivre } from '../hooks/useLivre';
 import { usePlansWhenQuiet } from '../hooks/usePlansWhenQuiet';
 import { useSeparationLibrary, type SavedSeparation } from '../hooks/useSeparationLibrary';
@@ -11,6 +12,7 @@ import { apiUrl } from '../lib/api';
 import { isQuiet, separationIsThisMonth, separationKey, type EngineBusy } from '../lib/livreRules';
 import { ALL_STEM_COUNTS, canDownloadStems, canUseBpmDetection, canUseVoiceGuide, planTier, separationStemOptions, type StemCount } from '../lib/plans';
 import { uploadToR2 } from '../lib/r2';
+import { dropSepPrefs } from '../lib/separation/sepPrefs';
 import { stemFileType } from '../lib/separation/stemFiles';
 import { separatedName, trackColor } from '../lib/separation/tracks';
 import { fetchMonthlyQuota, formatDateBR } from '../lib/separationUsage';
@@ -127,6 +129,19 @@ export const SeparatorStudio = memo(function SeparatorStudio({ onClose, stageBus
       livre.noteSongOpened(separationKey(sep.id), { freeThisMonth });
     }
     openStudio(sep, false);
+  };
+
+  // A que foi excluída não volta: um click que termina de subir depois de a tela dela fechar ainda
+  // pede pra gravar (`late`, na sessão).
+  const removed = useRef(new Set<string>());
+  const saveOpened: SaveSeparation = async (data) => (data.id && removed.current.has(data.id) ? null : saveSeparation(data));
+  const removeSaved = async (id: string) => {
+    const gone = await deleteSeparation(id);
+    setHomeNotice(gone ? null : HOME_COPY.deleteError);
+    if (!gone) return;
+    removed.current.add(id);
+    // O compasso, o ajuste fino e o que mais ela guardava no aparelho saem junto.
+    dropSepPrefs(id);
   };
 
   // Livre sem separação no mês (pelo contador lido antes ou pelo 402 do servidor): a tela de limite
@@ -271,7 +286,7 @@ export const SeparatorStudio = memo(function SeparatorStudio({ onClose, stageBus
           onBack={onClose}
           onPickFile={(file) => { setHomeNotice(null); setScreen({ at: 'opcoes', file }); }}
           onOpen={openSaved}
-          onDelete={(id) => { void deleteSeparation(id); }}
+          onDelete={(id) => { void removeSaved(id); }}
           tour={showSepTour ? <GuidedTour steps={SEP_TOUR_STEPS} onClose={closeSepTour} /> : null}
           notice={homeNotice ? <Notice tone="alert" role="alert">{homeNotice}</Notice> : null}
           onReject={() => setHomeNotice(HOME_COPY.notAudio)}
@@ -291,7 +306,7 @@ export const SeparatorStudio = memo(function SeparatorStudio({ onClose, stageBus
         <SeparationStudio
           // Abrir outra é montar de novo: a sessão vive enquanto a tela dela está aberta.
           key={screen.source.id ?? screen.source.createdAt}
-          source={screen.source} userId={userId} isAdmin={isAdmin} plan={plan} saveSeparation={saveSeparation} stage={stage}
+          source={screen.source} userId={userId} isAdmin={isAdmin} plan={plan} saveSeparation={saveOpened} stage={stage}
           onBlocked={onBlocked} onBack={backToList} onPlayingChange={setIsPlaying}
           // Anúncio da casa no fim da separação (Parte 3): só no Livre, logo depois de separar e com a
           // música parada (a daqui e a do palco). "Conhecer o Pro" abre os Planos aqui mesmo.

@@ -225,7 +225,8 @@ export function useSeparationLibrary() {
     }
   }, [useCloud, userId, separations]);
 
-  const deleteSeparation = useCallback(async (id: string): Promise<void> => {
+  // Devolve se ela saiu mesmo (quem chama mostra a frase quando não deu).
+  const deleteSeparation = useCallback(async (id: string): Promise<boolean> => {
     if (useCloud && userId && supabase) {
       const { error } = await supabase
         .from('user_separations')
@@ -234,18 +235,20 @@ export function useSeparationLibrary() {
         .eq('user_id', userId);
       if (error) {
         console.error('[SepLib] Cloud delete failed:', error.message);
-        return;
+        return false;
       }
       setSeparations(prev => prev.filter(s => s.id !== id));
-      return;
+      return true;
     }
     try {
       const existing: SavedSeparation[] = (await get(INDEX_KEY)) || [];
       const filtered = existing.filter(s => s.id !== id);
       await set(INDEX_KEY, filtered);
       setSeparations(filtered);
+      return true;
     } catch (e) {
       console.error('[SepLib] Local delete failed:', e);
+      return false;
     }
   }, [useCloud, userId]);
 
