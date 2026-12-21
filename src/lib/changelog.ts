@@ -11,6 +11,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '1.4.36',
+    date: '2026-12-21',
+    title: 'Correções na Separação e na Biblioteca',
+    items: [
+      'Se a separação falhar no meio do caminho, ela volta pra sua conta do mês.',
+      'A tela de andamento não fica mais presa quando a separação demora demais.',
+      'A lista da Biblioteca não volta mais desatualizada, nem com a música que você acabou de excluir.',
+      'Salvar na nuvem agora leva as seções marcadas, e elas aparecem no palco de quem baixar a música.',
+    ],
+  },
+  {
     version: '1.4.35',
     date: '2026-12-21',
     title: 'O palco novo no celular e no iPad',
