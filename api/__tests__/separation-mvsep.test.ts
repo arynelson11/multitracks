@@ -28,6 +28,7 @@ vi.mock('@aws-sdk/client-s3', () => {
   return {
     S3Client: class { send = h.s3 },
     CopyObjectCommand: class extends Command { kind = 'copy' },
+    GetObjectCommand: class extends Command { kind = 'get' },
     PutObjectCommand: class extends Command { kind = 'put' },
   }
 })
@@ -76,7 +77,10 @@ beforeEach(() => {
   h.isAdmin = false
   h.create.mockReset().mockResolvedValue({ id: 'pred_1', status: 'starting' })
   h.get.mockReset()
-  h.s3.mockReset().mockResolvedValue({})
+  // O R2 falso: a leitura do original devolve um MP3 sem etiqueta; gravar e copiar respondem vazio.
+  h.s3.mockReset().mockImplementation(async (cmd: { kind: string }) => (cmd.kind === 'get'
+    ? { Body: { transformToByteArray: async () => new Uint8Array([0xff, 0xfb, 0x90, 0x44]) } }
+    : {}))
   net.mockReset().mockImplementation(async (url: string) => (url.includes('/create') ? json({ success: true, data: { hash: HASH } }) : done()))
   vi.stubGlobal('fetch', net)
   error = vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -105,15 +109,24 @@ describe('separate-audio com a MVSEP ligada', () => {
     expect(h.create).not.toHaveBeenCalled()
   })
 
-  it('a MVSEP recebe um nome neutro: sem o código do usuário e sem o nome da música', async () => {
+  it('a MVSEP recebe um nome neutro: sem o código do usuário, sem o nome da música e sem as etiquetas do MP3', async () => {
+    // O MP3 enviado com o título e o artista dentro (ID3v2), o som e o ID3v1 no fim.
+    const tagBody = Array.from('TIT2Me Faz Viver TPE1Artista', (c) => c.charCodeAt(0))
+    const sound = [0xff, 0xfb, 0x90, 0x44, 1, 2, 3, 4]
+    const id3v1 = [...Array.from('TAG', (c) => c.charCodeAt(0)), ...new Array(125).fill(0x41)]
+    const original = new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, tagBody.length, ...tagBody, ...sound, ...id3v1])
+    h.s3.mockImplementation(async (cmd: { kind: string }) => (cmd.kind === 'get'
+      ? { Body: { transformToByteArray: async () => original }, ContentType: 'audio/mpeg' }
+      : {}))
     await separate()
 
     const sent = (net.mock.calls[0][1].body as FormData).get('url') as string
     expect(sent).toMatch(/^https:\/\/r2\.exemplo\.com\/temp\/sep\/[0-9a-f]{32}\.mp3$/)
-    expect(h.s3).toHaveBeenCalledTimes(1)
-    expect(h.s3.mock.calls[0][0]).toMatchObject({
-      kind: 'copy', input: { Bucket: 'balde', CopySource: `balde/temp/${USER}/1766_1765_Me_Faz_Viver.mp3`, Key: sent.slice('https://r2.exemplo.com/'.length) },
-    })
+    expect(h.s3).toHaveBeenCalledTimes(2)
+    expect(h.s3.mock.calls[0][0]).toMatchObject({ kind: 'get', input: { Bucket: 'balde', Key: `temp/${USER}/1766_1765_Me_Faz_Viver.mp3` } })
+    const put = h.s3.mock.calls[1][0] as { kind: string; input: { Bucket: string; Key: string; ContentType: string; Body: Uint8Array } }
+    expect(put).toMatchObject({ kind: 'put', input: { Bucket: 'balde', Key: sent.slice('https://r2.exemplo.com/'.length), ContentType: 'audio/mpeg' } })
+    expect(Array.from(put.input.Body)).toEqual(sound)
   })
 
   it('MVSEP recusa (sem crédito, chave errada): segue no Replicate, conta uma vez e o log não mostra a chave', async () => {

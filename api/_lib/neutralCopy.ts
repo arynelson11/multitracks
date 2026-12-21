@@ -1,9 +1,11 @@
 // Copia o áudio enviado pra um nome neutro antes de mandar pra um serviço de fora.
 // O endereço original leva o código do usuário e o nome do arquivo (temp/{userId}/...);
-// o neutro não diz de quem é nem que música é.
+// o neutro não diz de quem é nem que música é. No MP3, no AAC e no WAV a cópia também sai sem as
+// etiquetas de dentro do arquivo (título, artista, álbum, capa), que diriam que música é.
 
 import { randomUUID } from 'node:crypto'
-import { CopyObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import { CopyObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import { canStripTags, stripAudioTags } from './stripAudioTags.js'
 
 const FOLDER = 'temp/sep'
 
@@ -26,10 +28,19 @@ export async function copyToNeutralName(audioUrl: string, publicPrefix: string):
     credentials: { accessKeyId, secretAccessKey },
     forcePathStyle: true,
   })
-  await s3.send(new CopyObjectCommand({
+  const source = `${bucket}/${key.split('/').map(encodeURIComponent).join('/')}`
+  if (!canStripTags(ext)) {
+    await s3.send(new CopyObjectCommand({ Bucket: bucket, CopySource: source, Key: neutralKey }))
+    return `${publicPrefix}${neutralKey}`
+  }
+  const original = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }))
+  if (!original.Body) throw new Error('R2 devolveu o áudio vazio')
+  const bytes = stripAudioTags(await original.Body.transformToByteArray(), ext)
+  await s3.send(new PutObjectCommand({
     Bucket: bucket,
-    CopySource: `${bucket}/${key.split('/').map(encodeURIComponent).join('/')}`,
     Key: neutralKey,
+    Body: bytes,
+    ContentType: original.ContentType || (ext === 'wav' ? 'audio/wav' : ext === 'aac' ? 'audio/aac' : 'audio/mpeg'),
   }))
   return `${publicPrefix}${neutralKey}`
 }
