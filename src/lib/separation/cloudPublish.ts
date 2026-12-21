@@ -6,12 +6,15 @@ import { apiUrl } from '../api'
 import { uploadToR2 } from '../r2'
 import { getAuthHeaders } from '../supabase'
 import { stemFileType } from './stemFiles'
+import type { Marker } from '../../types'
 
 export interface CloudPublishInput {
   songName: string; artist: string; songKey: string; bpm: number; cover: File | null; isGlobal: boolean; userId: string | null
   stems: readonly { id: string; name: string; url: string }[]
   /** Renderiza a voz guia; nulo quando ela já é uma das faixas (ou não há marcações). */
   voiceGuide: (() => Promise<Blob | null>) | null
+  /** As seções marcadas, como o palco guarda (vão na música; quem baixa da Biblioteca recebe elas). */
+  markers?: readonly Marker[]
 }
 
 type Status = { status: string; progress: number }
@@ -53,6 +56,7 @@ export async function publishToCloud(i: CloudPublishInput, onStatus: (s: Status)
       name: i.songName, artist: i.artist || 'Desconhecido',
       key: i.songKey, bpm: i.bpm, cover_url,
       is_global: i.isGlobal,
+      ...(i.markers && i.markers.length > 0 ? { markers: i.markers } : {}),
     }),
   })
   if (!songRes.ok) throw new Error(await errorText(songRes, `HTTP ${songRes.status}`))

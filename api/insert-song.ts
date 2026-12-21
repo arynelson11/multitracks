@@ -3,6 +3,7 @@ import { verifyActiveUser } from './_lib/auth.js';
 import { applyCors } from './_lib/cors.js';
 import { getUserPlan, isPaidPlan } from './_lib/plan.js';
 import { bpmColumns, isMissingMeterColumn, sanitizeTimeSignature, withoutMeterColumns } from './_lib/meter.js';
+import { sanitizeMarkers } from './_lib/cloudMarkers.js';
 
 const supabaseUrl     = process.env.VITE_SUPABASE_URL;
 const serviceRoleKey  = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -88,6 +89,9 @@ export default async function handler(req: any, res: any) {
     // Colunas novas só vão quando têm valor: vazio já é o padrão do banco.
     if (bpmCols) insertPayload.bpm_exact = bpmCols.bpm_exact;
     if (timeSignature) insertPayload.time_signature = timeSignature;
+    // As seções marcadas na Separação (2026-12-21): quem baixa da Biblioteca recebe elas no palco.
+    const markers = sanitizeMarkers(body.markers);
+    if (markers.length > 0) insertPayload.markers = markers;
 
     const insert = (row: Record<string, unknown>) => supabase
         .from('songs')

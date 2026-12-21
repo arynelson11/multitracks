@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { memoryClassNow } from '../lib/memoryProfile'
 import { createAnalyst } from '../lib/separation/analysis'
+import { separationMarkers } from '../lib/separation/stageHandoff'
 import type { SavedSeparation } from './useSeparationLibrary'
 import { useSeparationClick, type SeparationClick } from './separation/useSeparationClick'
 import { useSeparationFiles, type SeparationFiles } from './separation/useSeparationFiles'
@@ -68,7 +69,8 @@ export function useSeparationSession(source: SeparationSource, i: {
   const { render, hasGuide } = guide
   const publish = useCallback(async () => {
     // A voz guia vai junto mesmo sem o canal: ela é misturada na hora.
-    const ok = await send({ ...meta, bpm, stems, voiceGuide: cues.length > 0 && !hasGuide ? render : null })
+    // As seções vão como no LEVAR PRO MULTITRACKS: quem baixa da Biblioteca recebe elas no palco.
+    const ok = await send({ ...meta, bpm, stems, voiceGuide: cues.length > 0 && !hasGuide ? render : null, markers: separationMarkers(cues) })
     if (ok) await now()
     return ok
   }, [send, meta, bpm, stems, cues, hasGuide, render, now])

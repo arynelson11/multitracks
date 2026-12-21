@@ -6,6 +6,7 @@ import { CLOUD_STATUS, publishToCloud } from '../../lib/separation/cloudPublish'
 import { downloadStem, readDownloadFormat, writeDownloadFormat, type DownloadFormat } from '../../lib/separation/stemFiles'
 import { trackLabel } from '../../lib/separation/tracks'
 import type { SessionStem } from './useSeparationTracks'
+import type { Marker } from '../../types'
 
 export interface CloudForm { cover: File | null; publishGlobal: boolean }
 export interface SeparationFiles {
@@ -17,7 +18,7 @@ export interface SeparationFiles {
   cloud: CloudForm & { saving: boolean; progress: number; status: string; message: string | null }
   setCloud(p: Partial<CloudForm>): void
   /** Publica e grava a separação; verdadeiro se deu certo. */
-  publish(i: { songName: string; artist: string; songKey: string; bpm: string; stems: readonly SessionStem[]; voiceGuide: (() => Promise<Blob | null>) | null }): Promise<boolean>
+  publish(i: { songName: string; artist: string; songKey: string; bpm: string; stems: readonly SessionStem[]; voiceGuide: (() => Promise<Blob | null>) | null; markers?: readonly Marker[] }): Promise<boolean>
   /** Limpa o andamento e a frase (a janela fechou). */
   resetCloud(): void
 }
@@ -54,7 +55,7 @@ export function useSeparationFiles(i: { userId: string | null; isAdmin: boolean;
     try {
       await publishToCloud({
         songName: p.songName, artist: p.artist, songKey: p.songKey, bpm: Number(p.bpm), cover, isGlobal: isAdmin && publishGlobal, userId,
-        stems: p.stems.map(({ id, name, url }) => ({ id, name, url })), voiceGuide: p.voiceGuide,
+        stems: p.stems.map(({ id, name, url }) => ({ id, name, url })), voiceGuide: p.voiceGuide, markers: p.markers,
       }, ({ status, progress }) => setRun((r) => ({ ...r, status, progress })))
       setRun({ saving: true, progress: 100, status: CLOUD_COPY.published, message: null })
       return true

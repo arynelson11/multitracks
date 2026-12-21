@@ -72,6 +72,16 @@ describe('publishToCloud', () => {
     expect(calls.find((c) => c.url.includes('insert-song'))!.body!).toMatchObject({ artist: 'Hillsong', is_global: false })
   })
 
+  it('as seções marcadas vão na música; sem nenhuma, o campo nem vai', async () => {
+    vi.stubGlobal('fetch', server())
+    const markers = [{ id: 'a', time: 0, label: 'Intro', color: '#3b82f6' }, { id: 'b', time: 12.5, label: 'Verso 1', color: '#22c55e' }]
+    await publishToCloud(base({ voiceGuide: null, markers }), () => {})
+    expect(calls.find((c) => c.url.includes('insert-song'))!.body!.markers).toEqual(markers)
+    calls = []
+    await publishToCloud(base({ voiceGuide: null, markers: [] }), () => {})
+    expect(calls.find((c) => c.url.includes('insert-song'))!.body!).not.toHaveProperty('markers')
+  })
+
   it('capa sobe pro R2 em covers e entra na música', async () => {
     vi.stubGlobal('fetch', server())
     const cover = new File(['c'], 'capa.png', { type: 'image/png' })
