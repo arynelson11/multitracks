@@ -113,6 +113,27 @@ describe('getMvsepPrediction: devolve no mesmo formato do Replicate', () => {
     expect(p.output).toEqual({ vocals: `${BASE}vocals.mp3`, no_vocals: `${BASE}other.mp3` })
   })
 
+  // Nomes vistos em 40 demonstrações públicas do modelo de 2 faixas (2026-12-21): muda com o modelo de voz.
+  it.each([['Other', 'other'], ['Instrum', 'instrum'], ['Instrumental', 'instrumental']])('2 faixas: o instrumental vale com o nome %s', async (type, slug) => {
+    const p = await getMvsepPrediction(ID, { fetchFn: async () => doneWith([file('Vocals', 'vocals'), file(type, slug)]) })
+    expect(p.status).toBe('succeeded')
+    expect(p.output).toEqual({ vocals: `${BASE}vocals.mp3`, no_vocals: `${BASE}${slug}.mp3` })
+  })
+
+  it('2 faixas com as versões extras (fullness): só a voz e o instrumental principais', async () => {
+    const files = [file('Vocals', 'vocals'), file('Vocals fullness level 1', 'v1'), file('Instrum', 'instrum'), file('Instrum fullness level 1', 'i1')]
+    const p = await getMvsepPrediction(ID, { fetchFn: async () => doneWith(files) })
+    expect(p.output).toEqual({ vocals: `${BASE}vocals.mp3`, no_vocals: `${BASE}instrum.mp3` })
+  })
+
+  it('4 ou 6 faixas sem o "Other": o instrumental não entra no lugar dele, conta como falha', async () => {
+    for (const extra of [[], [file('Guitar', 'guitar'), file('Piano', 'piano')]]) {
+      const files = [file('Vocals', 'vocals'), file('Drums', 'drums'), file('Bass', 'bass'), ...extra, file('Instrum', 'instrum')]
+      const p = await getMvsepPrediction(ID, { fetchFn: async () => doneWith(files) })
+      expect(p).toMatchObject({ status: 'failed', output: null })
+    }
+  })
+
   it.each(['waiting', 'processing', 'distributing', 'merging', 'estado-novo'])('%s ainda está em andamento', async (status) => {
     const p = await getMvsepPrediction(ID, { fetchFn: async () => json({ success: true, status, data: { message: 'x' } }) })
     expect(p).toMatchObject({ id: ID, status: 'processing', output: null })

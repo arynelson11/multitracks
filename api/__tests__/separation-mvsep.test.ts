@@ -142,6 +142,17 @@ describe('separate-audio com a MVSEP ligada', () => {
     expect(logged()).not.toContain(USER)
   })
 
+  it('etiqueta corrompida, maior que o arquivo: a cópia ficaria sem som, então vai pro Replicate', async () => {
+    const broken = new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0x7f, 0x7f, 0x7f, 0x7f, 0xff, 0xfb, 0x90, 0x44])
+    h.s3.mockImplementation(async (cmd: { kind: string }) => (cmd.kind === 'get' ? { Body: { transformToByteArray: async () => broken } } : {}))
+    const res = await separate()
+
+    expect(res.statusCode).toBe(200)
+    expect(res.body).toMatchObject({ prediction: { id: 'pred_1' } })
+    expect(h.s3.mock.calls.map(([cmd]) => (cmd as { kind: string }).kind)).toEqual(['get'])
+    expect(net).not.toHaveBeenCalled()
+  })
+
   it('cópia neutra falhou: vai pro Replicate e o endereço original nunca chega na MVSEP', async () => {
     h.s3.mockRejectedValue(new Error('R2 fora'))
     const res = await separate()

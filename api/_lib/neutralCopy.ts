@@ -36,6 +36,8 @@ export async function copyToNeutralName(audioUrl: string, publicPrefix: string):
   const original = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }))
   if (!original.Body) throw new Error('R2 devolveu o áudio vazio')
   const bytes = stripAudioTags(await original.Body.transformToByteArray(), ext)
+  // Etiqueta corrompida que diz ser maior que o arquivo: não sobra som. Lança, e o Replicate assume.
+  if (bytes.length === 0) throw new Error('o áudio ficou vazio sem as etiquetas')
   await s3.send(new PutObjectCommand({
     Bucket: bucket,
     Key: neutralKey,

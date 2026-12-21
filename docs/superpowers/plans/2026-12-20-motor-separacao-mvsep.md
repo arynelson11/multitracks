@@ -13,7 +13,7 @@ O código está pronto e desligado. Publicar não muda nada; quem liga é a conf
 ## Ligar
 
 1. Na Vercel, só em **Preview**: `MVSEP_API_TOKEN` (marcar como Sensitive) e `SEPARATION_ENGINE=mvsep`. O dono cola a chave; agente não digita chave.
-2. No endereço de Preview, separar uma música em 6 faixas e outra em 4. Conferir: as faixas tocam, abrem no palco depois de recarregar a página e o WAV baixado abre num programa de gravação.
+2. No endereço de Preview, separar uma música em 6 faixas, outra em 4 e outra em 2 (a de 2 nunca foi testada de ponta a ponta; pede conta paga ou de admin). Conferir: as faixas tocam, abrem no palco depois de recarregar a página e o WAV baixado abre num programa de gravação.
 3. Testar a reserva: pôr uma chave errada no Preview e separar de novo. Tem que funcionar pelo Replicate, e o log mostra "MVSEP nao separou, segue no Replicate".
 4. Em `/admin`, Custos de IA: o trabalho aparece como `bs-roformer-sw` ou `sc-former`, com custo perto de US$ 0,075 pra 5 minutos.
 5. Repetir as duas variáveis em **Production** e publicar.

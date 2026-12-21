@@ -28,7 +28,7 @@ const MP3_BITS_PER_SECOND = 320_000
 // Modelos conferidos no catálogo da MVSEP em 2026-12-20: os três custam 1 crédito por
 // minuto, estão na API e não têm aviso de uso só não comercial.
 //   6 faixas: BS Roformer SW. 4 faixas: SC-Former, da própria MVSEP.
-//   2 faixas: BS Roformer (voz e instrumental), só pro app antigo, que ainda pede 2.
+//   2 faixas: BS Roformer (voz e instrumental), pros planos pagos e pro app antigo.
 export const MVSEP_MODELS: Record<SeparationStems, { sepType: number; model: string; version: string }> = {
   6: { sepType: 63, model: 'bs-roformer-sw', version: 'mvsep/63' },
   4: { sepType: 150, model: 'sc-former', version: 'mvsep/150' },
@@ -122,10 +122,15 @@ function shapeOf(value: unknown): unknown {
 
 type MvsepFile = { type?: unknown; url?: unknown; bytes?: unknown }
 
-// "Other predicted" e "Instrum" vêm a mais e ficam de fora.
+// Em 4 e 6 faixas, "Other predicted" e "Instrum" vêm a mais e ficam de fora.
 const FULL_KEYS: [string, string][] = [
   ['vocals', 'Vocals'], ['drums', 'Drums'], ['bass', 'Bass'], ['guitar', 'Guitar'], ['piano', 'Piano'], ['other', 'Other'],
 ]
+
+// O nome do instrumental na separação em 2 muda com o modelo de voz da MVSEP. Em 40 demonstrações
+// públicas (2026-12-21): "Other" no 81, que é o padrão e o que pedimos, "Instrum" no 171 e
+// "Instrumental" no 172. Aceitar os três evita que uma troca do padrão deles derrube as 2 faixas.
+const TWO_STEM_REST = ['Other', 'Instrum', 'Instrumental']
 
 function outputFrom(files: MvsepFile[]): Record<string, string> | null {
   const byType = new Map<string, string>()
@@ -135,11 +140,14 @@ function outputFrom(files: MvsepFile[]): Record<string, string> | null {
     byType.set(f.type, f.url)
   }
   const vocals = byType.get('Vocals')
-  const other = byType.get('Other')
-  if (!vocals || !other) return null
+  if (!vocals) return null
   // Só voz e resto: é a separação em 2, e o resto é o instrumental.
-  if (!byType.has('Drums') && !byType.has('Bass')) return { vocals, no_vocals: other }
-  if (!byType.has('Drums') || !byType.has('Bass')) return null
+  if (!byType.has('Drums') && !byType.has('Bass')) {
+    const rest = TWO_STEM_REST.map((type) => byType.get(type)).find((url) => url !== undefined)
+    return rest ? { vocals, no_vocals: rest } : null
+  }
+  // Em 4 e 6 o "Other" é uma faixa de verdade: o instrumental (com bateria e baixo) nunca entra no lugar dele.
+  if (!byType.has('Drums') || !byType.has('Bass') || !byType.has('Other')) return null
   return Object.fromEntries(FULL_KEYS.flatMap(([key, type]) => (byType.has(type) ? [[key, byType.get(type)!]] : [])))
 }
 
