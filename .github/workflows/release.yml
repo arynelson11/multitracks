@@ -1,15 +1,64 @@
 name: Build & Release Desktop
 
-# Dispara ao publicar uma tag de versão (ex: v1.0.0). Também pode ser
-# rodado manualmente pela aba Actions (workflow_dispatch).
+# Dispara em três casos:
+# 1. Uma tag de versão chega (ex: v1.0.0): publica essa tag.
+# 2. O main recebe um package.json com uma versão que ainda não tem tag
+#    (2026-12-21): publica sozinho, e a tag v<versão> nasce no commit do main
+#    quando a release é criada. Assim a publicação inteira sai de um envio pro
+#    main, sem precisar mandar a tag à mão. Envio pro main que não muda a
+#    versão (ou cuja tag já existe) não gera nada.
+# 3. À mão, pela aba Actions (workflow_dispatch): publica a versão do
+#    package.json do ramo escolhido.
 on:
   push:
     tags:
       - 'v*'
+    branches:
+      - main
+    paths:
+      - package.json
+      - .github/workflows/release.yml
   workflow_dispatch:
 
+# Duas rodadas da mesma versão (ex: o main e a tag mandada à mão logo depois)
+# rodam uma depois da outra, nunca juntas.
+concurrency:
+  group: release-${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
+  cancel-in-progress: false
+
 jobs:
+  versao:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      publicar: ${{ steps.v.outputs.publicar }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Descobrir a versão e se publica
+        id: v
+        shell: bash
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            echo "tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+            echo "publicar=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          tag="v$(node -p "require('./package.json').version")"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "publicar=true" >> "$GITHUB_OUTPUT"
+          elif git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+            echo "A tag $tag já existe: nada a publicar."
+            echo "publicar=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Versão nova $tag no main: publica."
+            echo "publicar=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: versao
+    if: needs.versao.outputs.publicar == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -62,7 +111,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: build
+    needs: [versao, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -75,7 +124,9 @@ jobs:
       - name: Criar/atualizar GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: Playback Studio ${{ github.ref_name }}
+          tag_name: ${{ needs.versao.outputs.tag }}
+          name: Playback Studio ${{ needs.versao.outputs.tag }}
+          # Quando a tag ainda não existe (caso 2), ela nasce neste commit.
+          target_commitish: ${{ github.sha }}
           generate_release_notes: true
           files: artifacts/**/*

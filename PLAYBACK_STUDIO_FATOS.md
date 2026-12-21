@@ -242,6 +242,9 @@ Confirmado por prints do produto em produção (2026-07-08):
 
 ## 6. Histórico de mudanças (para saber o que foi feito sem rodar tudo)
 
+### 2026-12-21: A release do Mac e do Windows sai sozinha do main
+**Publicado** em 2026-12-21, com o OK do dono ("Pode fazer a opção do release automático"). O `.github/workflows/release.yml` agora também roda quando o `main` recebe um `package.json` com uma versão que ainda não tem tag: o job `versao` lê a versão, confere se a tag `v<versão>` já existe e, se não existe, gera o Mac e o Windows e cria a release com a tag nascendo no commit do `main` (`target_commitish`). Envio pro `main` sem versão nova não gera nada. A tag mandada à mão e o botão da aba Actions continuam valendo. Motivo: a sessão de Claude Code na nuvem envia ramos, mas não pode criar tag, e o dono queria publicar sem o Mac ligado. A v1.4.35 foi a primeira a sair assim.
+
 ### 2026-12-20: O palco novo no celular, no iPad em pé e em tela baixa [v1.4.35]
 **Publicado:** v1.4.35 em 2026-12-21 (site + Mac + Windows), com o OK do dono. Branch `palco-celular`, a partir da v1.4.34 publicada (`592a6e2`). Pedido do dono: "eu quero o novo layout em mobile, em tudo". Visto por ele em imagens e aprovado em 2026-12-20 ("Se o palco tiver pronto, pode subir", "Está aprovado"). Não mexe em `api/`, `db/` nem `electron/`, e não tem SQL nem variável nova.
 
