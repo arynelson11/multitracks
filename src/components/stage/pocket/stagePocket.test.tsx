@@ -448,16 +448,16 @@ describe('mixer sem altura', () => {
     // O jsdom não tem ResizeObserver: este avisa na hora, como o navegador faz antes de pintar.
     vi.stubGlobal('ResizeObserver', class { private cb: () => void; constructor(cb: () => void) { this.cb = cb } observe() { this.cb() } unobserve() {} disconnect() {} })
   }
-  it('com pouca altura pan, M e S vão pro lado do fader; com altura, ficam embaixo', () => {
-    sized(180)
-    const low = renderPocket()
-    open('mixer')
-    expect(document.querySelector('[data-channel-strip]')?.getAttribute('data-beside')).toBe('true')
-    low.unmount()
-    sized(320)
+  it.each([[320, 'false'], [240, 'false'], [239, 'coluna'], [126, 'coluna'], [125, 'linha'], [100, 'linha']])('canal de %s px: pan, M e S ao lado do fader = %s', (height, beside) => {
+    sized(height)
     renderPocket()
     open('mixer')
-    expect(document.querySelector('[data-channel-strip]')?.getAttribute('data-beside')).toBe('false')
+    expect(document.querySelector('[data-channel-strip]')?.getAttribute('data-beside')).toBe(beside)
+    // Em qualquer arrumação o canal tem tudo: pan, fader, M, S e o nome.
+    const strip = within(screen.getByRole('group', { name: 'Canal Bateria' }))
+    for (const name of ['Pan Bateria', 'Volume Bateria']) expect(strip.getByRole('slider', { name })).toBeTruthy()
+    for (const name of ['Mudo', 'Solo']) expect(strip.getByTitle(name)).toBeTruthy()
+    expect(strip.getByText('Bateria')).toBeTruthy()
   })
 })
 

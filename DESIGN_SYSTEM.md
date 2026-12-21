@@ -563,10 +563,10 @@ A mesma vista (`StageView`), as mesmas ações e as mesmas peças da mesa, arrum
 - **Nada some:** a lista do que fica à vista em todo desenho e em toda aba está em `ALWAYS` (`scripts/verify-layout/bolso.ts`). Faltou lugar, a peça muda de lugar ou encolhe; nunca some.
 - **Peças:** `PocketBar` (desenho em cima, nome embaixo; SAIR com dois toques, aviso SAÍDAS embaixo dela), `PocketSong` (música e TOM), `PocketNow` (AGORA e PRÓXIMA, ou o armado com as bolinhas), `PocketTabs`, `PocketDeck` (a onda sem os nomes, a botoeira em grade e os controles), `PocketWords` (letra e cifra do celular da banda) e `PocketDock` (a linha da música, tempo, PRINCIPAL e transporte).
 - **Botoeira em grade** (`SectionPads` com `wrap`): colunas iguais de 104 px ou mais, botão de 60 px. Os 18 px da etiqueta ficam reservados sempre, então armar não muda altura nenhuma; no armado o número da contagem entra no lugar da tecla, que some no toque. O nome desce de 16 até 13 px antes de quebrar linha.
-- **Mixer sem altura** (`StageMixer` com `place="bolso"`): com menos de 240 px por canal, pan, M e S vão pro lado do fader (`data-beside`), e o canal fica com 104 px ou mais. Com altura, 74 px ou mais.
+- **Mixer sem altura** (`StageMixer` com `place="bolso"`): com menos de 240 px por canal, pan, M e S vão pro lado do fader (`data-beside`: `coluna`, e `linha` abaixo de 126 px, com M e S lado a lado), e o canal fica com 104 ou 124 px. Com altura, 74 px ou mais.
 - **O pé se apaga enquanto há mais embaixo** (`useScrollMore`, `data-more`): é o aviso de que a parte rola.
 - **`low:`** (`src/index.css`): celular em pé com menos de 620 px de altura (iPhone SE com as barras do Safari). Aperta a cabeça, as abas e o pé.
-- **Alvo de toque:** 44 px, com M e S de 32 px. Só em tela de 320 px os sete botões do transporte têm 40 x 48.
+- **Alvo de toque:** 44 px, com M e S de 32 px. Só em tela de 320 px os sete botões do transporte têm 40 x 48, e só com menos de 320 px de altura (Android deitado com a barra do Chrome) as abas têm uns 38 de altura.
 
 **Sem gaveta da direita (publicado na v1.4.34 em 2026-12-20):** a `StageShell` só tem a `data-stage-drawer` da REPERTÓRIOS. A da separação saiu: as ferramentas dela moram na tela da Separação (seção 2.10), e o palco é só do Multitracks.
 

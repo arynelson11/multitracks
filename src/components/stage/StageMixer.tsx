@@ -6,6 +6,7 @@ import { useTwoTapConfirm } from '../../hooks/useTwoTapConfirm'
 import { cx } from '../ui'
 import { HeldSongNotice } from '../HeldSongNotice'
 import { ChannelStrip } from './ChannelStrip'
+import type { StripBeside } from './ChannelStrip'
 import { MasterStrip } from './MasterStrip'
 import { useExclusiveArm } from './panelDismiss'
 
@@ -22,13 +23,16 @@ export interface StageMixerProps {
 const STRIP_MIN_PX = 76
 /** No EDITAR CANAIS o canal fica mais largo, pra lixeira armada ("Apagar?", 80 px medidos no Chrome) caber com 4 px de cada lado. */
 const EDIT_STRIP_MIN_PX = 88
-/** No palco de bolso, o menor canal com M e S de 32 px; com pan, M e S ao lado do fader, 104 px. */
+/** No palco de bolso, o menor canal com M e S de 32 px; com pan, M e S ao lado do fader, 104 px (124 com M e S lado a lado). */
 const POCKET_STRIP_MIN_PX = 74
-const BESIDE_STRIP_MIN_PX = 104
+const BESIDE_STRIP_MIN_PX: Record<StripBeside, number> = { coluna: 104, linha: 124 }
 /** Com eles ao lado não há altura pra empilhar alça, lápis e lixeira: lado a lado, com a lixeira armada (80 px). */
 const BESIDE_EDIT_MIN_PX = 184
 /** Altura do canal no palco de bolso abaixo da qual pan, M e S vão pro lado: embaixo, sobrariam menos de 120 px de fader. */
 const BESIDE_BELOW_PX = 240
+/** E abaixo desta (Android deitado, iPhone SE com zoom) M e S não cabem mais um em cima do outro com o nome embaixo. */
+const BESIDE_ROW_BELOW_PX = 126
+const besideFor = (height: number): StripBeside | false => (!(height > 0) || height >= BESIDE_BELOW_PX ? false : height < BESIDE_ROW_BELOW_PX ? 'linha' : 'coluna')
 /** Folga de baixo da caixa do mixer (pb-2). Com a barra de rolagem de lado, a barra ocupa parte dela. */
 const SCROLL_PAD_BOTTOM_PX = 8
 
@@ -37,7 +41,8 @@ const FILL_SLOT: Record<number, string> = {
   [POCKET_STRIP_MIN_PX]: 'min-w-[74px] flex-1 basis-0',
   [STRIP_MIN_PX]: 'min-w-[76px] flex-1 basis-0',
   [EDIT_STRIP_MIN_PX]: 'min-w-[88px] flex-1 basis-0',
-  [BESIDE_STRIP_MIN_PX]: 'min-w-[104px] flex-1 basis-0',
+  [BESIDE_STRIP_MIN_PX.coluna]: 'min-w-[104px] flex-1 basis-0',
+  [BESIDE_STRIP_MIN_PX.linha]: 'min-w-[124px] flex-1 basis-0',
   [BESIDE_EDIT_MIN_PX]: 'min-w-[184px] flex-1 basis-0',
 }
 const SLOT =
@@ -75,7 +80,7 @@ export function StageMixer({ view, actions, clock, place = 'mesa' }: StageMixerP
   // (Chrome, Edge, app, Safari de mesa); 0 com barra por cima do conteúdo (iPad).
   const [scrollbar, setScrollbar] = useState(0)
   const pocket = place === 'bolso'
-  const [beside, setBeside] = useState(false)
+  const [beside, setBeside] = useState<StripBeside | false>(false)
   const dragRef = useRef<Drag | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
 
@@ -93,13 +98,13 @@ export function StageMixer({ view, actions, clock, place = 'mesa' }: StageMixerP
     const ro = new ResizeObserver(() => {
       setInnerWidth(el.clientWidth)
       setScrollbar(Math.max(0, el.offsetHeight - el.clientHeight))
-      setBeside(pocket && el.clientHeight > 0 && el.clientHeight < BESIDE_BELOW_PX)
+      setBeside(pocket && besideFor(el.clientHeight))
     })
     ro.observe(el)
     return () => ro.disconnect()
   }, [pocket])
 
-  const ownMin = beside ? BESIDE_STRIP_MIN_PX : pocket ? POCKET_STRIP_MIN_PX : STRIP_MIN_PX
+  const ownMin = beside ? BESIDE_STRIP_MIN_PX[beside] : pocket ? POCKET_STRIP_MIN_PX : STRIP_MIN_PX
   const minWidth = !channelEditMode ? ownMin : beside ? BESIDE_EDIT_MIN_PX : EDIT_STRIP_MIN_PX
   const fit = fitStrips(innerWidth, 0, minWidth)
   // Sem medida ainda (primeiro quadro) os canais dividem a largura com o mínimo; o navegador rola o que sobrar.

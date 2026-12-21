@@ -11,6 +11,8 @@ import { PanKnob } from './PanKnob'
 import { setFlag, setText } from './stageDom'
 import { useFrame } from './useFrame'
 
+/** Pan, M e S ao lado do fader: M em cima do S ou, sem altura pra isso, os dois lado a lado. */
+export type StripBeside = 'coluna' | 'linha'
 export interface ChannelStripProps {
   /** Por que o pan está travado (o title do knob), ou nulo quando o knob decide o som. */
   ch: StageChannel; panLock: string | null; editMode: boolean; clock: Pick<StageClock, 'level' | 'heardNow'>; count: TransitionView | null
@@ -18,7 +20,7 @@ export interface ChannelStripProps {
   /** Lixeira já tocada uma vez (useTwoTapConfirm no StageMixer, uma armada por vez): o próximo toque apaga. */
   removeArmed?: boolean
   /** Pan, M e S ao lado do fader, que fica com a altura toda (palco de bolso em tela baixa). */
-  beside?: boolean
+  beside?: StripBeside | false
 }
 
 /** Linha do nome: 14 px. A área reserva sempre 2 linhas (Ruling T14), pra todas as faixas terem a mesma altura. */
@@ -36,9 +38,9 @@ const DIM = 'opacity-[.38]'
 // v5 .ms: M e S colados, 32 px de altura (exceção de toque aprovada no v5 pra 14 canais em 1280 px).
 const MS =
   'rounded-ps-sm text-ps-sm font-extrabold select-none transition-[background-color,color,box-shadow] duration-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ps-or'
-// Embaixo do fader, lado a lado; ao lado dele, um em cima do outro, e encolhem um pouco numa tela muito baixa.
-const MS_UNDER = 'h-8 min-w-0 flex-1'
-const MS_BESIDE = 'h-8 min-h-6 w-full shrink'
+// Lado a lado embaixo do fader (e ao lado dele, em tela muito baixa); um em cima do outro quando há altura pra isso.
+const MS_ROW = 'h-8 min-w-0 flex-1'
+const MS_COLUMN = 'h-8 min-h-6 w-full shrink'
 const MS_OFF = 'bg-ps-s2 text-ps-mut inset-ring inset-ring-ps-line hover:text-ps-bone'
 const M_ON = 'bg-ps-mute text-ps-ink shadow-[0_0_12px_color-mix(in_srgb,var(--color-ps-mute)_45%,transparent)]'
 const S_ON = 'bg-ps-solo text-ps-ink shadow-[0_0_12px_color-mix(in_srgb,var(--color-ps-solo)_40%,transparent)]'
@@ -68,7 +70,7 @@ export function ChannelStrip({
   const nameRef = useRef<HTMLSpanElement>(null)
   const countRef = useRef<HTMLSpanElement>(null)
   const quiet = ch.muted || ch.silenced
-  const ms = cx(MS, beside ? MS_BESIDE : MS_UNDER)
+  const ms = cx(MS, beside === 'coluna' ? MS_COLUMN : MS_ROW)
 
   const paintCount = () => {
     const el = countRef.current
@@ -114,7 +116,7 @@ export function ChannelStrip({
       <div className="relative flex min-h-0 w-full flex-1 flex-col">
         {/* Com o EDITAR CANAIS ligado a camada cobre pan, fader e M/S: inertes (nem foco, nem tecla,
             nem toque; o leitor de tela pula) e fora do Tab também onde o inert não existe. */}
-        <div inert={editMode} className={cx('min-h-0 w-full flex-1', beside ? 'grid grid-cols-[minmax(0,1fr)_48px] grid-rows-[auto_minmax(0,1fr)] justify-items-center gap-x-0.5 gap-y-1' : 'flex flex-col items-center gap-1.5')}>
+        <div inert={editMode} className={cx('min-h-0 w-full flex-1', beside ? cx('grid grid-rows-[auto_minmax(0,1fr)] justify-items-center gap-x-0.5 gap-y-1', beside === 'linha' ? 'grid-cols-[minmax(0,1fr)_68px]' : 'grid-cols-[minmax(0,1fr)_48px]') : 'flex flex-col items-center gap-1.5')}>
           <div className={cx('w-full', beside && 'col-start-2 row-start-1 [&>[role=slider]]:min-h-7', quiet && DIM)}>
             <PanKnob pan={ch.pan} editable={panLock === null} lockedTitle={panLock ?? undefined} label={ch.label} onChange={onPan} focusable={!editMode} />
           </div>
@@ -125,7 +127,7 @@ export function ChannelStrip({
           >
             {count !== null && <span ref={countRef} data-count="" aria-hidden="true" className={COUNT} />}
           </FaderVU>
-          <div className={cx('flex w-full gap-1', beside ? 'col-start-2 row-start-2 min-h-0 flex-col justify-end' : 'max-w-[84px] shrink-0')}>
+          <div className={cx('flex w-full gap-1', beside ? cx('col-start-2 row-start-2 min-h-0', beside === 'linha' ? 'items-end' : 'flex-col justify-end') : 'max-w-[84px] shrink-0')}>
             <button type="button" data-touch-exception="ms" aria-pressed={ch.muted} title="Mudo" onClick={onMute} tabIndex={editMode ? -1 : undefined} className={cx(ms, ch.muted ? M_ON : MS_OFF)}>M</button>
             <button type="button" data-touch-exception="ms" aria-pressed={ch.soloed} title="Solo" onClick={onSolo} tabIndex={editMode ? -1 : undefined} className={cx(ms, ch.soloed ? S_ON : MS_OFF)}>S</button>
           </div>

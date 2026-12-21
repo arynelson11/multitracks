@@ -89,8 +89,8 @@ const ALWAYS: ReadonlyArray<{ what: string; sel: string; song?: true; sections?:
 ]
 /** As partes fixas da tela, que nunca ficam uma em cima da outra nem fora dela. */
 const FIXED = ['[data-pocket-bar]', '[data-pocket-song]', '[data-pocket-now]', '[role="tablist"][aria-label="Partes do palco"]', '[data-pocket-part]', '[data-pocket-dock]']
-/** Altura mínima da parte de cada aba: menos que isso não dá pra usar (na tela de 320 px, com o pior caso de nomes, 90). */
-const partMin = () => (window.innerWidth < 350 ? 90 : 110)
+/** Altura mínima da parte de cada aba: menos que isso não dá pra usar (90 na tela de 320 px, com o pior caso de nomes, e 100 no Android deitado). */
+const partMin = () => (window.innerWidth < 350 ? 90 : window.innerHeight < 320 ? 100 : 110)
 
 const px = (n: number) => `${n.toFixed(1)}px`
 const inside = (r: DOMRect) => r.width > 0 && r.height > 0 && r.left >= -0.5 && r.top >= -0.5 && r.right <= window.innerWidth + 0.5 && r.bottom <= window.innerHeight + 0.5

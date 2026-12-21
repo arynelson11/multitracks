@@ -80,7 +80,7 @@ export function PocketBar({ app, editing, editsChannels, actions, alert, tracksM
           <span className="min-w-0"><b className="font-extrabold tracking-[0.1em]">SAÍDAS</b> {alert}</span>
         </button>
       )}
-      {tracksMenu && <div data-stage-tracks-menu="" className="absolute top-ps-touch left-2 z-50">{tracksMenu}</div>}
+      {tracksMenu && <div data-stage-tracks-menu="" className="absolute top-ps-touch left-2 z-50 short:max-h-[calc(100dvh-48px)] short:overflow-y-auto">{tracksMenu}</div>}
     </header>
   )
 }

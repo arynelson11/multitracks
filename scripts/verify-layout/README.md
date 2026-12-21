@@ -9,7 +9,7 @@ nova: usa o Vite, o React e o Tailwind do repo e o Google Chrome da máquina.
 
 ```bash
 source ~/.nvm/nvm.sh && nvm use 24
-node scripts/verify-layout/run.mjs                                    # rodada inteira (992 combinações, abaixo)
+node scripts/verify-layout/run.mjs                                    # rodada inteira (1030 combinações, abaixo)
 node scripts/verify-layout/run.mjs --only 1280x800 --estado quebrado  # prova: tem de sair com 1
 node scripts/verify-layout/run.mjs --only 390x844 --estado quebrado   # prova da moldura do celular: tem de sair com 1
 node scripts/verify-layout/run.mjs --estado tom,compasso --only 1024x768
@@ -22,7 +22,7 @@ node scripts/verify-layout/run.mjs --estado tom,compasso --only 1024x768
 | `--jobs N` | quantos Chrome ao mesmo tempo (padrão 3) |
 | `--no-build` | usa a página já montada em `.build/` |
 
-Sem opção, a rodada mede 992 combinações:
+Sem opção, a rodada mede 1030 combinações:
 
 | Grupo | Estados | Tamanhos | Combinações |
 |---|---|---|---|
@@ -32,7 +32,7 @@ Sem opção, a rodada mede 992 combinações:
 | Telas da faixa C que abrem no celular (sem os três do Modo Ao Vivo do host, que só existe no computador) | 22 | 390x844 | 22 |
 | `download-celular` (só existe no celular) | 1 | 390x844 | 1 |
 | Tela da Separação (2026-12-20: `separacao-*`, a tabela está abaixo) | 13 | 17 (`SEPARACAO_SIZES`: os 8, 1180x820, 1366x768, 768x1024, 820x1180, 390x844, 360x640, 320x568, 844x390 e 667x375) | 221 |
-| Palco de bolso (2026-12-20: `bolso-*`, em `bolso.ts`: as cinco abas, o pulo contando, EDITAR e compasso, EDITAR CANAIS, faixas por família, o aviso da música que não abre, o Livre, a grade do TOM, o menu FAIXAS e o palco vazio) | 19 | 14 (`BOLSO_SIZES`, já sem as barras do Safari e do Chrome: 430x739, 390x664, 375x553, 360x560, 320x454, 932x380, 844x340, 667x325, 820x1106, 768x954, 720x800, 1024x690, 1366x650 e 900x600) | 266 |
+| Palco de bolso (2026-12-20: `bolso-*`, em `bolso.ts`: as cinco abas, o pulo contando, EDITAR e compasso, EDITAR CANAIS, faixas por família, o aviso da música que não abre, o Livre, a grade do TOM, o menu FAIXAS e o palco vazio) | 19 | 16 (`BOLSO_SIZES`, já sem as barras do Safari e do Chrome: 430x739, 390x664, 375x553, 360x560, 320x454, 932x380, 844x340, 750x331, 667x325, 800x280, 820x1106, 768x954, 720x800, 1024x690, 1366x650 e 900x600) | 304 |
 | A lista da Separação com as miniaturas (`separador-inicio`) | 1 | os mesmos 17 | 17 |
 | Em volta dela: a lista vazia, as opções e o andamento | 3 | 7 (`PAGINAS_SEPARADOR_SIZES`) | 21 |
 | Biblioteca e Planos (partes 3 a 5: `biblioteca`, `biblioteca-editar`, `biblioteca-excluir`, `biblioteca-carregando`, `biblioteca-vazia`, `planos`, `planos-oferta`, `planos-troca`) | 8 | 5 (`JANELAS_INICIO_SIZES`) | 40 |
@@ -48,7 +48,7 @@ e `padsnuvem-falha`); 456 com a onda de correção dela (`padsnuvem-salvando`, `
 `padsnuvem-apagar-falha`); 466 com a v1.4.27 (`aviso-nao-abriu`; a `biblioteca` passou a ter 9 músicas,
 com a preparando e a linha da tela acesa, sem combinação nova); 471 com o `config-holyrics` da v1.4.28, 480 com o `teleprompter-letra` da v1.4.29 e 489 com o `teleprompter-cifra` da v1.4.31 (as duas primeiras não tinham entrado nesta conta); 509 com as faixas juntas por família (T4 de 2026-11-29) e 520 com o aviso da música que não abre (T5), não publicados; 497 com a Separação em tela própria (2026-12-20, não publicado: saem a gaveta do palco, o player de reserva e duas janelas dele; a lista ganha o estado vazio, o andamento e dois tamanhos); 669 com a tela da Separação aberta, em 13 estados e 13
 tamanhos (mesma data: a lista com as miniaturas passa a medir nos mesmos, e a janela de publicar solta sai, porque agora
-abre pelo caminho de verdade, no `separacao-nuvem`); 726 com mais quatro tamanhos nela (mesma data, quando todo controle passou a ficar à vista em qualquer tela); 992 com o palco de bolso (mesma data). A prova da moldura
+abre pelo caminho de verdade, no `separacao-nuvem`); 726 com mais quatro tamanhos nela (mesma data, quando todo controle passou a ficar à vista em qualquer tela); 1030 com o palco de bolso (mesma data). A prova da moldura
 (`--only 390x844 --estado quebrado`) tem de sair com 1: mostra que a página no
 iframe do celular também acusa falha.
 
@@ -248,7 +248,8 @@ Para todo elemento com texto próprio que está na tela:
 - **estrutura do palco de bolso** (só nos `bolso-*`, `bolsoStructure` em `bolso.ts`): tudo que está na lista
   `ALWAYS` à vista, em todo tamanho e em toda aba; as partes fixas (barra, música, AGORA, abas, parte aberta e
   pé) sem uma por cima da outra e dentro da janela; e pelo menos 110 px pra parte aberta (90 em 320 px de
-  largura). Em 320 px, os sete botões do transporte passam com 40x48 e o M/S com 23 de altura.
+  largura, 100 no Android deitado). Em 320 px, os sete botões do transporte passam com 40x48; com
+  menos de 320 px de altura (Android deitado), as abas passam com 36.
 
 Não usa `elementFromPoint`: o que está por cima de quê não é medido, então as
 etiquetas PRÓXIMA, REPETE e LOOP da onda (`pointer-events-none`) não mudam nada.

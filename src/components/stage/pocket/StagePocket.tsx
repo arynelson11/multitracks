@@ -103,7 +103,7 @@ export function StagePocket({ layout, view, actions, clock, peaks, pads, slots, 
       // Numa tela baixa demais o mixer para de encolher e a parte rola (nada fica fora de alcance).
       case 'mixer': return (
         <div className="h-full overflow-y-auto overscroll-contain">
-          <div className={cx('h-full', view.family || view.held ? 'min-h-[190px]' : 'min-h-[132px]')}><StageMixer view={view} actions={actions} clock={clock} place="bolso" /></div>
+          <div className={cx('h-full', view.family || view.held ? 'min-h-[160px]' : 'min-h-[110px]')}><StageMixer view={view} actions={actions} clock={clock} place="bolso" /></div>
         </div>
       )
       case 'repertorio': return slots.repertoire

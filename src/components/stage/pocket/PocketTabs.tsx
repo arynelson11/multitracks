@@ -18,7 +18,7 @@ export interface PocketTabsProps {
   className?: string
 }
 
-const ICON = 'size-5 low:size-[18px]'
+const ICON = 'size-5 low:size-[18px] short:[@media(max-height:319.98px)]:size-[18px]'
 /** `tour`: o alvo do tutorial, que aponta a aba (a parte dela pode estar fechada). O das seções é a botoeira. */
 const TABS: Record<PocketTab, { label: string; icon: React.ReactNode; tour?: string }> = {
   secoes: { label: 'SEÇÕES', icon: <Columns3 aria-hidden="true" className={ICON} /> },
@@ -29,10 +29,11 @@ const TABS: Record<PocketTab, { label: string; icon: React.ReactNode; tour?: str
 }
 
 // As mesmas abas do celular da banda (ViewTabs): embaixo no celular em pé, na lateral direita com ele deitado.
-// No iPad e na janela larga, o desenho e o nome ficam lado a lado.
+// No iPad e na janela larga, o desenho e o nome ficam lado a lado. Deitadas, elas dividem a altura que houver (50 px
+// cada no iPhone, uns 38 num Android com a barra do Chrome): a quinta nunca cai embaixo do pé.
 const LIST = 'flex gap-[3px] rounded-ps-xl bg-ps-s1 p-[3px] inset-ring inset-ring-ps-line short:h-full short:flex-col'
 const TAB =
-  'relative flex min-h-[48px] min-w-ps-touch shrink-0 grow basis-auto flex-col items-center justify-center gap-1 rounded-ps-lg px-1 text-ps-sm leading-none font-extrabold tracking-[0.02em] whitespace-nowrap select-none transition-[background-color,color] duration-150 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ps-or low:min-h-ps-touch low:gap-[3px] max-[349px]:text-ps-micro short:max-[739px]:text-ps-micro group-data-[stage-pocket=pilha]/palco:min-h-ps-touch group-data-[stage-pocket=pilha]/palco:flex-row group-data-[stage-pocket=pilha]/palco:gap-2 group-data-[stage-pocket=lado]/palco:min-h-ps-touch group-data-[stage-pocket=lado]/palco:flex-row group-data-[stage-pocket=lado]/palco:gap-2'
+  'relative flex min-h-[48px] min-w-ps-touch shrink-0 grow basis-auto flex-col items-center justify-center gap-1 rounded-ps-lg px-1 text-ps-sm leading-none font-extrabold tracking-[0.02em] whitespace-nowrap select-none transition-[background-color,color] duration-150 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ps-or low:min-h-ps-touch low:gap-[3px] max-[349px]:text-ps-micro short:min-h-0 short:basis-0 short:max-[739px]:text-ps-micro short:[@media(max-height:319.98px)]:gap-0.5 group-data-[stage-pocket=pilha]/palco:min-h-ps-touch group-data-[stage-pocket=pilha]/palco:flex-row group-data-[stage-pocket=pilha]/palco:gap-2 group-data-[stage-pocket=lado]/palco:min-h-ps-touch group-data-[stage-pocket=lado]/palco:flex-row group-data-[stage-pocket=lado]/palco:gap-2'
 const TAB_IDLE = 'text-ps-mut active:text-ps-bone'
 const TAB_ON = 'bg-ps-or-soft text-ps-or inset-ring inset-ring-ps-or-line'
 
