@@ -12,7 +12,7 @@ export interface ChangelogEntry {
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: '1.4.35',
-    date: '2026-12-20',
+    date: '2026-12-21',
     title: 'O palco novo no celular e no iPad',
     items: [
       'O palco do Multitracks ganhou o visual novo também no celular, em pé e deitado, e no iPad em pé.',
