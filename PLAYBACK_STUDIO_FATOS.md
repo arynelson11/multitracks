@@ -242,6 +242,15 @@ Confirmado por prints do produto em produção (2026-07-08):
 
 ## 6. Histórico de mudanças (para saber o que foi feito sem rodar tudo)
 
+### 2026-12-21: Pendências antigas da Separação e da Biblioteca
+**Estado:** pronto no ramo `correcoes-pendentes`, a partir do `main` em `ff1f2f2` (v1.4.35 publicada), **não publicado**. Pedido do dono: "Pode rodar isso tudo", sobre a lista de pendências. Sem SQL e sem variável nova.
+
+- **A cota volta quando o motor falha** (`refundFailedJob` em `api/_lib/aiCost.ts`): a separação que termina como falhou ou cancelada no motor devolve a do mês, uma vez só (a mesma trava do `cost_recorded_at` que grava o custo), na consulta do app ou na varredura de Custos de IA. Só no mesmo mês de Brasília em que ela começou. Até a v1.4.35 a cota só voltava quando o motor recusava na largada.
+- **O andamento não prende mais** (`src/lib/separation/followSeparation.ts`): com o motor dizendo "em andamento" por 30 minutos, a tela desiste com "A separação está demorando demais. Tente de novo mais tarde." (cancelado e falhou já davam erro).
+- **Biblioteca sem lista velha** (`src/hooks/useCloudLibrary.ts`): cada leitura da lista ganha um número e só a mais nova grava. Antes, a atualização, a busca e a primeira leitura corriam juntas e a que chegava por último vencia: às vezes a lista voltava antiga, ou com a música que acabou de ser excluída. Atualizar respeita a busca digitada.
+- **O Salvar na nuvem leva as seções** e **a cópia que vai pra MVSEP sai sem as etiquetas do arquivo**: nas entradas da Separação (v1.4.34) e do motor MVSEP.
+- **Ficou de fora:** ligar o MVSEP em produção, o endereço de Preview no Supabase Auth e o CNPJ (decisão do dono); os testes em iPhone e iPad de verdade; a conferência das linhas `mvsep_` sem custo no banco (sem acesso ao Supabase nesta sessão); a tela da Separação no Livre em 320 x 568 (o cartão do Livre cobre as faixas com o título de teste de 3 linhas; mexer pede o dono ver).
+
 ### 2026-12-21: A release do Mac e do Windows sai sozinha do main
 **Publicado** em 2026-12-21, com o OK do dono ("Pode fazer a opção do release automático"). O `.github/workflows/release.yml` agora também roda quando o `main` recebe um `package.json` com uma versão que ainda não tem tag: o job `versao` lê a versão, confere se a tag `v<versão>` já existe e, se não existe, gera o Mac e o Windows e cria a release com a tag nascendo no commit do `main` (`target_commitish`). Envio pro `main` sem versão nova não gera nada. A tag mandada à mão e o botão da aba Actions continuam valendo. Motivo: a sessão de Claude Code na nuvem envia ramos, mas não pode criar tag, e o dono queria publicar sem o Mac ligado. A v1.4.35 foi a primeira a sair assim.
 
