@@ -331,3 +331,46 @@ describe('Biblioteca: a lista guardada não some quando o servidor responde vazi
     expect(db.cacheSongsList).toHaveBeenCalledWith([SONG])
   })
 })
+
+describe('Biblioteca: só a leitura mais nova da lista grava (2026-12-21)', () => {
+  const OUTRA = { ...SONG, id: 's2', name: 'Outra' } as CloudSong
+
+  it('a lista pedida antes, que chega depois, não troca a mais nova', async () => {
+    const hook = await mounted()
+    const old = deferred<CloudSong[]>()
+    db.fetchSongs.mockReturnValueOnce(old.promise).mockResolvedValueOnce([SONG, OUTRA])
+    let first!: Promise<void>
+    act(() => { first = hook.result.current.refreshSongs() })
+    await act(async () => { await hook.result.current.refreshSongs() })
+    expect(hook.result.current.songs.map((s) => s.id)).toEqual(['s1', 's2'])
+    await act(async () => { old.resolve([SONG]); await first })
+    expect(hook.result.current.songs.map((s) => s.id)).toEqual(['s1', 's2'])
+    expect(hook.result.current.isLoadingList).toBe(false)
+  })
+
+  it('a lista pedida antes de excluir não traz a música excluída de volta', async () => {
+    db.deleteSongFromCloud.mockResolvedValue(true)
+    db.removeCachedSong.mockResolvedValue(undefined)
+    const hook = await mounted()
+    const old = deferred<CloudSong[]>()
+    db.fetchSongs.mockReturnValueOnce(old.promise)
+    let reading!: Promise<void>
+    act(() => { reading = hook.result.current.refreshSongs() })
+    await act(async () => { await hook.result.current.removeSong('s1', 'cloud') })
+    expect(hook.result.current.songs).toEqual([])
+    await act(async () => { old.resolve([SONG]); await reading })
+    expect(hook.result.current.songs).toEqual([])
+    expect(hook.result.current.isLoadingList).toBe(false)
+  })
+
+  it('atualizar com uma busca digitada busca, e não troca pela lista toda', async () => {
+    const hook = await mounted()
+    db.searchSongs.mockResolvedValue([OUTRA])
+    act(() => { hook.result.current.setSearchQuery('outra') })
+    await waitFor(() => expect(hook.result.current.songs.map((s) => s.id)).toEqual(['s2']))
+    db.fetchSongs.mockClear()
+    await act(async () => { await hook.result.current.refreshSongs() })
+    expect(db.fetchSongs).not.toHaveBeenCalled()
+    expect(hook.result.current.songs.map((s) => s.id)).toEqual(['s2'])
+  })
+})

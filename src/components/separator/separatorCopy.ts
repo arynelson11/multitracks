@@ -59,6 +59,7 @@ export const PROGRESS_COPY = {
   startError: 'Não deu pra começar a separação. Tente de novo.',
   engineError: 'A separação não deu certo. Tente de novo.',
   lostError: 'Sem resposta há cinco minutos. Confira a internet e tente de novo.',
+  slowError: 'A separação está demorando demais. Tente de novo mais tarde.',
   noOutput: 'A separação não devolveu as faixas. Tente de novo.',
 } as const
 

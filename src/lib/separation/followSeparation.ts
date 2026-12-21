@@ -8,6 +8,8 @@ const ASK_EVERY_MS = 4000
 const MAX_MISSES = 75
 /** A partir de quantas seguidas a tela avisa (uma só passa sem ninguém notar). */
 const TELL_AT = 2
+/** Perguntas com o motor ainda trabalhando antes de desistir: trinta minutos (separar leva poucos minutos). */
+const MAX_ASKS = 450
 /** O motor parou sem entregar (o Replicate também cancela e aborta). */
 const DEAD = new Set(['failed', 'canceled', 'aborted'])
 /** Recusas que passam sozinhas: login renovando, tempo esgotado, perguntas demais. */
@@ -37,13 +39,16 @@ export async function followSeparation(first: string, i: {
   ask(): Promise<Response>
   /** Antes de cada pergunta; verdadeiro quando as últimas não voltaram. */
   onAsk(lost: boolean): void
-  errors: { engine: string; lost: string }
+  errors: { engine: string; lost: string; slow: string }
 }): Promise<Output | null> {
   let status = first
   let output: Output | null = null
   let misses = 0
+  let asks = 0
   while (status !== 'succeeded') {
     if (DEAD.has(status)) throw new Error(i.errors.engine)
+    // O motor que fica "em andamento" pra sempre (fila parada) não prende a tela.
+    if (++asks > MAX_ASKS) throw new Error(i.errors.slow)
     i.onAsk(misses >= TELL_AT)
     await new Promise((ok) => setTimeout(ok, ASK_EVERY_MS))
     const now = await read(i.ask)

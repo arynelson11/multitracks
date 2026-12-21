@@ -214,7 +214,7 @@ export const SeparatorStudio = memo(function SeparatorStudio({ onClose, stageBus
           setProgressMsg(PROGRESS_COPY.steps.waiting);
           setProgress(p => Math.min(85, p + 2));
         },
-        errors: { engine: PROGRESS_COPY.engineError, lost: PROGRESS_COPY.lostError },
+        errors: { engine: PROGRESS_COPY.engineError, lost: PROGRESS_COPY.lostError, slow: PROGRESS_COPY.slowError },
       });
 
       if (!finalOutput) throw new Error(PROGRESS_COPY.noOutput);

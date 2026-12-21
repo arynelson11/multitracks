@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { followSeparation } from './followSeparation'
 
-const ERRORS = { engine: 'não deu certo', lost: 'perdemos o contato' }
+const ERRORS = { engine: 'não deu certo', lost: 'perdemos o contato', slow: 'demorando demais' }
 const reply = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => { if (body === undefined) throw new SyntaxError('html'); return body } }) as unknown as Response
 const working = () => reply(200, { prediction: { status: 'processing' } })
 const ready = () => reply(200, { prediction: { status: 'succeeded', output: { vocals: 'https://ia/v.wav' } } })
@@ -80,5 +80,14 @@ describe('followSeparation', () => {
     const f = follow([() => reply(200, { prediction: { status: 'succeeded' } })])
     await f.run(4000)
     expect(f.out).toEqual({ value: null })
+  })
+
+  it('o motor em andamento por trinta minutos: desiste com a frase, sem prender a tela', async () => {
+    const f = follow([working])
+    await f.run(4000 * 449)
+    expect(f.out).toEqual({})
+    await f.run(4000)
+    expect(f.out).toEqual({ error: 'demorando demais' })
+    expect(f.count()).toBe(450)
   })
 })

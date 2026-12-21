@@ -303,6 +303,47 @@ describe('recordPredictionResult', () => {
   })
 })
 
+describe('separação que falha devolve a cota do mês', () => {
+  const refundDb = (rows: Row[]) => {
+    const db = dbWith(rows)
+    db.setRpc('refund_separation_token', () => null)
+    return db
+  }
+  const refunds = (db: FakeDb) => db.rpcCalls.filter((c) => c.name === 'refund_separation_token')
+
+  it('falhou ou cancelada no motor: devolve uma vez, pro dono', async () => {
+    for (const status of ['failed', 'canceled']) {
+      const db = refundDb([job('r1')])
+      expect(await recordPredictionResult(asDb(db), done('r1', { status, metrics: null }), FX, NOW)).toBe('recorded')
+      expect(refunds(db)).toEqual([{ name: 'refund_separation_token', args: { p_user_id: USER } }])
+      expect(await recordPredictionResult(asDb(db), done('r1', { status, metrics: null }), FX, NOW)).toBe('already')
+      expect(refunds(db)).toHaveLength(1)
+    }
+  })
+
+  it('terminou bem: não devolve', async () => {
+    const db = refundDb([job('r1')])
+    await recordPredictionResult(asDb(db), done('r1'), FX, NOW)
+    expect(refunds(db)).toEqual([])
+  })
+
+  it('começou no mês anterior de Brasília: não devolve (o contador já é outro)', async () => {
+    const db = refundDb([job('r1', { created_at: '2026-11-01T02:59:00Z' })])
+    await recordPredictionResult(asDb(db), done('r1', { status: 'failed', metrics: null }), FX, new Date('2026-11-01T03:00:00Z'))
+    expect(refunds(db)).toEqual([])
+  })
+
+  it('devolução que falha não derruba a gravação do custo', async () => {
+    const db = dbWith([job('r1')])
+    db.setRpc('refund_separation_token', () => { throw new Error('banco fora') })
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    expect(await recordPredictionResult(asDb(db), done('r1', { status: 'failed', metrics: null }), FX, NOW)).toBe('recorded')
+    expect(rowOf(db, 'r1').status).toBe('failed')
+    expect(err).toHaveBeenCalled()
+    err.mockRestore()
+  })
+})
+
 describe('sweepPendingCosts', () => {
   const OPTS = { now: NOW, limit: 20, budgetMs: 20000, olderThanMs: 60 * 60 * 1000 }
 

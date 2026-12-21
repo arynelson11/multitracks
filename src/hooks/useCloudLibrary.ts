@@ -91,56 +91,60 @@ export function useCloudLibrary() {
         getCachedSongIds().then(setCachedSongIds);
     }, [isOnline]);
 
-    const loadSongs = async () => {
-        setIsLoadingList(true);
-        if (!isOnline) {
-            const cachedData = await getCachedSongsList();
-            setSongs(cachedData);
-            setIsLoadingList(false);
-            return;
-        }
+    // Cada leitura da lista ganha um número, e só a mais nova grava (2026-12-21). Antes, a atualização,
+    // a busca e a primeira leitura corriam juntas e a resposta que chegava por último vencia, mesmo sendo
+    // a mais velha: às vezes a lista voltava antiga, ou com a música que acabou de ser excluída.
+    const listSeqRef = useRef(0);
+    const searchQueryRef = useRef(searchQuery);
+    searchQueryRef.current = searchQuery;
 
+    /** A lista pra uma busca (vazia: todas), da nuvem ou, sem internet, do aparelho. */
+    const readList = async (query: string, online: boolean): Promise<{ list: CloudSong[]; save: boolean }> => {
+        const q = query.trim().toLowerCase();
+        if (!online) {
+            const cachedSongs = await getCachedSongsList();
+            const list = !q ? cachedSongs : cachedSongs.filter(s =>
+                s.name.toLowerCase().includes(q) ||
+                (s.artist && s.artist.toLowerCase().includes(q)) ||
+                (s.key && s.key.toLowerCase().includes(q))
+            );
+            return { list, save: false };
+        }
+        if (q) return { list: await searchSongs(query), save: false };
+        const { songs: data, fresh } = await songsFromServer();
+        return { list: data, save: fresh };
+    };
+
+    /** Lê a lista e grava só se nenhuma leitura (nem exclusão) mais nova começou no meio. */
+    const showList = async (query: string, online: boolean) => {
+        const seq = ++listSeqRef.current;
+        setIsLoadingList(true);
         try {
-            const { songs: data, fresh } = await songsFromServer();
-            setSongs(data);
-            if (fresh) await cacheSongsList(data);
-        } catch (e) {
-            console.error('Failed to load songs from cloud, reading offline cache...', e);
-            const cachedData = await getCachedSongsList();
-            setSongs(cachedData);
+            let result: { list: CloudSong[]; save: boolean };
+            try {
+                result = await readList(query, online);
+            } catch (e) {
+                console.error('Failed to load songs from cloud, reading offline cache...', e);
+                // Sem a busca (o servidor não respondeu), a lista do aparelho; com ela, fica a que está na tela.
+                if (query.trim()) return;
+                result = { list: await getCachedSongsList(), save: false };
+            }
+            if (seq !== listSeqRef.current) return;
+            setSongs(result.list);
+            if (result.save) await cacheSongsList(result.list);
         } finally {
-            setIsLoadingList(false);
+            if (seq === listSeqRef.current) setIsLoadingList(false);
         }
     };
 
-    // Debounced search (respects online/offline)
-    useEffect(() => {
-        const timer = setTimeout(async () => {
-            setIsLoadingList(true);
-            const query = searchQuery.trim().toLowerCase();
+    // Atualizar respeita a busca digitada (antes trocava o resultado da busca pela lista toda).
+    const loadSongs = () => showList(searchQueryRef.current, isOnline);
 
-            if (!isOnline) {
-                const cachedSongs = await getCachedSongsList();
-                if (!query) {
-                    setSongs(cachedSongs);
-                } else {
-                    const filtered = cachedSongs.filter(s => 
-                        s.name.toLowerCase().includes(query) ||
-                        (s.artist && s.artist.toLowerCase().includes(query)) ||
-                        (s.key && s.key.toLowerCase().includes(query))
-                    );
-                    setSongs(filtered);
-                }
-            } else {
-                try {
-                    const data = query ? await searchSongs(searchQuery) : (await songsFromServer()).songs;
-                    setSongs(data);
-                } catch (e) {
-                    console.error('Error searching songs online:', e);
-                }
-            }
-            setIsLoadingList(false);
-        }, 300);
+    // Busca com espera de 300 ms. A primeira leitura (efeito acima) já mostra a lista toda.
+    const firstSearchRef = useRef(true);
+    useEffect(() => {
+        if (firstSearchRef.current) { firstSearchRef.current = false; return; }
+        const timer = setTimeout(() => { void showList(searchQuery, isOnline); }, 300);
         return () => clearTimeout(timer);
     }, [searchQuery, isOnline]);
 
@@ -306,6 +310,9 @@ export function useCloudLibrary() {
         }
 
         if (success) {
+            // Uma leitura da lista que começou antes da exclusão não grava mais: traria a música de volta.
+            listSeqRef.current += 1;
+            setIsLoadingList(false);
             // Always clean up local offline cache
             await removeCachedSong(songId);
             setCachedSongIds(prev => {

@@ -123,7 +123,10 @@ function modelNameFromInput(input: unknown): string | null {
   return typeof modelName === 'string' && modelName.trim() !== '' ? modelName.trim() : null
 }
 
-type StoredRow = { model: string | null; version: string | null; stem_count: number | null; cost_recorded_at: string | null }
+type StoredRow = {
+  model: string | null; version: string | null; stem_count: number | null; cost_recorded_at: string | null
+  user_id?: string | null; created_at?: string | null
+}
 
 // fx é a PTAX do dia de Brasília do trabalho (getUsdBrlOn) ou null; com null, o
 // trabalho fica só com o dólar e a varredura completa o R$ depois.
@@ -138,7 +141,7 @@ export async function recordPredictionResult(
 
   const { data, error } = await db
     .from('predictions')
-    .select('model, version, stem_count, cost_recorded_at')
+    .select('model, version, stem_count, cost_recorded_at, user_id, created_at')
     .eq('replicate_id', p.id)
     .maybeSingle()
   if (error) throw new Error(`Não deu pra ler o trabalho ${p.id}: ${error.message}`)
@@ -176,7 +179,34 @@ export async function recordPredictionResult(
     .is('cost_recorded_at', null)
     .select('replicate_id')
   if (updErr) throw new Error(`Não deu pra gravar o custo do trabalho ${p.id}: ${updErr.message}`)
-  return Array.isArray(updated) && updated.length > 0 ? 'recorded' : 'already'
+  const won = Array.isArray(updated) && updated.length > 0
+  // Só quem gravou devolve: a mesma trava do cost_recorded_at faz a devolução valer uma vez.
+  if (won && (status === 'failed' || status === 'canceled')) await refundFailedJob(db, p.id, row, now)
+  return won ? 'recorded' : 'already'
+}
+
+// Mês de Brasília ("2026-12") de um instante, ou null se não der pra ler.
+function brtMonth(v: unknown): string | null {
+  if (typeof v !== 'string') return null
+  const t = Date.parse(v)
+  return Number.isFinite(t) ? brtToday(new Date(t)).slice(0, 7) : null
+}
+
+// A separação que falhou ou foi cancelada no motor devolve a separação contada no mês
+// (até a v1.4.35 só voltava quando o motor recusava na largada). Vale só no mesmo mês de
+// Brasília em que ela começou: o contador do mês seguinte já é outro. Nunca lança: a
+// devolução que falha vai pro log, e o custo continua gravado.
+async function refundFailedJob(db: SupabaseClient, id: string, row: StoredRow, now: Date): Promise<void> {
+  const userId = row.user_id
+  if (typeof userId !== 'string' || userId === '') return
+  const started = brtMonth(row.created_at)
+  if (started == null || started !== brtToday(now).slice(0, 7)) return
+  try {
+    const { error } = await db.rpc('refund_separation_token', { p_user_id: userId })
+    if (error) console.error('[aiCost] separação que falhou não devolvida:', id, error.message)
+  } catch (e) {
+    console.error('[aiCost] separação que falhou não devolvida:', id, e instanceof Error ? e.message : 'erro')
+  }
 }
 
 // Fecha a linha sem custo (404 do Replicate ou gravação que falhou), pra ela sair da janela.
